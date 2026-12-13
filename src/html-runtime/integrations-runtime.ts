@@ -28,6 +28,7 @@ function installBottomNav(root: HTMLElement): void {
 export type IntegrationsRuntimeOptions = {
   engine?: SpendDeskApplicationEngine;
   persistentShell?: boolean;
+  stageMode?: boolean;
   onContextualAdd?: (action: 'cash-in' | 'expense' | 'bank-sms') => void;
 };
 export type IntegrationsRuntimeHandle = { dispose(): void; update(): void };
@@ -44,7 +45,7 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
   const project = () => {
     const preference = readThemePreference();
     // Remote-service APIs are deliberately not called in local isolation.
-    bridge.setStatus(localStatus());
+    if (!options.stageMode) bridge.setStatus(localStatus());
     bridge.setTheme(resolveTheme(preference) === 'dark' ? 'Dark' : 'Light');
     bridge.setDevice(device());
   };
