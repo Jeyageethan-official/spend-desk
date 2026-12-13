@@ -2,7 +2,7 @@ import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, supabaseStageTransport } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
-import { StageOfflineJournal, acquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
+import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError } from './auth-stage';
 import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
 import { installNativeDataStates } from './native-data-states';
@@ -200,7 +200,8 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
 
 async function start() {
   const stage = isAuthStage();
-  const draft = isDraftStage();
+  let draft = isDraftStage();
+  let draftLockUnavailable=false;
   // V2.09.3: automatic cloud save remains a server-gated QA canary only.
   let journal:StageOfflineJournal|undefined;
   let releaseLock:(()=>void)|undefined;
@@ -223,12 +224,16 @@ async function start() {
     if(!loaded){invalidate();return;}
     disposeStage=loaded.dispose;stageOwner=loaded.user;stageRemoteBase=loaded;
     if(draft){
+      releaseLock=(await tryAcquireDraftLock(loaded.user.id))??undefined;
+      if(stageInvalidated){releaseLock?.();return;}
+      if(!releaseLock){draft=false;draftLockUnavailable=true;}
+    }
+    if(draft){
       try{
-        releaseLock=await acquireDraftLock(loaded.user.id);
         stageOwner=loaded.user;stageBaseHash=await snapshotHash(loaded.remote);
         journal=new StageOfflineJournal(loaded.user,loaded.remote,stageBaseHash,localStorage);
         if(loaded.user.email?.trim().toLowerCase()==='spenddesk.qa@example.com')qaSave=new StagePersistence(loaded.user,loaded.remote,supabaseStageTransport('spenddesk_compare_save_qa_v2092'));
-        if(stageInvalidated){releaseLock();return;}
+        if(stageInvalidated){releaseLock?.();return;}
         engine.workspace.initializeDraft(loaded.user,journal.restore(loaded.workspace),loaded.remote);
         engine.workspace.setStageJournal(w=>journal!.save(w));
         if(journal.hasDraft)engine.workspace.markDraftChanged();
@@ -328,7 +333,7 @@ async function start() {
     document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!bar.hidden){closeStageSyncPopover?.();syncTrigger.focus({preventScroll:true});}},true);
     const exit=document.createElement('button');exit.type='button';exit.textContent='Sign out';
     const renderStageNotice=()=>{
-      if(!draft){notice.textContent='V2.07 · Read-only cloud preview';return;}
+      if(!draft){notice.textContent=draftLockUnavailable?'Read only · Editing is available in another tab, or browser locking is unavailable. Close the editing tab and retry. Unsynced drafts remain protected.':'Read-only cloud preview';return;}
       const pending=journal?.hasDraft;
       const conflict=journal?.conflict||remoteChanged||saveConflict;
       notice.textContent=saveBusy?'Saving QA records…':saveUncertain?'Save not confirmed · retry same draft or export before reloading':conflict?(pending?'Cloud changed · local draft retained · editing locked':'Cloud changed · reload to review'):
@@ -376,6 +381,7 @@ async function start() {
     exportButton.addEventListener('click',()=>{try{const url=URL.createObjectURL(new Blob([journal!.exportJson()],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='spenddesk-local-draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{notice.textContent='Unable to export draft.';}});
     discard.addEventListener('click',()=>{if(!window.confirm('Permanently discard the local draft and reload cloud records?'))return;try{journal!.discard();location.reload();}catch{notice.textContent='Unable to discard draft safely.';}});
     reload.addEventListener('click',()=>location.reload());
+    if(draftLockUnavailable){const retry=document.createElement('button');retry.type='button';retry.textContent='Retry editing';retry.addEventListener('click',()=>location.reload());bar.append(retry);}
     const signOut=async()=>{
       if(exit.disabled||stageInvalidated||saveBusy||signOutBusy)return;
       if(journal?.hasDraft&&!window.confirm('Keep this unsynced draft on this browser and sign out? It contains financial records. Cancel to export or discard it first.'))return;
@@ -566,7 +572,7 @@ async function start() {
     const shellSync = shell.querySelector('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');
     if (sourceSync && shellSync && shellSync.textContent !== sourceSync) shellSync.textContent = sourceSync;
     updateSmartSync(shell, engine.store.getState());
-    if(stage){const syncButton=shell.querySelector<HTMLElement>('[data-pop="sync"]');const label=draft?stageSyncLabel():'Read only';if(shellSync&&shellSync.textContent!==label)shellSync.textContent=label;syncButton?.setAttribute('aria-label',qaSave?'QA automatic cloud sync':'Local staging · cloud upload disabled');syncButton?.setAttribute('title',qaSave?'QA automatic cloud sync':'Local staging · cloud upload disabled');}
+    if(stage){const syncButton=shell.querySelector<HTMLElement>('[data-pop="sync"]');const label=draft?stageSyncLabel():'Read only';if(shellSync&&shellSync.textContent!==label)shellSync.textContent=label;syncButton?.setAttribute('aria-label',!draft?'Read-only cloud preview':qaSave?'QA automatic cloud sync':'Local staging · cloud upload disabled');syncButton?.setAttribute('title',!draft?'Read-only cloud preview':qaSave?'QA automatic cloud sync':'Local staging · cloud upload disabled');}
     const profile = engine.store.getState().workspace?.profile;
     const displayName = profile?.name?.trim() || 'My Wallet';
     const initial = displayName.charAt(0).toUpperCase() || 'M';
