@@ -28,6 +28,21 @@ export interface StageTransport { currentOwner():Promise<string|null>; compareAn
 export function supabaseStageTransport(rpcName: 'spenddesk_compare_save_v203' | 'spenddesk_compare_save_qa_v2092' = 'spenddesk_compare_save_v203'):StageTransport {
   const c=stageClient();return {currentOwner:async()=>{const {data,error}=await c.auth.getUser();if(error)throw error;return data.user?.id||null;},compareAndSave:async(owner,base,next)=>{const {data,error}=await c.rpc(rpcName,{p_user_id:owner,p_expected:base,p_next:next});if(error)throw error;if(!['saved','already_saved','conflict'].includes(data))throw Error('Unexpected save acknowledgement.');return data as CommitResult;}};
 }
+/** QA canary: validated Edge Function rechecks the committed workspace and
+ * salary/lending invariants before the existing account-scoped CAS RPC. */
+export function validatedQAStageTransport():StageTransport {
+  const c=stageClient();
+  return {
+    currentOwner:async()=>{const {data,error}=await c.auth.getUser();if(error)throw error;return data.user?.id||null;},
+    compareAndSave:async(owner,base,next)=>{
+      if(owner!=='936f0933-b7af-4824-a12e-c2f8bfac7d79')throw Error('QA account required.');
+      const {data,error}=await c.functions.invoke('spenddesk-qa-integrations',{body:{action:'save',expected:base,next}});
+      if(error)throw error;
+      if(!['saved','already_saved','conflict'].includes(data?.result))throw Error('Unexpected validated save acknowledgement.');
+      return data.result as CommitResult;
+    },
+  };
+}
 /** Compare-and-save commit. Retries reuse the identical snapshot after uncertain acknowledgement. */
 export class StagePersistence {
   private pending:CloudWorkspace|null=null;
