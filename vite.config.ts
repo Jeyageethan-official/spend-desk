@@ -200,6 +200,10 @@ function transformLendingSource(html: string): string {
 
 function transformIntegrationsSource(html: string): string {
   const shellBound = html
+    .replaceAll('personal@example.com','Connected Google account')
+    .replace('My Drive / Spend Desk / Backups','Connected Google Drive')
+    .replace("['Income & expense records','Wallets & balances','Lending & borrowing','Categories & preferences','Workspace settings','Non-sensitive sync metadata']", "['Income & expense records','Lending & borrowing']")
+    .replace('Your current data will be backed up before restoring.','Restore requires review and confirmation before cloud save.')
     .replace('function render(anim=\'\'){root.innerHTML=', 'function render(anim=\'\'){const runtimeHtml=')
     .replace("</div>`;if(dialog)modal()}", "</div>`;if(window.__sdShellCommit)window.__sdShellCommit(root,runtimeHtml,'integrations');else root.innerHTML=runtimeHtml;if(dialog)modal()}");
   if (shellBound === html) throw new Error('Integrations shared-shell anchors were not found in the approved source.');
@@ -295,7 +299,7 @@ const nativeSettingsRuntime = {
 /* Integrations C1 stays an original source-owned document. Local isolation
  * explicitly projects disconnected service state, so the approved UI never
  * claims a real Google/Drive/Telegram connection during local review. */
-const integrationsBridge = `window.__spendDeskIntegrationsC1={root:root,snapshot:()=>({page:page,status:{sheets:S.sheets,drive:S.drive,telegram:S.telegram}}),setStatus:next=>{S.sheets=!!next.sheets;S.drive=!!next.drive;S.telegram=!!next.telegram;S.active=S.sheets?(S.active||S.files[0]?.id||null):null;S.auto=S.sheets&&S.auto;S.driveHealth=S.drive;S.tgHealth=S.telegram;render()},setVerifiedStatus:next=>{S.sheets=!!next.google;S.drive=!!next.google;S.telegram=!!next.telegram;S.files=next.sheetReady?[{id:1,name:'SpendDesk QA — managed mirror',created:'',owned:false}]:[];S.active=S.files.length?1:null;S.auto=!!next.sheetAuto;S.lastSync=next.sheetSynced?'Confirmed cloud revision':'Not confirmed';S.lastBackup=next.backup?'Available':null;S.versions=[];S.activity=[];S.syncLogs=[];S.schedule.mode='Manual';S.prefs={...S.prefs,transactions:!!next.telegramAuto,lending:false,backupSuccess:false,backupFailure:false,amounts:false};S.driveHealth=S.drive;S.tgHealth=S.telegram;S.unsynced=0;S.backupFailed=false;render()},setDevice:next=>{device=next;render()},setTheme:next=>{theme=next;render()}};`;
+const integrationsBridge = `window.__spendDeskIntegrationsC1={root:root,snapshot:()=>({page:page,status:{sheets:S.sheets,drive:S.drive,telegram:S.telegram}}),setStatus:next=>{S.sheets=!!next.sheets;S.drive=!!next.drive;S.telegram=!!next.telegram;S.active=S.sheets?(S.active||S.files[0]?.id||null):null;S.auto=S.sheets&&S.auto;S.driveHealth=S.drive;S.tgHealth=S.telegram;render()},setVerifiedStatus:next=>{S.sheets=!!next.google;S.drive=!!next.google;S.telegram=!!next.telegram;S.files=next.sheetReady?[{id:1,name:'SpendDesk QA — managed mirror',created:'',owned:false}]:[];S.active=S.files.length?1:null;S.auto=!!next.sheetAuto;S.lastSync=next.sheetSynced?'Confirmed cloud revision':'Not confirmed';S.lastBackup=next.backup?'Available':null;S.versions=next.backup?[{id:1,date:'Available backup',full:'Latest QA ledger backup',time:'Verified availability',type:'Manual',size:'—',valid:true,records:0}]:[];S.activity=[];S.syncLogs=[];S.schedule.mode='Manual';S.prefs={...S.prefs,transactions:!!next.telegramAuto,lending:false,backupSuccess:false,backupFailure:false,amounts:false};S.driveHealth=S.drive;S.tgHealth=S.telegram;S.unsynced=0;S.backupFailed=false;render()},setDevice:next=>{device=next;render()},setTheme:next=>{theme=next;render()}};`;
 const nativeIntegrationsRuntime = {
   name: 'spenddesk-native-integrations-runtime',
   transformIndexHtml: { order: 'pre' as const, handler(html: string, context: { path: string }) {
