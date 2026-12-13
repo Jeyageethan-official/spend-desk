@@ -38,6 +38,54 @@ export interface CloudWorkspace {
 const qaBaselines = new Map<string, CloudWorkspace | null>();
 let qaSaveTail: Promise<void> = Promise.resolve();
 
+// Three-way merge: only independent changes are automatically reconciled.
+const canonical = (value: unknown): string => {
+  if (value === undefined) return 'undefined';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  const record = value as Record<string, unknown>;
+  return '{' + Object.keys(record).sort().map(k => JSON.stringify(k) + ':' + canonical(record[k])).join(',') + '}';
+};
+const equal = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+const reconcileValue = <T>(base: T, local: T, remote: T): T => {
+  if (equal(local, remote)) return local;
+  if (equal(local, base)) return remote;
+  if (equal(remote, base)) return local;
+  throw new Error('Overlapping workspace edits. Pending changes retained.');
+};
+const reconcileRows = <T extends { id: string; createdAt: number }>(
+  base: T[], local: T[], remote: T[], deleted: string[]
+): T[] => {
+  const maps = [base, local, remote].map(rows => new Map(rows.map(row => [row.id, row])));
+  const ids = new Set([...maps[0].keys(), ...maps[1].keys(), ...maps[2].keys()]);
+  const tombstones = new Set(deleted);
+  const result: T[] = [];
+  for (const id of ids) {
+    const row = reconcileValue(maps[0].get(id), maps[1].get(id), maps[2].get(id));
+    if (row && !tombstones.has(id)) result.push(row);
+  }
+  return result.sort((a, b) => b.createdAt - a.createdAt);
+};
+export const reconcileCloudWorkspace = (base: CloudWorkspace, local: CloudWorkspace, remote: CloudWorkspace): CloudWorkspace => {
+  const deletedTxIds = Array.from(new Set([...(base.deletedTxIds || []), ...(local.deletedTxIds || []), ...(remote.deletedTxIds || [])]));
+  const deletedLendIds = Array.from(new Set([...(base.deletedLendIds || []), ...(local.deletedLendIds || []), ...(remote.deletedLendIds || [])]));
+  return {
+    ...remote,
+    transactions: reconcileRows(base.transactions, local.transactions, remote.transactions, deletedTxIds),
+    lendItems: reconcileRows(base.lendItems, local.lendItems, remote.lendItems, deletedLendIds),
+    categories: reconcileValue(base.categories, local.categories, remote.categories),
+    budgetConfig: reconcileValue(base.budgetConfig, local.budgetConfig, remote.budgetConfig),
+    alertPhone: reconcileValue(base.alertPhone, local.alertPhone, remote.alertPhone),
+    telegramAlertConfig: reconcileValue(base.telegramAlertConfig, local.telegramAlertConfig, remote.telegramAlertConfig),
+    activeSheet: reconcileValue(base.activeSheet, local.activeSheet, remote.activeSheet),
+    profile: reconcileValue(base.profile, local.profile, remote.profile),
+    currency: reconcileValue(base.currency, local.currency, remote.currency),
+    dailyRefresh: reconcileValue(base.dailyRefresh, local.dailyRefresh, remote.dailyRefresh),
+    deletedTxIds, deletedLendIds, owner: local.owner,
+    updatedAt: Math.max(Date.now(), local.updatedAt, remote.updatedAt + 1),
+  };
+};
+
 let activeWorkspaceChannel: RealtimeChannel | null = null;
 let localBroadcast: BroadcastChannel | null | undefined;
 
@@ -87,6 +135,7 @@ export const saveCloudWorkspace = async (workspace: CloudWorkspace): Promise<voi
   }
   const userId = user.id;
   const next = JSON.parse(JSON.stringify(workspace)) as CloudWorkspace;
+  const capturedBase = qaBaselines.get(userId);
   // Serialize writes in this tab. The database compare-and-save also protects
   // against another tab/device changing the same baseline.
   const task = qaSaveTail.then(async () => {
@@ -94,15 +143,35 @@ export const saveCloudWorkspace = async (workspace: CloudWorkspace): Promise<voi
     if (!qaBaselines.has(userId)) {
       throw new Error('Load the cloud workspace before saving.');
     }
-    const expected = qaBaselines.get(userId) ?? null;
-    const { data, error } = await getSupabase().rpc('spenddesk_compare_save_qa_v2092', {
-      p_user_id: userId, p_expected: expected, p_next: next,
-    });
-    if (error) throw error;
-    if (data !== 'saved' && data !== 'already_saved') {
-      throw new Error('Cloud workspace conflict. Pending changes retained; reconciliation required.');
+    let expected = qaBaselines.get(userId) ?? null;
+    let candidate = next;
+    if (!equal(capturedBase, expected)) {
+      if (!capturedBase || !expected) throw new Error('Workspace baseline changed. Reload before retrying.');
+      candidate = reconcileCloudWorkspace(capturedBase, next, expected);
     }
-    qaBaselines.set(userId, next);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (await getCurrentUserId() !== userId) throw new Error('Account changed before cloud save.');
+      const { data, error } = await getSupabase().rpc('spenddesk_compare_save_qa_v2092', {
+        p_user_id: userId, p_expected: expected, p_next: candidate,
+      });
+      if (error) throw error;
+      if (data === 'saved' || data === 'already_saved') {
+        qaBaselines.set(userId, candidate);
+        break;
+      }
+      if (data !== 'conflict' || attempt === 2 || !expected) {
+        throw new Error('Cloud workspace conflict. Pending changes retained.');
+      }
+      const { data: row, error: readError } = await getSupabase()
+        .from('user_workspaces').select('workspace').eq('user_id', userId).maybeSingle();
+      if (readError) throw readError;
+      const remote = row?.workspace as CloudWorkspace | undefined;
+      if (!remote || remote.version !== 1 || remote.owner !== owner) {
+        throw new Error('Unable to reconcile remote workspace safely.');
+      }
+      candidate = reconcileCloudWorkspace(expected, candidate, remote);
+      expected = remote;
+    }
     try {
       getLocalBroadcast()?.postMessage({ userId });
     } catch (e) {
