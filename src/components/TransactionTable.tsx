@@ -24,7 +24,7 @@ import {
   Square
 } from 'lucide-react';
 import { Transaction, Category, FilterState } from '../types/finance';
-import { formatCurrency } from '../lib/calculations';
+import { formatCurrency, getLocalDateString, getPresetRange } from '../lib/calculations';
 import { triggerFeedback } from '../lib/haptics';
 import { getCategoryIcon as getRegisteredCategoryIcon, resolveCategoryIcon } from '../lib/icons';
 import { loadStoredCategoryDefs, CategoryDef } from '../lib/storage';
@@ -48,12 +48,12 @@ interface TransactionTableProps {
 const formatSectionDate = (dateStr: string): string => {
   if (!dateStr) return '';
   try {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getLocalDateString();
     if (dateStr === todayStr) return 'Today';
 
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
-    const yestStr = yesterday.toISOString().split('T')[0];
+    const yestStr = getLocalDateString(yesterday);
     if (dateStr === yestStr) return 'Yesterday';
 
     const d = new Date(dateStr + 'T00:00:00');
@@ -180,22 +180,8 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   const isCashOnlyActive = filter?.paymentMethod === 'Cash';
   const isCardOnlyActive = filter?.paymentMethod === 'Card';
 
-  const getPresetDates = (type: 'week' | 'month'): { startDate: string; endDate: string } => {
-    const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
-
-    if (type === 'week') {
-      const curr = new Date(now);
-      const day = curr.getDay();
-      const diffToMon = curr.getDate() - day + (day === 0 ? -6 : 1);
-      const monday = new Date(curr.setDate(diffToMon));
-      const monStr = monday.toISOString().split('T')[0];
-      return { startDate: monStr, endDate: todayStr };
-    } else {
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      return { startDate: `${year}-${month}-01`, endDate: todayStr };
-    }
+  const getPresetDates = (preset: 'week' | 'month'): { startDate: string; endDate: string } => {
+    return getPresetRange(preset) ?? { startDate: '', endDate: '' };
   };
 
   const handleToggleDatePreset = (preset: 'week' | 'month') => {

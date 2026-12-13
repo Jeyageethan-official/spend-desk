@@ -128,11 +128,14 @@ import {
   markCarryPromptShown,
 } from './lib/dailyCarryForward';
 import { DailyCarryForwardModal } from './components/DailyCarryForwardModal';
+import { isLocalDemoAvailable, seedLocalDemoWorkspace } from './lib/localDemo';
 import { Header } from './components/Header';
 import { SummaryCards } from './components/SummaryCards';
 import { BudgetAlerts } from './components/BudgetAlerts';
 import { FilterBar } from './components/FilterBar';
 import { TransactionTable } from './components/TransactionTable';
+import { ApprovedRecordsView } from './components/ApprovedRecordsView';
+import { ApprovedDashboardV5 } from './components/ApprovedDashboardV5';
 import { TransactionModal } from './components/TransactionModal';
 import { SheetManagerView } from './components/SheetManagerView';
 import { ConfirmModal } from './components/ConfirmModal';
@@ -147,9 +150,9 @@ import { SplashScreen } from './components/SplashScreen';
 import { SignInScreen } from './components/SignInScreen';
 import { BottomNav } from './components/BottomNav';
 import { Sidebar } from './components/Sidebar';
-import { AnalyticsView } from './components/AnalyticsView';
+import { ApprovedAnalyticsView } from './components/ApprovedAnalyticsView';
 import { SettingsView } from './components/SettingsView';
-import { LendBorrowView } from './components/LendBorrowView';
+import { ApprovedLendBorrowView } from './components/ApprovedLendBorrowView';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   CheckCircle2, 
@@ -231,6 +234,15 @@ export default function App() {
   // intentionally persisted so a refresh also retains the user's local ledger.
   // A later Google sign-in always replaces it with that Google account's scope.
   const [offlineWorkspaceEmail, setOfflineWorkspaceEmail] = useState<string | null>(loadLastOfflineWorkspace);
+
+  // Task 9C local verification only. It is an explicit dev-server query flag,
+  // saves synthetic data to the isolated browser profile, and never makes a
+  // remote request or exists in a production build.
+  useEffect(() => {
+    if (!isLocalDemoAvailable()) return;
+    const demoScope = seedLocalDemoWorkspace();
+    setOfflineWorkspaceEmail(demoScope);
+  }, []);
 
   // App Navigation Tab (Mobile-first & Full-screen SPA)
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
@@ -2909,7 +2921,9 @@ export default function App() {
   // the sign-in page rather than pretending to be connected.
   const offlineResume =
     !isOnline && authStatus !== 'signed_out' && Boolean(loadLastOfflineWorkspace());
-  const showSignInGate = !user && !offlineResume;
+  // The local demo is intentionally available only in a development build and
+  // only behind `?demo=1`; it is never a substitute for a real session.
+  const showSignInGate = !user && !offlineResume && !isLocalDemoAvailable();
 
   if (showSignInGate) {
     return (
@@ -2949,6 +2963,7 @@ export default function App() {
       className="min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col antialiased pb-20 md:pb-8"
       style={{ '--sidebar-w': sidebarCollapsed ? '5rem' : '15rem' } as import('react').CSSProperties}
     >
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-bold focus:text-emerald-800 focus:shadow-lg">Skip to main content</a>
       {/* Desktop application shell (md+ only) - mobile keeps Header + BottomNav unchanged */}
       <Sidebar
         collapsed={sidebarCollapsed}
@@ -3334,146 +3349,39 @@ export default function App() {
           )}
 
           {activeTab === 'dashboard' && (
-            <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
-              {/* 1. Summary Cards (Current Cash Balance + 4 breakdown cards + SMS icon) */}
-              <SummaryCards
-                summary={summary}
-                currency={currency}
-                onAddCash={() => {
-                  setEditingTransaction(null);
-                  setModalDefaultType('cash_added');
-                  setIsTxModalOpen(true);
-                }}
-                onAddExpense={() => {
-                  setEditingTransaction(null);
-                  setModalDefaultType('cash_expense');
-                  setIsTxModalOpen(true);
-                }}
-                onAdjustBalance={() => setIsAdjustModalOpen(true)}
-                onOpenSms={() => setIsSmsModalOpen(true)}
-                telegramConnected={Boolean(telegramLinkStatus?.connected)}
-                telegramPending={
-                  isConnectingTelegramCard ||
-                  Boolean(telegramLinkStatus?.pending && !telegramLinkStatus?.connected)
-                }
-                telegramChecking={isTelegramStatusLoading && !telegramLinkStatus}
-                onConnectTelegram={() => void handleConnectTelegramCard()}
-              />
-
-              {/* 2. End Money & Runway Tracker */}
-              <BudgetAlerts
-                summary={summary}
-                todaySpend={todaySpend}
-                budgetConfig={budgetConfig}
-                onUpdateConfig={handleUpdateBudgetConfig}
-                currency={currency}
-              />
-
-              {/* 3. Filter Bar (With expand/collapse down arrow) */}
-              <FilterBar
-                filter={sectionFilters.dashboard}
-                onFilterChange={(next) => setSectionFilter('dashboard', next)}
-                onExportCSV={handleExportCSV}
-                totalFilteredCount={filteredTransactions.length}
-                transactions={transactions}
-                currency={currency}
-                onNotification={showNotification}
-                showDownload={false}
-              />
-
-              {/* 4. Recent Transactions Preview (Top 8 on Dashboard) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between px-1">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 md:text-sm">
-                    Recent Activity
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('transactions')}
-                    className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer md:text-sm"
-                  >
-                    View All ({filteredTransactions.length}) &rarr;
-                  </button>
-                </div>
-
-                <TransactionTable
-                  transactions={filteredTransactions.slice(0, 8)}
-                  allTransactions={transactions}
-                  currency={currency}
-                  categoryDefs={categories}
-                  storageEmail={currentUserEmail}
-                  onAddNew={() => {
-                    setEditingTransaction(null);
-                    setModalDefaultType('cash_expense');
-                    setIsTxModalOpen(true);
-                  }}
-                  onEdit={(tx) => {
-                    setEditingTransaction(tx);
-                    setIsTxModalOpen(true);
-                  }}
-                  onDelete={handleDeleteTransaction}
-                  onBulkDelete={handleBulkDeleteTransactions}
-                  selectedTxIds={selectedTransactionIds}
-                  onSelectedTxIdsChange={setSelectedTransactionIds}
-                />
-              </div>
+            <main id="main-content" role="main" tabIndex={-1} className="w-full">
+              <ApprovedDashboardV5 summary={summary} transactions={filteredTransactions} budget={budgetConfig} currency={currency} onTab={setActiveTab} onAdd={(type) => { setEditingTransaction(null); setModalDefaultType(type); setIsTxModalOpen(true); }} onCalendar={() => showNotification('Use the header calendar to select a date.', 'info')} onSync={() => showNotification('Use the header sync control to sync this local workspace.', 'info')} />
             </main>
           )}
 
           {activeTab === 'transactions' && (
-            <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
-              <FilterBar
+            <main id="main-content" role="main" tabIndex={-1} className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
+              <ApprovedRecordsView
+                transactions={filteredTransactions}
+                currency={currency}
                 filter={sectionFilters.transactions}
                 onFilterChange={(next) => setSectionFilter('transactions', next)}
-                onExportCSV={handleExportCSV}
-                totalFilteredCount={filteredTransactions.length}
-                collapsible={false}
-                transactions={transactions}
-                currency={currency}
-                onNotification={showNotification}
-                showDownload={true}
-              />
-              <TransactionTable
-                transactions={filteredTransactions}
-                allTransactions={transactions}
-                currency={currency}
-                categoryDefs={categories}
-                storageEmail={currentUserEmail}
-                onAddNew={() => {
-                  setEditingTransaction(null);
-                  setModalDefaultType('cash_expense');
-                  setIsTxModalOpen(true);
-                }}
-                onEdit={(tx) => {
-                  setEditingTransaction(tx);
-                  setIsTxModalOpen(true);
-                }}
+                onEdit={(tx) => { setEditingTransaction(tx); setIsTxModalOpen(true); }}
                 onDelete={handleDeleteTransaction}
                 onBulkDelete={handleBulkDeleteTransactions}
-                selectedTxIds={selectedTransactionIds}
-                onSelectedTxIdsChange={setSelectedTransactionIds}
               />
             </main>
           )}
 
           {activeTab === 'analytics' && (
-            <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
-              <AnalyticsView
+            <main id="main-content" role="main" tabIndex={-1} className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
+              <ApprovedAnalyticsView
                 summary={summary}
                 categories={categoryBreakdown}
                 trendItems={trendItems}
-                filter={sectionFilters.analytics}
-                onFilterChange={(next) => setSectionFilter('analytics', next)}
-                onExportCSV={handleExportCSV}
-                totalTransactionsCount={filteredTransactions.length}
                 currency={currency}
               />
             </main>
           )}
 
           {activeTab === 'lend' && (
-            <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
-              <LendBorrowView
+            <main id="main-content" role="main" tabIndex={-1} className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+              <ApprovedLendBorrowView
                 items={lendItems}
                 onAddItem={handleAddLendItem}
                 onToggleStatus={handleToggleLendStatus}

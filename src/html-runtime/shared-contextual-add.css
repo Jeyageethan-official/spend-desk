@@ -1,0 +1,25 @@
+.sd-b2-add-layer { position:fixed; inset:0; z-index:70; pointer-events:none; }
+.sd-b2-backdrop { position:fixed; inset:0; width:100%; height:100%; border:0; background:rgba(20,43,34,.047); opacity:0; transition:opacity 200ms ease; pointer-events:auto; }
+/* The Add choices belong to the centre Add affordance, not to a page edge.
+   Keep the B2 stack on the app's visual centreline at every viewport. */
+.sd-b2-stack { position:fixed; z-index:1; left:50%; bottom:calc(96px + env(safe-area-inset-bottom, 0px)); width:min(202px,calc(100% - 28px)); display:flex; flex-direction:column; gap:7px; pointer-events:auto; transform:translateX(-50%); }
+.sd-b2-action { display:flex; align-items:center; gap:11px; width:100%; min-height:44px; padding:7px 12px; border:1px solid #d9e0e6; border-radius:10px; background:#fff; color:#192638; box-shadow:0 3px 12px rgba(16,43,32,.063); font:550 12px/1.25 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; text-align:left; opacity:0; transform:translateY(22px) scale(.96); transition:transform 250ms cubic-bezier(.22,1,.36,1) calc(var(--sd-b2-order)*38ms),opacity 170ms ease calc(var(--sd-b2-order)*38ms); will-change:transform,opacity; }
+.sd-b2-action:active { transform:translateY(0) scale(.98); }
+.sd-b2-icon { display:grid; place-items:center; flex:0 0 28px; width:28px; height:28px; border-radius:6px; }
+.sd-b2-icon svg { width:16px; height:16px; }
+.sd-b2-action.cash .sd-b2-icon { background:#edf4ef; color:#326b56; }
+.sd-b2-action.expense .sd-b2-icon { background:#faeeee; color:#b54b4b; }
+.sd-b2-action.borrow .sd-b2-icon { background:#edf3f8; color:#527da0; }
+.sd-b2-action.reader .sd-b2-icon { background:#f0f2f5; color:#647386; }
+.sd-b2-add-layer.open .sd-b2-backdrop { opacity:1; }
+.sd-b2-add-layer.open .sd-b2-action { opacity:1; transform:translateY(0) scale(1); animation:sd-b2-action-in 250ms cubic-bezier(.22,1,.36,1) calc(var(--sd-b2-order)*38ms) both; }
+.sd-b2-add-layer:not(.open) .sd-b2-action { transition-delay:calc((var(--sd-b2-order) + 1)*30ms),calc((var(--sd-b2-order) + 1)*30ms); }
+.dark .sd-b2-action { border-color:#36453e; background:#202b27; color:#edf4ef; }
+.dark .sd-b2-action.cash .sd-b2-icon { background:#293d33; color:#9dcbb4; }
+.dark .sd-b2-action.expense .sd-b2-icon { background:#412e30; color:#e4a0a0; }
+.dark .sd-b2-action.borrow .sd-b2-icon { background:#293b49; color:#a0c5e0; }
+.dark .sd-b2-action.reader .sd-b2-icon { background:#303a3c; color:#b1becb; }
+.sd-b2-open svg { transform:rotate(45deg); transition:transform 270ms cubic-bezier(.22,1,.36,1); }
+@keyframes sd-b2-action-in { from { opacity:0; transform:translateY(22px) scale(.96); } to { opacity:1; transform:translateY(0) scale(1); } }
+@media (min-width:900px) { .sd-b2-stack { bottom:24px; } }
+@media (prefers-reduced-motion:reduce) { .sd-b2-backdrop,.sd-b2-action { transition:none!important; animation:none!important; } }

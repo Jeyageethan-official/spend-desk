@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Loader2 } from 'lucide-react';
 import { formatCurrency } from '../lib/calculations';
 import { CarryForwardOffer } from '../lib/dailyCarryForward';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface DailyCarryForwardModalProps {
   /** null = nothing to offer. */
@@ -54,6 +55,9 @@ export const DailyCarryForwardModal: React.FC<DailyCarryForwardModalProps> = ({
   onConfirm,
   onDismiss,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useDialogA11y(Boolean(offer), dialogRef, onDismiss, closeButtonRef);
   if (!offer) return null;
 
   const amountLabel = formatCurrency(offer.amount, currency);
@@ -67,6 +71,8 @@ export const DailyCarryForwardModal: React.FC<DailyCarryForwardModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="carry-forward-title"
@@ -74,6 +80,7 @@ export const DailyCarryForwardModal: React.FC<DailyCarryForwardModalProps> = ({
         className="relative w-full max-w-[312px] bg-white rounded-[26px] shadow-[0_32px_70px_-16px_rgba(15,23,42,0.45)] px-6 pt-7 pb-6 text-center animate-in zoom-in-95 fade-in duration-200"
       >
         <button
+          ref={closeButtonRef}
           type="button"
           onClick={onDismiss}
           disabled={isApplying}

@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Trash2, AlertTriangle, RotateCcw, LogOut } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface ConfirmModalProps {
   isOpen: boolean;
@@ -32,6 +34,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useDialogA11y(isOpen, dialogRef, onCancel, cancelRef);
+  useModalScrollLock(isOpen);
+
   if (!isOpen) return null;
 
   // The logout glyph is never "delete"-coloured: signing out is not a
@@ -54,6 +61,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="relative w-full max-w-[312px] bg-white rounded-[26px] shadow-[0_32px_70px_-16px_rgba(15,23,42,0.45)] px-6 pt-12 pb-6 text-center animate-in zoom-in-95 fade-in duration-200"
         role="dialog"
         aria-modal="true"
@@ -81,6 +90,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
         <div className="mt-5 flex items-center gap-2.5">
           <button
+            ref={cancelRef}
             type="button"
             onClick={onCancel}
             className="flex-1 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-800 text-[13px] font-semibold transition-colors cursor-pointer"

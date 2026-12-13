@@ -1,3 +1,4 @@
+import { hasSalaryMetadata, salaryLedger, isInternalMovement } from './salaryLedger';
 import { 
   Transaction, 
   SpendingSummary, 
@@ -163,6 +164,7 @@ export const sortTransactionsChronological = (transactions: Transaction[]): Tran
 export const calculateRunningBalances = (
   transactions: Transaction[]
 ): Map<string, RunningBalanceItem> => {
+  if (hasSalaryMetadata(transactions)) return salaryLedger(transactions).running;
   const sorted = sortTransactionsChronological(transactions);
   const result = new Map<string, RunningBalanceItem>();
 
@@ -317,11 +319,11 @@ export const calculateSummary = (
     // A carried-forward opening balance is not new money, so it must not
     // inflate the Cash In KPI (or the sheet column derived from it) - it
     // still counts towards the wallet balance via the running-balance pass.
-    .filter((tx) => tx && tx.type === 'cash_added' && !tx.isCarryForward)
+    .filter((tx) => tx && tx.type === 'cash_added' && !tx.isCarryForward && !isInternalMovement(tx))
     .reduce((sum, tx) => sum + (tx.amount || 0), 0);
 
   const cashSpent = filtTxs
-    .filter((tx) => tx && tx.type === 'cash_expense' && isCashPayment(tx.paymentMethod))
+    .filter((tx) => tx && tx.type === 'cash_expense' && isCashPayment(tx.paymentMethod) && !isInternalMovement(tx))
     .reduce((sum, tx) => sum + (tx.amount || 0), 0);
 
   const cardSpend = filtTxs
@@ -359,7 +361,7 @@ export const calculateCategoryBreakdown = (
 ): CategorySummary[] => {
   const txs = Array.isArray(transactions) ? transactions : [];
   const expenseTxs = txs.filter(
-    (tx) => tx && (tx.type === 'cash_expense' || tx.type === 'card_expense')
+    (tx) => tx && !isInternalMovement(tx) && (tx.type === 'cash_expense' || tx.type === 'card_expense')
   );
 
   const totalExpense = expenseTxs.reduce((sum, tx) => sum + (tx.amount || 0), 0);
@@ -437,7 +439,7 @@ export const calculateWeeklyDailyTrend = (
   const byDate = new Map(days.map((d) => [d.dateStr, d]));
 
   txs.forEach((tx) => {
-    if (!tx || (tx.type !== 'cash_expense' && tx.type !== 'card_expense')) return;
+    if (!tx || isInternalMovement(tx) || (tx.type !== 'cash_expense' && tx.type !== 'card_expense')) return;
     const bucket = byDate.get(tx.date || getLocalDateString());
     if (!bucket) return; // outside the shown week
     const amt = tx.amount || 0;

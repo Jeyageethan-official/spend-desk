@@ -25,6 +25,7 @@ export interface Transaction {
   paymentMethod: PaymentMethod;
   notes: string;
   receiptImage?: string;
+  receiptMetadata?: { name: string; type: string; size: number };
   createdAt: number;
   /**
    * Opening balance carried over from the previous day (set when the user
@@ -35,6 +36,12 @@ export interface Transaction {
    * before this feature simply do not have it.
    */
   isCarryForward?: boolean;
+  /** Local native-preview source allocation; absent on legacy transactions. */
+  salarySource?: 'General' | 'Salary';
+  /** Cash portion of a salary receipt; absent on legacy all-cash receipts. */
+  salaryCashAmount?: number;
+  salaryPrincipalId?: string;
+  salaryMovement?: 'transfer' | 'withdraw' | 'cardpay' | 'lend' | 'borrow' | 'receive' | 'repay' | 'external';
 }
 
 export type DateFilterType = 'today' | 'yesterday' | 'week' | 'month' | 'custom' | 'all';
@@ -118,6 +125,12 @@ export interface LendItem {
   settledAt?: string;
   /** Auto-created wallet entry linked to this settle (removed if un-settled). */
   settlementTxId?: string;
+  /** Amount already repaid while the record remains outstanding. */
+  settledAmount?: number;
+  /** Every engine transaction created for full or partial settlement. */
+  settlementTxIds?: string[];
+  salarySource?: 'General' | 'Salary';
+  principalTxId?: string;
   createdAt: number;
 }
 

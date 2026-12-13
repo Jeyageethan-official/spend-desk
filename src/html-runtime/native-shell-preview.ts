@@ -1,0 +1,835 @@
+import { StageAutoSync } from './stage-auto-sync';
+import { StagePersistence, supabaseStageTransport } from './stage-persistence';
+import { exportLedgerBackup, previewLedgerBackup, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
+import { buildSheetsPreview } from './stage-sheets';
+import { StageOfflineJournal, acquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
+import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError } from './auth-stage';
+import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
+import { installNativeDataStates } from './native-data-states';
+import './dashboard-refinements.css';
+import './records-refinements.css';
+import './analytics-refinements.css';
+import './lending-refinements.css';
+import './integrations-refinements.css';
+import './settings-refinements.css';
+import { SpendDeskApplicationEngine } from './application-engine';
+import { completedPageFor, navigateCompletedPreview, registerPersistentShellNavigator } from './cumulative-preview';
+import { mountAnalyticsRuntime } from './analytics-runtime';
+import { mountDashboardRuntime } from './dashboard-runtime';
+import { mountIntegrationsRuntime } from './integrations-runtime';
+import { mountLendingRuntime } from './lending-runtime';
+import { mountRecordsRuntime } from './records-runtime';
+import { mountSettingsRuntime } from './settings-runtime';
+import { triggerHaptic } from './motion';
+import { clearSignatureToast, showSignatureToast, signatureKind } from './signature-toast';
+import { observeProgress, installSourceExitMotion } from './interaction-motion';
+import { updateSmartSync, installValueMotion, installNativeTouchAndKeyboard } from './final-native-polish';
+import { installRecordInteractionPolish } from './record-interaction-polish';
+import { createSharedShellMarkup } from './shared-dashboard-header';
+import { workspaceDate, selectWorkspaceDate } from './selected-workspace-date';
+import { openRecordsCalendar, closeSharedHeaderPopovers, openSharedAccountMenu } from './shared-native-ui';
+import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
+import { createShellOverlaySynchronizer } from './shell-overlays';
+import './native-shell-preview.css';
+import './premium-design-system.css';
+
+type Route = 'dashboard' | 'records' | 'analytics' | 'lending' | 'integrations' | 'settings';
+const roots: Record<Route, HTMLElement> = {
+  dashboard: document.querySelector('#ns-dashboard')!,
+  records: document.querySelector('#ns-records')!,
+  analytics: document.querySelector('#ns-analytics')!,
+  lending: document.querySelector('#ns-lending')!,
+  integrations: document.querySelector('#ns-integrations')!,
+  settings: document.querySelector('#ns-settings')!,
+};
+const navLabelByRoute: Record<Route, string> = {
+  dashboard: 'Dashboard',
+  records: 'Transactions',
+  analytics: 'Analytics',
+  lending: 'Lend & Borrow',
+  integrations: 'Google Sheets',
+  settings: 'Settings',
+};
+let active: Route = 'dashboard';
+let lastNonSettingsRoute: Route = 'dashboard';
+let syncShellSubpage: (() => void) | null = null;
+let resetSettingsSubpages: (() => void) | null = null;
+let syncShellModalChrome: (() => void) | null = null;
+let resetRouteTransient: ((route: Route) => void) | null = null;
+let closeStageSyncPopover: (() => void) | null = null;
+let integrationsFromSettings = new URL(location.href).searchParams.get('from') === 'settings';
+const engine = new SpendDeskApplicationEngine('dashboard');
+
+function routeFromUrl(): Route {
+  const candidate = new URL(location.href).searchParams.get('route');
+  return candidate === 'records' || candidate === 'analytics' || candidate === 'lending' || candidate === 'integrations' || candidate === 'settings' ? candidate : 'dashboard';
+}
+
+function clickSource(selector: string) {
+  roots[active].querySelector<HTMLElement>(selector)?.click();
+}
+
+/**
+ * Each approved source page owns its own scrolling workspace. The persistent
+ * shell records that workspace rather than changing document scroll, which
+ * keeps fixed chrome stationary and gives History navigation native behaviour.
+ */
+function routeScroller(route: Route): HTMLElement | null {
+  return roots[route].querySelector<HTMLElement>('.workspace, .content, .main > main');
+}
+
+function currentRouteScroll(route: Route): number {
+  return routeScroller(route)?.scrollTop ?? 0;
+}
+
+function dismissActivePopovers(root: HTMLElement, preserveAccount = false) {
+  if (!preserveAccount) closeSharedHeaderPopovers(root);
+  root.querySelectorAll<HTMLElement>('.sd5-telegram-pop').forEach(n => n.remove());
+  root.querySelector<HTMLElement>('[data-pop="telegram"]')?.setAttribute('aria-expanded', 'false');
+  if (root.querySelector('.sd-b2-add-layer.open')) root.querySelector<HTMLElement>('.sd-b2-backdrop')?.click();
+  if (root.querySelector('.pop, .filterpop')) root.querySelector<HTMLElement>('.wallet')?.click();
+  if (root.querySelector('.menu')) root.querySelector<HTMLElement>('.toolbar .tool.active')?.click();
+  root.querySelector<HTMLElement>('.sd-records-calendar-layer')?.dispatchEvent(new Event('sd-force-dismiss'));
+}
+
+function buildC4DockPath(width: number): string {
+  const w = Math.max(280, Math.round(width));
+  const cx = w / 2;
+  const sL = (cx - 42).toFixed(1);
+  const cL = (cx - 29).toFixed(1);
+  const aL = (cx - 25).toFixed(1);
+  const aR = (cx + 25).toFixed(1);
+  const cR = (cx + 29).toFixed(1);
+  const sR = (cx + 42).toFixed(1);
+  return `M1 19Q1 1 19 1H${sL}Q${cL} 1 ${aL} 12A26 26 0 0 0 ${aR} 12Q${cR} 1 ${sR} 1H${w - 19}Q${w - 1} 1 ${w - 1} 19V42Q${w - 1} 59 ${w - 19} 59H19Q1 59 1 42Z`;
+}
+
+let prevBottomIdx = -1;
+let capsuleTimer: number | undefined;
+function syncBottomSignatureNav() {
+  const dock = document.querySelector<HTMLElement>('#native-shell .ns-bottom > .sd-dashboard-bottom');
+  if (!dock) return;
+  const rect = dock.getBoundingClientRect();
+  if (rect.width > 0) {
+    const svg = dock.querySelector<SVGSVGElement>('.ns-dock-svg');
+    const path = dock.querySelector<SVGPathElement>('.ns-dock-path');
+    const w = Math.round(rect.width);
+    svg?.setAttribute('viewBox', `0 0 ${w} 60`);
+    path?.setAttribute('d', buildC4DockPath(w));
+  }
+  const capsule = dock.querySelector<HTMLElement>('.ns-nav-capsule');
+  const buttons = [...dock.querySelectorAll<HTMLElement>(':scope > button')];
+  const activeIdx = buttons.findIndex(b => b.classList.contains('active'));
+  if (!capsule) return;
+  window.clearTimeout(capsuleTimer);
+  if (activeIdx < 0 || rect.width <= 0) {
+    capsule.style.opacity = '0';
+    prevBottomIdx = activeIdx;
+    return;
+  }
+  const colW = rect.width / 5;
+  const targetX = activeIdx * colW + (colW - 40) / 2;
+  const crossesCenter = prevBottomIdx >= 0 && ((prevBottomIdx < 2 && activeIdx > 2) || (prevBottomIdx > 2 && activeIdx < 2));
+  if (crossesCenter) {
+    capsule.style.opacity = '0';
+    capsuleTimer = window.setTimeout(() => {
+      capsule.style.transform = `translate3d(${targetX.toFixed(1)}px, 0, 0)`;
+      capsule.style.opacity = '1';
+    }, 110);
+  } else {
+    capsule.style.transform = `translate3d(${targetX.toFixed(1)}px, 0, 0)`;
+    capsule.style.opacity = '1';
+  }
+  prevBottomIdx = activeIdx;
+}
+
+function setActive(next: Route, push = false, fromSettings = false, restoreScroll?: number) {
+  if (next !== active) {
+    const outgoingScroll = currentRouteScroll(active);
+    // Store the current route position before replacing its history entry.
+    // This avoids document-level restoration and the resulting shell jump.
+    history.replaceState({ ...(history.state || {}), route: active, scroll: outgoingScroll }, '', location.href);
+    clearSignatureToast();
+    closeStageSyncPopover?.();
+    roots[active].querySelectorAll('.toast,.sd5-notification,.sd-native-toast').forEach(node=>node.remove());
+    roots[active].dataset.sdRouteReset='true';
+    dismissActivePopovers(roots[active]);
+    resetRouteTransient?.(active);
+    resetSalaryRouteTransient(roots[active]);
+    delete roots[active].dataset.sdRouteReset;
+    if (active !== 'settings' && !(active === 'integrations' && integrationsFromSettings)) {
+      lastNonSettingsRoute = active;
+    }
+    if (active === 'settings' && !(next === 'integrations' && fromSettings)) {
+      resetSettingsSubpages?.();
+    }
+  }
+  if (next === 'integrations') {
+    if (push) integrationsFromSettings = fromSettings;
+  } else {
+    integrationsFromSettings = false;
+  }
+  Object.entries(roots).forEach(([route, root]) => {
+    root.classList.toggle('is-active', route === next);
+    root.classList.toggle('ns-from-settings', route === 'integrations' && next === 'integrations' && integrationsFromSettings);
+  });
+  active = next;
+  syncShellModalChrome?.();
+  const activePage = navLabelByRoute[next];
+  document.querySelectorAll<HTMLElement>('#native-shell [data-page]').forEach(node => {
+    const isCurrent = node.dataset.page === activePage;
+    node.classList.toggle('active', isCurrent);
+    node.setAttribute('aria-current', isCurrent ? 'page' : 'false');
+  });
+  if (push) {
+    const url = new URL(location.href);
+    url.searchParams.set('route', next);
+    url.searchParams.delete('sub');
+    if (next === 'integrations' && integrationsFromSettings) url.searchParams.set('from', 'settings');
+    else url.searchParams.delete('from');
+    history.pushState({ route: next, subDepth: 0, scroll: currentRouteScroll(next), fromSettings: next === 'integrations' && integrationsFromSettings }, '', url);
+  }
+  syncShellSubpage?.();
+  syncBottomSignatureNav();
+  const destinationScroll = restoreScroll ?? currentRouteScroll(next);
+  requestAnimationFrame(() => {
+    const scroller = routeScroller(next);
+    if (scroller && scroller.scrollTop !== destinationScroll) scroller.scrollTop = destinationScroll;
+  });
+}
+
+async function start() {
+  const stage = isAuthStage();
+  const draft = isDraftStage();
+  // V2.09.3: automatic cloud save remains a server-gated QA canary only.
+  let journal:StageOfflineJournal|undefined;
+  let releaseLock:(()=>void)|undefined;
+  let stopRemote:(()=>void)|undefined;
+  let stageRemote:RemoteNotice='checking';
+  let remoteChanged=false;
+  let stageOwner:Parameters<typeof watchStageRemote>[0]|undefined;
+  let stageBaseHash:string|undefined;
+  let stageRemoteBase:Awaited<ReturnType<typeof loadStageWorkspace>>|undefined;
+  let disposeStage: (()=>void)|undefined;
+  let stageInvalidated=false;
+  let qaSave:StagePersistence|undefined;
+  let saveBusy=false, saveUncertain=false, saveConflict=false, signOutBusy=false;
+  let autoSync:StageAutoSync|undefined;
+  const stageSyncLabel=()=>journal?.conflict||remoteChanged||saveConflict||saveUncertain?'Review':saveBusy?'Syncing':stageRemote==='offline'?'Offline':qaSave?(journal?.hasDraft?'Pending':stageRemote==='current'?'Synced':'Checking'):'Local only';
+  if(stage){
+    const url=new URL(location.href);url.searchParams.delete('demo');url.searchParams.delete('add');history.replaceState(history.state,'',url);
+    const invalidate=()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
+    const loaded=await loadStageWorkspace(invalidate);
+    if(!loaded){invalidate();return;}
+    disposeStage=loaded.dispose;stageOwner=loaded.user;stageRemoteBase=loaded;
+    if(draft){
+      try{
+        releaseLock=await acquireDraftLock(loaded.user.id);
+        stageOwner=loaded.user;stageBaseHash=await snapshotHash(loaded.remote);
+        journal=new StageOfflineJournal(loaded.user,loaded.remote,stageBaseHash,localStorage);
+        if(loaded.user.email?.trim().toLowerCase()==='spenddesk.qa@example.com')qaSave=new StagePersistence(loaded.user,loaded.remote,supabaseStageTransport('spenddesk_compare_save_qa_v2092'));
+        if(stageInvalidated){releaseLock();return;}
+        engine.workspace.initializeDraft(loaded.user,journal.restore(loaded.workspace),loaded.remote);
+        engine.workspace.setStageJournal(w=>journal!.save(w));
+        if(journal.hasDraft)engine.workspace.markDraftChanged();
+        if(journal.conflict)engine.workspace.lockStageDraft(true);
+      }catch(error){releaseLock?.();loaded.dispose();throw error;}
+      // Integrations/settings still use the legacy session; don't expose those writes.
+      roots.integrations.inert=true;roots.settings.inert=true;
+      document.addEventListener('click',event=>{const t=event.target as Element;if(t.closest('#ns-route-host [data-pop="account"], #ns-route-host [data-pop="sync"]')){event.preventDefault();event.stopImmediatePropagation();}},true);
+    } else {engine.workspace.initializeReadOnly(loaded.user,loaded.workspace,loaded.remote);Object.values(roots).forEach(root=>root.inert=true);}
+    window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+  } else if(new URLSearchParams(location.search).get('demo')==='1') {
+    // Explicit demo always uses guest scope, even if the legacy app has a session.
+    await engine.workspace.initialize();engine.synchronization.rehydrateQueue();
+  } else await engine.initialize();
+  const dashboard = await mountDashboardRuntime({ engine, persistentShell: true });
+  const records = await mountRecordsRuntime({
+    engine,
+    persistentShell: true,
+    onContextualAdd: action => {
+      setActive('dashboard', true);
+      dashboard.openAddAction(action);
+    },
+  });
+  const analytics = await mountAnalyticsRuntime({
+    engine,
+    persistentShell: true,
+    onContextualAdd: action => {
+      setActive('dashboard', true);
+      dashboard.openAddAction(action);
+    },
+  });
+  const lending = await mountLendingRuntime({ engine, persistentShell: true });
+  const integrations = await mountIntegrationsRuntime({
+    engine,
+    persistentShell: true,
+    onContextualAdd: action => {
+      setActive('dashboard', true);
+      dashboard.openAddAction(action);
+    },
+  });
+  const settings = await mountSettingsRuntime({
+    engine,
+    persistentShell: true,
+    onContextualAdd: action => {
+      setActive('dashboard', true);
+      dashboard.openAddAction(action);
+    },
+  });
+  resetRouteTransient = route => {
+    const root = roots[route];
+    // Cancel from the top down; never confirm a destructive action on leave.
+    root.querySelectorAll<HTMLElement>('.sd-native-confirm,.sd-records-calendar-layer').forEach(node => node.dispatchEvent(new Event('sd-force-dismiss')));
+    if (route === 'records') records.resetTransient();
+    if (route === 'lending') lending.resetTransient();
+    if (route === 'analytics') root.querySelectorAll<HTMLElement>('.overlay [data-close]').forEach(node=>node.click());
+    if (route === 'settings' || route === 'integrations') {
+      root.querySelector<HTMLElement>('[data-sd-clear-cancel]')?.click();
+      root.querySelector<HTMLElement>('.overlay [data-a="close"],.overlay [data-act="close"],.overlay [data-close]')?.click();
+    }
+    if (route === 'dashboard') {
+      root.querySelector<HTMLElement>('[data-sd5-exit-selection]')?.click();
+      root.querySelector<HTMLElement>('.sd5-sheet-close')?.click();
+      root.querySelector<HTMLElement>('[data-act="closedialog"]')?.click();
+    }
+  };
+  registerPersistentShellNavigator((page, addAction) => {
+    const fromSettings = active === 'settings' && page === 'integrations';
+    setActive(page, true, fromSettings);
+    if (addAction && (!stage || draft)) dashboard.openAddAction(addAction);
+  });
+
+  const shell = document.createElement('div');
+  shell.className = 'native-shell-root';
+  shell.id = 'native-shell';
+  const chrome = createSharedShellMarkup('Dashboard');
+  shell.innerHTML = `<div class="ns-header">${chrome.header}</div><div class="ns-side">${chrome.sidebar}</div><div class="ns-bottom">${chrome.bottom}</div>`;
+  document.body.append(shell);
+  let toggleStageSyncPopover: (() => void) | undefined;
+  let signOutFromProfile: (() => void) | undefined;
+  if(stage){
+    // Allow only the shell navigation controls; all source forms and mutation
+    // paths are deliberately unavailable until revision-safe persistence.
+    shell.addEventListener('click',event=>{
+      const target=event.target as Element;
+      if(!target.closest('[data-page],[data-pop="account"],[data-pop="sync"],.sd-native-header-pop,.sd-auth-stage-bar,.ns-subpage-back')&&!(draft&&target.closest('[data-pop="calendar"],[data-pop="add"]'))){event.preventDefault();event.stopImmediatePropagation();}
+    },true);
+    // Staging tools are intentionally opt-in from the existing Sync control.
+    // Keep the account's local-only status honest without a permanent debug banner.
+    const bar=document.createElement('section');bar.className='sd-auth-stage-bar';bar.id='sd-stage-sync-popover';bar.hidden=true;bar.setAttribute('aria-label','Sync status and local tools');
+    const heading=document.createElement('strong');heading.textContent='Sync status';
+    const notice=document.createElement('span');notice.setAttribute('role','status');
+    const syncTrigger=shell.querySelector<HTMLElement>('.ns-header [data-pop="sync"]')!;
+    syncTrigger.setAttribute('aria-controls',bar.id);syncTrigger.setAttribute('aria-expanded','false');
+    closeStageSyncPopover=()=>{bar.hidden=true;syncTrigger.setAttribute('aria-expanded','false');};
+    toggleStageSyncPopover=()=>{if(!bar.hidden){closeStageSyncPopover?.();return;}closeSharedHeaderPopovers(roots[active]);bar.hidden=false;syncTrigger.setAttribute('aria-expanded','true');};
+    document.addEventListener('pointerdown',event=>{const target=event.target as Node;if(!bar.contains(target)&&!syncTrigger.contains(target))closeStageSyncPopover?.();},true);
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!bar.hidden){closeStageSyncPopover?.();syncTrigger.focus({preventScroll:true});}},true);
+    const exit=document.createElement('button');exit.type='button';exit.textContent='Sign out';
+    const renderStageNotice=()=>{
+      if(!draft){notice.textContent='V2.07 · Read-only cloud preview';return;}
+      const pending=journal?.hasDraft;
+      const conflict=journal?.conflict||remoteChanged||saveConflict;
+      notice.textContent=saveBusy?'Saving QA records…':saveUncertain?'Save not confirmed · retry same draft or export before reloading':conflict?(pending?'Cloud changed · local draft retained · editing locked':'Cloud changed · reload to review'):
+        stageRemote==='offline'?(pending?'Offline · draft saved on device':'Offline · cloud upload disabled'):
+        stageRemote==='unavailable'?(pending?'Cloud unverified · draft saved on device':'Cloud unverified · staging'):
+        pending?(qaSave?'QA automatic sync pending':'Draft saved on device · cloud upload disabled'):(qaSave?(stageRemote==='current'?'QA cloud up to date':'Checking QA cloud'):'Local draft staging');
+      engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy));
+      exportButton.hidden=!pending;discard.hidden=!pending;discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
+      cloudSave.hidden=!qaSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveUncertain?'Retry cloud save':'Save to cloud';
+      autoSync?.observe(pending?journal!.draftRevision:null,Boolean(qaSave&&pending&&!stageInvalidated&&!conflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine));
+      const label=shell.querySelector<HTMLElement>('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');if(label)label.textContent=stageSyncLabel();
+    };
+    const cloudSave=document.createElement('button');cloudSave.type='button';cloudSave.hidden=true;cloudSave.textContent='Save to cloud';
+    const commitQA=async(manual:boolean)=>{
+      if(!qaSave||!journal?.hasDraft||stageInvalidated||cloudSave.disabled||saveBusy)return;
+      const w=engine.store.getState().workspace;if(!w)return;
+      if(!manual&&(saveUncertain||stageRemote!=='current'||remoteChanged||saveConflict||journal.conflict))return;
+      if(manual&&!saveUncertain&&!window.confirm('Save these test records to the QA account in Supabase?'))return;
+      saveBusy=true;renderStageNotice();
+      try{
+        const result=await qaSave.commit(w);
+        if(stageInvalidated)return;
+        if(result==='conflict'){saveConflict=true;saveUncertain=false;return;}
+        // Only a confirmed write or unchanged snapshot can clear the local draft.
+        saveUncertain=false;
+        try{
+          const confirmed=qaSave.getConfirmedSnapshot();
+          const hash=await snapshotHash(confirmed);
+          if(stageInvalidated)return;
+          stopRemote?.();
+          journal.discard();
+          journal=new StageOfflineJournal(stageOwner!,confirmed,hash,localStorage);
+          stageBaseHash=hash;stageRemoteBase={...stageRemoteBase!,remote:confirmed,workspace:w};
+          remoteChanged=false;stageRemote='checking';
+          engine.store.update(state=>({...state,sync:{...state.sync,phase:'idle'}}));
+          startRemoteWatch();
+        }catch{saveConflict=true;notice.textContent='Cloud acknowledged · reload to review; export any retained draft.';return;}
+      }catch{saveUncertain=true;}finally{saveBusy=false;if(!stageInvalidated)renderStageNotice();}
+    };
+    cloudSave.addEventListener('click',()=>void commitQA(true));
+    if(qaSave)autoSync=new StageAutoSync(()=>void commitQA(false));
+    const exportButton=document.createElement('button');exportButton.type='button';exportButton.textContent='Export draft';exportButton.hidden=true;
+    const discard=document.createElement('button');discard.type='button';discard.textContent='Discard draft';discard.hidden=true;
+    const reload=document.createElement('button');reload.type='button';reload.textContent='Reload cloud';reload.hidden=true;
+    exportButton.addEventListener('click',()=>{try{const url=URL.createObjectURL(new Blob([journal!.exportJson()],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='spenddesk-local-draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{notice.textContent='Unable to export draft.';}});
+    discard.addEventListener('click',()=>{if(!window.confirm('Permanently discard the local draft and reload cloud records?'))return;try{journal!.discard();location.reload();}catch{notice.textContent='Unable to discard draft safely.';}});
+    reload.addEventListener('click',()=>location.reload());
+    const signOut=async()=>{
+      if(exit.disabled||stageInvalidated||saveBusy||signOutBusy)return;
+      if(journal?.hasDraft&&!window.confirm('Keep this unsynced draft on this browser and sign out? It contains financial records. Cancel to export or discard it first.'))return;
+      exit.disabled=true;signOutBusy=true;renderStageNotice();try{await stageSignOut();}catch(e){signOutBusy=false;exit.disabled=false;renderStageNotice();notice.textContent=stageError(e);showSignatureToast(roots[active],stageError(e),false,signatureKind(stageError(e),false));}
+    };
+    signOutFromProfile=()=>{void signOut();};
+    bar.append(heading,notice);
+    const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,status=>{stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current')remoteChanged=false;renderStageNotice();});};
+    if(draft){bar.append(cloudSave,exportButton,discard,reload);engine.store.subscribe(renderStageNotice);
+      startRemoteWatch();
+      window.addEventListener('pagehide',()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();},{once:true});
+    }
+    const sheetsPreview=document.createElement('button');sheetsPreview.type='button';sheetsPreview.textContent='Sheets preview';
+    sheetsPreview.addEventListener('click',()=>{
+      if(stageInvalidated||!window.confirm('Download a local Sheets mapping preview containing financial records? No Google upload will occur.'))return;
+      try{const workspace=engine.store.getState().workspace;if(!workspace)throw Error('Workspace unavailable.');
+        const preview=buildSheetsPreview(workspace);const url=URL.createObjectURL(new Blob([JSON.stringify(preview,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='spenddesk-sheets-preview.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        notice.textContent=preview.warnings.length?'Sheets preview exported · review warnings':'Sheets preview exported · no upload';
+      }catch{notice.textContent='Unable to export Sheets preview safely.';}
+    });
+    const backup=document.createElement('button');backup.type='button';backup.textContent='Encrypted backup';
+    const restore=document.createElement('button');restore.type='button';restore.textContent='Restore preview';
+    const telegram=document.createElement('button');telegram.type='button';telegram.textContent='Telegram status';
+    const alerts=document.createElement('button');alerts.type='button';alerts.textContent='Alert preview';
+    const current=()=>{const w=engine.store.getState().workspace;if(stageInvalidated||!stageRemoteBase||!w)throw Error('Workspace unavailable.');return w;};
+    const askBackupPassphrase=(confirm:boolean):Promise<string|null>=>new Promise(resolve=>{
+      if(stageInvalidated){resolve(null);return;}
+      const dialog=document.createElement('dialog');dialog.className='sd-stage-password-dialog';
+      const form=document.createElement('form');form.method='dialog';
+      const heading=document.createElement('strong');heading.textContent=confirm?'Create encrypted backup':'Preview encrypted backup';
+      const label=document.createElement('label');label.textContent='Backup passphrase';const input=document.createElement('input');input.type='password';input.required=true;input.minLength=12;input.maxLength=1024;input.autocomplete='off';label.append(input);
+      form.append(heading,label);let again:HTMLInputElement|undefined;
+      if(confirm){const l=document.createElement('label');l.textContent='Confirm passphrase';again=document.createElement('input');again.type='password';again.required=true;again.autocomplete='off';again.maxLength=1024;l.append(again);form.append(l);}
+      const controls=document.createElement('div');const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';const ok=document.createElement('button');ok.type='submit';ok.textContent=confirm?'Export':'Preview';controls.append(cancel,ok);form.append(controls);dialog.append(form);document.body.append(dialog);
+      let result:string|null=null;cancel.onclick=()=>dialog.close();form.onsubmit=event=>{event.preventDefault();if(again&&again.value!==input.value){again.setCustomValidity('Passphrases do not match.');again.reportValidity();return;}result=input.value;dialog.close();};if(again)again.oninput=()=>again!.setCustomValidity('');
+      dialog.addEventListener('close',()=>{input.value='';if(again)again.value='';dialog.remove();resolve(stageInvalidated?null:result);},{once:true});try{dialog.showModal();}catch{dialog.remove();resolve(null);}
+    });
+    backup.addEventListener('click',async()=>{if(stageInvalidated||!window.confirm('Export an encrypted ledger-only backup? It includes current local drafts, but excludes receipts, phone numbers, settings and integration credentials. Keep the passphrase safe. No Drive upload.'))return;
+      backup.disabled=true;try{const pass=await askBackupPassphrase(true);if(pass===null)return;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);if(stageInvalidated)return;const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='spenddesk-ledger-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notice.textContent='Encrypted ledger backup exported · no Drive upload';}catch{notice.textContent='Unable to create backup safely.';}finally{backup.disabled=false;}});
+    restore.addEventListener('click',()=>{if(stageInvalidated)return;const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f||stageInvalidated)return;if(f.size>20_000_000){notice.textContent='Backup exceeds local size limit.';return;}restore.disabled=true;try{const pass=await askBackupPassphrase(false);if(pass===null)return;const r=await previewLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),await f.text(),pass);if(stageInvalidated)return;window.alert(`Backup preview only — no restore applied\nTransactions: ${r.transactions} (+${r.transactionChanges.added}, edited ${r.transactionChanges.changed}, absent ${r.transactionChanges.missing})\nLoans: ${r.lendItems} (+${r.lendingChanges.added}, edited ${r.lendingChanges.changed}, absent ${r.lendingChanges.missing})\nCash wallet: ${r.summary['Cash wallet']}\nSalary in bank: ${r.summary['Salary in bank']}\n${r.warnings.join('\n')}`);notice.textContent='Backup reviewed · no changes applied';}catch{notice.textContent='Backup rejected: passphrase, account, format or ledger validation failed.';}finally{restore.disabled=false;}});input.click();});
+    telegram.addEventListener('click',async()=>{if(stageInvalidated)return;telegram.disabled=true;try{const status=await readTelegramStageStatus(stageRemoteBase!.user.id);if(!stageInvalidated)notice.textContent=`Telegram: ${status} · no message sent`;}catch{if(!stageInvalidated)notice.textContent='Telegram status unavailable.';}finally{telegram.disabled=false;}});
+    alerts.addEventListener('click',()=>{try{const plan=buildAlertPreview(stageRemoteBase!.workspace,current(),stageRemoteBase!.remote?.currency||'LKR');window.alert(`Telegram preview only · ${plan.length} possible notifications\n\n${plan.slice(0,8).map(x=>x.message).join('\n\n')}${plan.length>8?'\n…more records':''}`);}catch{notice.textContent='Unable to prepare alert preview.';}});
+    bar.append(sheetsPreview,backup,restore,telegram,alerts);shell.append(bar);
+    renderStageNotice();
+  }
+  const headerEl = shell.querySelector<HTMLElement>('.ns-header > .sd-dashboard-header')!;
+  // Keep both responsive brand rows mounted. Only the contextual Back and
+  // title change; replacing the header would remove the persistent logo.
+  const headerBrand = headerEl.querySelector<HTMLElement>(':scope > .row:first-child')!;
+  const sidebarBrand = shell.querySelector<HTMLElement>('.sd-dashboard-sidebar .brand')!;
+  const createContextBack = () => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ns-subpage-back';
+    button.setAttribute('aria-label', 'Back');
+    button.hidden = true;
+    button.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
+    return button;
+  };
+  const compactBack = createContextBack();
+  const desktopBack = createContextBack();
+  headerBrand.prepend(compactBack);
+  sidebarBrand.prepend(desktopBack);
+  const contextTitle = document.createElement('span');
+  contextTitle.className = 'ns-subpage-title';
+  contextTitle.hidden = true;
+  headerBrand.after(contextTitle);
+  const subpageHistoryDepth: Record<Route, number> = {
+    dashboard: 0,
+    records: 0,
+    analytics: 0,
+    lending: 0,
+    integrations: 0,
+    settings: 0,
+  };
+  let lastSubpageTitle: Record<Route, string | null> = {
+    dashboard: null,
+    records: null,
+    analytics: null,
+    lending: null,
+    integrations: null,
+    settings: null,
+  };
+  let suppressSubpageHistory = false;
+
+  const getRouteSubpageTitle = (route: Route): string | null => {
+    if(route==='analytics')return isSalaryReportOpen()?'Salary report':null;
+    if (route !== 'settings' && route !== 'integrations') return null;
+    const root = roots[route];
+    const hasBack = Boolean(root.querySelector('.main > header .back'));
+    if (!hasBack) {
+      // The root Settings page is a top-level destination, not a subpage.
+      // Only source-owned nested pages are allowed to request the shared Back
+      // control, so a main Settings visit keeps the normal command header.
+      if (route === 'integrations' && integrationsFromSettings) return 'Integrations';
+      return null;
+    }
+    return root.querySelector<HTMLElement>('.main > main h1')?.textContent?.trim() || (route === 'settings' ? 'Settings' : 'Integrations');
+  };
+
+  const renderSubpageHeader = () => {
+    const title = getRouteSubpageTitle(active);
+    const sourceBack = roots[active].querySelector<HTMLButtonElement>('.main > header .back');
+    const showBack = Boolean(title);
+    headerEl.classList.toggle('is-subpage', showBack);
+    compactBack.hidden = desktopBack.hidden = !showBack;
+    compactBack.disabled = desktopBack.disabled = Boolean(sourceBack?.disabled);
+    contextTitle.hidden = !showBack;
+    if (contextTitle.textContent !== (title || '')) contextTitle.textContent = title || '';
+  };
+  syncShellSubpage = renderSubpageHeader;
+  resetSettingsSubpages = () => {
+    suppressSubpageHistory = true;
+    for (let i = 0; i < 5; i += 1) {
+      const backBtn = roots.settings.querySelector<HTMLElement>('.main > header .back');
+      if (!backBtn) break;
+      backBtn.click();
+    }
+    subpageHistoryDepth.settings = 0;
+    lastSubpageTitle.settings = null;
+    queueMicrotask(() => { suppressSubpageHistory = false; });
+  };
+
+  const syncSubpageObservation = (route: 'settings' | 'integrations') => {
+    const nextTitle = getRouteSubpageTitle(route);
+    const prevTitle = lastSubpageTitle[route];
+    if (nextTitle !== prevTitle) {
+      lastSubpageTitle[route] = nextTitle;
+      if (!suppressSubpageHistory && route === active) {
+        if (nextTitle && roots[route].querySelector('.main > header .back')) {
+          subpageHistoryDepth[route] += 1;
+          const url = new URL(location.href);
+          url.searchParams.set('route', route);
+          url.searchParams.set('sub', nextTitle);
+          history.pushState({ route, sub: nextTitle, subDepth: subpageHistoryDepth[route], fromSettings: route === 'integrations' && integrationsFromSettings }, '', url);
+        } else if (subpageHistoryDepth[route] > 0) {
+          subpageHistoryDepth[route] = 0;
+          const url = new URL(location.href);
+          url.searchParams.set('route', route);
+          url.searchParams.delete('sub');
+          history.replaceState({ route, subDepth: 0, fromSettings: route === 'integrations' && integrationsFromSettings }, '', url);
+        }
+      }
+    }
+    if (route === active) renderSubpageHeader();
+  };
+
+  const subpageObserver = new MutationObserver(() => {
+    queueMicrotask(() => {
+      syncSubpageObservation('settings');
+      syncSubpageObservation('integrations');
+    });
+  });
+  const reportObserver=new MutationObserver(()=>{if(active==='analytics')renderSubpageHeader();});
+  reportObserver.observe(roots.analytics,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
+  subpageObserver.observe(roots.settings, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  subpageObserver.observe(roots.integrations, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+
+  let lastDark: boolean | null = null;
+  const syncTheme = () => {
+    const isDark = document.documentElement.classList.contains('dark');
+    shell.classList.toggle('dark', isDark);
+    Object.values(roots).forEach(root => root.querySelector('.app')?.classList.toggle('dark', isDark));
+    if (lastDark !== isDark) {
+      lastDark = isDark;
+      const win = window as Window & {
+        __spendDeskRecordsM15?: { setTheme(theme: 'light' | 'dark'): void };
+        __spendDeskAnalyticsA8?: { setTheme(theme: 'light' | 'dark'): void };
+        __spendDeskA8P13?: { setTheme(theme: 'light' | 'dark'): void };
+        __spendDeskLendingL7?: { setTheme(theme: 'Light' | 'Dark'): void };
+        __spendDeskIntegrationsC1?: { setTheme(theme: 'Light' | 'Dark'): void };
+        __spendDeskSettingsC1?: { setTheme(theme: 'Light' | 'Dark'): void };
+      };
+      win.__spendDeskRecordsM15?.setTheme(isDark ? 'dark' : 'light');
+      win.__spendDeskAnalyticsA8?.setTheme(isDark ? 'dark' : 'light');
+      win.__spendDeskA8P13?.setTheme(isDark ? 'dark' : 'light');
+      win.__spendDeskLendingL7?.setTheme(isDark ? 'Dark' : 'Light');
+      win.__spendDeskIntegrationsC1?.setTheme(isDark ? 'Dark' : 'Light');
+      win.__spendDeskSettingsC1?.setTheme(isDark ? 'Dark' : 'Light');
+    }
+  };
+
+  const syncHeaderMeta = () => {
+    const sourceDate = roots.dashboard.querySelector('.sd-dashboard-header [data-pop="calendar"] .dateword')?.textContent;
+    const shellDate = shell.querySelector('.sd-dashboard-header [data-pop="calendar"] .dateword');
+    const chosen=workspaceDate();const label=chosen?new Date(chosen+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):sourceDate;if (label && shellDate && shellDate.textContent !== label) shellDate.textContent = label;
+    const sourceSync = roots.dashboard.querySelector('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type')?.textContent;
+    const shellSync = shell.querySelector('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');
+    if (sourceSync && shellSync && shellSync.textContent !== sourceSync) shellSync.textContent = sourceSync;
+    updateSmartSync(shell, engine.store.getState());
+    if(stage){const syncButton=shell.querySelector<HTMLElement>('[data-pop="sync"]');const label=draft?stageSyncLabel():'Read only';if(shellSync&&shellSync.textContent!==label)shellSync.textContent=label;syncButton?.setAttribute('aria-label',qaSave?'QA automatic cloud sync':'Local staging · cloud upload disabled');syncButton?.setAttribute('title',qaSave?'QA automatic cloud sync':'Local staging · cloud upload disabled');}
+    const profile = engine.store.getState().workspace?.profile;
+    const displayName = profile?.name?.trim() || 'My Wallet';
+    const initial = displayName.charAt(0).toUpperCase() || 'M';
+    const sideName = shell.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile .copy b');
+    if (sideName && sideName.textContent !== displayName) sideName.textContent = displayName;
+    shell.querySelectorAll<HTMLElement>('.avatar').forEach(node => { if (node.textContent !== initial) node.textContent = initial; });
+  };
+
+  syncTheme();
+  const themeObserver = new MutationObserver(syncTheme);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+  // Route overlays stay in their original DOM so delegated runtime handlers,
+  // focus and accounting actions are preserved. One state owner coordinates
+  // modal visibility, chrome interaction and stacking for all six routes.
+  const syncModalChrome = createShellOverlaySynchronizer(shell, () => roots[active]);
+  syncShellModalChrome = syncModalChrome;
+  const modalObserver = new MutationObserver(syncModalChrome);
+  Object.values(roots).forEach(root => {
+    modalObserver.observe(root, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ['class', 'style', 'hidden', 'inert'],
+    });
+    // Visibility may change at the end of a CSS exit transition without any
+    // DOM mutation (Records keeps its veil mounted while closed).
+    root.addEventListener('transitionend', syncModalChrome, true);
+    root.addEventListener('transitioncancel', syncModalChrome, true);
+    root.addEventListener('animationend', syncModalChrome, true);
+    root.addEventListener('toggle', syncModalChrome, true);
+  });
+  syncModalChrome();
+  const routeHost=document.querySelector<HTMLElement>('#ns-route-host')!;
+  const disposeProgress = observeProgress(routeHost);
+  const disposeValueMotion = installValueMotion(routeHost);
+  const disposeTouch = installNativeTouchAndKeyboard(routeHost);
+  const updateConnectivity = () => updateSmartSync(shell,engine.store.getState());
+  window.addEventListener('online',updateConnectivity);window.addEventListener('offline',updateConnectivity);
+  const disposeRecordPolish=installRecordInteractionPolish(routeHost);
+  const disposeExitMotion = Object.values(roots).map(installSourceExitMotion);
+  const legacyNotices = new MutationObserver(()=>{
+    const route=roots[active];
+    route.querySelectorAll<HTMLElement>('.toast:not(.sd-native-toast),.sd5-notification:not(.sd-native-toast)').forEach(node=>{
+      const message=node.querySelector('.copy b')?.textContent?.trim()||node.textContent?.trim();
+      if(!message)return;node.remove();
+      showSignatureToast(route,message,true,signatureKind(message,true));
+    });
+  });
+  Object.values(roots).forEach(root=>legacyNotices.observe(root,{subtree:true,childList:true}));
+
+  // Route adapters register document-capture "outside click" handlers. On a
+  // second click of the persistent sidebar profile they used to dismiss the
+  // existing menu before the hidden source trigger ran, which immediately
+  // reopened it. Intercept only that already-open toggle at window capture,
+  // before any route listener sees it.
+  window.addEventListener('click', event => {
+    const target = event.target as HTMLElement | null;
+    const profile = target?.closest<HTMLElement>('#native-shell [data-pop="account"]');
+    if (!profile) return;
+    const openMenu = shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing)');
+    if (!openMenu) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeSharedHeaderPopovers(roots[active]);
+  }, true);
+
+  shell.addEventListener('click', event => {
+    const target = event.target as HTMLElement;
+    // Menu buttons own their own click events; do not dismiss them at shell capture.
+    if(stage && target.closest('.sd-native-header-pop,.sd-auth-stage-bar'))return;
+    const subBack = target.closest<HTMLElement>('.ns-subpage-back');
+    if (subBack) {
+      if(active==='analytics'&&isSalaryReportOpen()){event.preventDefault();event.stopPropagation();closeSalaryReport();renderSubpageHeader();return;}
+      triggerHaptic(6);
+      event.preventDefault();
+      event.stopPropagation();
+      clearSignatureToast();
+    roots[active].querySelectorAll('.toast,.sd5-notification,.sd-native-toast').forEach(node=>node.remove());
+    dismissActivePopovers(roots[active]);
+      const sourceBack = roots[active].querySelector<HTMLElement>('.main > header .back');
+      if (sourceBack) {
+        if (subpageHistoryDepth[active] > 0 && Number(history.state?.subDepth ?? 0) > 0) {
+          history.back();
+        } else {
+          suppressSubpageHistory = true;
+          sourceBack.click();
+          queueMicrotask(() => {
+            suppressSubpageHistory = false;
+            renderSubpageHeader();
+          });
+        }
+      } else if (active === 'integrations' && integrationsFromSettings) {
+        if (history.state?.fromSettings) history.back();
+        else setActive('settings', true);
+      } else if (active === 'settings') {
+        setActive(lastNonSettingsRoute, true);
+      }
+      return;
+    }
+    const pageButton = target.closest<HTMLElement>('[data-page]');
+    if (pageButton) {
+      triggerHaptic(6);
+      event.preventDefault();
+      event.stopPropagation();
+      const page = pageButton.dataset.page?.toLowerCase();
+      if (page === 'dashboard' || page === 'transactions' || page === 'analytics' || page === 'lend & borrow' || page === 'google sheets' || page === 'settings') {
+        setActive(page === 'transactions' ? 'records' : page === 'analytics' ? 'analytics' : page === 'lend & borrow' ? 'lending' : page === 'google sheets' ? 'integrations' : page === 'settings' ? 'settings' : 'dashboard', true);
+      } else {
+        const fallback = completedPageFor(pageButton);
+        if (fallback) navigateCompletedPreview(fallback);
+      }
+      return;
+    }
+
+    const control = target.closest<HTMLElement>('[data-pop]');
+    if (!control) { dismissActivePopovers(roots[active]); return; }
+    event.preventDefault();
+    event.stopPropagation();
+    const pop = control.dataset.pop;
+    dismissActivePopovers(roots[active], pop === 'account');
+    if (pop === 'calendar') {
+      openRecordsCalendar(roots[active], {start:workspaceDate()||undefined,singleDate:true,onApply:({start})=>{selectWorkspaceDate(start);dashboard.setWorkspaceDate(start);records.setWorkspaceDate(start);analytics.update();lending.setWorkspaceDate(start);syncHeaderMeta();}});
+    } else if (pop === 'sync') {
+      if(stage)toggleStageSyncPopover?.();
+      else clickSource('.sd-dashboard-header [data-pop="sync"]');
+    } else if (pop === 'account') {
+      control.focus({ preventScroll: true });
+      if(stage){
+        closeStageSyncPopover?.();
+        // Do not invoke the legacy route/session handlers for an authenticated stage.
+        openSharedAccountMenu(roots[active], action=>{
+          if(action==='signout'){signOutFromProfile?.();return;}
+          if(action==='theme'){applyThemePreference(resolveTheme(readThemePreference())==='dark'?'light':'dark');return;}
+          if(action==='settings'||action==='sheets'){
+            setActive(action==='settings'?'settings':'integrations',true);
+            showSignatureToast(roots[active],'Settings and integration changes are unavailable until cloud activation.',false,signatureKind('Local preview',false));
+          }
+        });
+        const account=shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
+        const profile=engine.store.getState().workspace?.profile;
+        const name=account?.querySelector('b');const email=account?.querySelector('span');
+        if(name)name.textContent=profile?.name?.trim()||'My Wallet';
+        if(email)email.textContent=profile?.email||'Personal account';
+      }else if (control.closest('.sd-dashboard-sidebar')) clickSource('.sd-dashboard-sidebar .profile');
+      else clickSource('.sd-dashboard-header [data-pop="account"]');
+    } else if (pop === 'add') {
+      control.focus({ preventScroll: true });
+      clickSource(active === 'lending' ? 'button[data-act="choose"]' : '[data-pop="add"]');
+    }
+  }, true);
+
+  const updateAll = () => {
+    dashboard.update();
+    records.update();
+    analytics.update();
+    lending.update();
+    integrations.update();
+    settings.update();
+    syncTheme();
+    syncHeaderMeta();
+  };
+
+  const unsubscribe = engine.store.subscribe(updateAll);
+  updateAll();
+  setActive(routeFromUrl());
+  const disposeDataStates=installNativeDataStates(engine,routeHost);
+  if(stageInvalidated)return;
+  document.documentElement.dataset.nativeShellReady = 'true';
+  document.getElementById('sd112-startup')?.remove();
+
+  const onPopState = (event: PopStateEvent) => {
+    const nextRoute = routeFromUrl();
+    const state = event.state as { subDepth?: number; fromSettings?: boolean; scroll?: number } | null;
+    const targetDepth = Number(state?.subDepth ?? 0);
+    integrationsFromSettings = nextRoute === 'integrations' && Boolean(state?.fromSettings || new URL(location.href).searchParams.get('from') === 'settings');
+    if (nextRoute === active && (active === 'settings' || active === 'integrations')) {
+      const currentTitle = getRouteSubpageTitle(active);
+      if (currentTitle && targetDepth < subpageHistoryDepth[active]) {
+        subpageHistoryDepth[active] = Math.max(0, targetDepth);
+        suppressSubpageHistory = true;
+        roots[active].querySelector<HTMLElement>('.main > header .back')?.click();
+        queueMicrotask(() => {
+          suppressSubpageHistory = false;
+          lastSubpageTitle[active] = getRouteSubpageTitle(active);
+          renderSubpageHeader();
+        });
+        return;
+      }
+    }
+    setActive(nextRoute, false, integrationsFromSettings, Number(state?.scroll ?? 0));
+  };
+  window.addEventListener('popstate', onPopState);
+
+  const triggerFilterAnimation = () => {
+    const activeRoot = roots[active];
+    requestAnimationFrame(() => {
+      const targets = activeRoot.querySelectorAll<HTMLElement>('.rows, .list, .records-list, .cards, .empty');
+      targets.forEach(el => {
+        el.classList.remove('sd-filter-animating');
+        void el.offsetWidth;
+        el.classList.add('sd-filter-animating');
+      });
+    });
+  };
+  document.addEventListener('click', event => {
+    const target = event.target as HTMLElement | null;
+    if (!stage && target?.closest('.sd-native-header-pop [data-sd-account="sheets"]')) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      clearSignatureToast();
+    roots[active].querySelectorAll('.toast,.sd5-notification,.sd-native-toast').forEach(node=>node.remove());
+    dismissActivePopovers(roots[active]);
+      setActive('integrations', true);
+      for (let i = 0; i < 4; i += 1) {
+        const backBtn = roots.integrations.querySelector<HTMLElement>('.main > header .back');
+        if (!backBtn) break;
+        backBtn.click();
+      }
+      queueMicrotask(() => {
+        const sheetsEntry = [...roots.integrations.querySelectorAll<HTMLElement>('button.entry')].find(el => /Google Sheets/i.test(el.textContent || ''));
+        sheetsEntry?.click();
+      });
+      return;
+    }
+    if (target?.closest('#ns-route-host .tab, #ns-route-host .tabs button, #ns-route-host .chip, #ns-route-host .pill, #ns-route-host .filter, #ns-route-host .menu button, #ns-route-host .seg button, #ns-route-host [data-filter], #ns-route-host [data-tab]')) {
+      triggerFilterAnimation();
+    }
+  }, true);
+
+  const dockObserver = new ResizeObserver(() => syncBottomSignatureNav());
+  const dockEl = shell.querySelector<HTMLElement>('.ns-bottom > .sd-dashboard-bottom');
+  if (dockEl) dockObserver.observe(dockEl);
+  syncBottomSignatureNav();
+
+  window.addEventListener('beforeunload', () => {
+    dockObserver.disconnect();
+    window.removeEventListener('popstate', onPopState);
+    registerPersistentShellNavigator(null);
+    unsubscribe();
+    themeObserver.disconnect();
+    modalObserver.disconnect();
+    Object.values(roots).forEach(root => {
+      root.removeEventListener('transitionend', syncModalChrome, true);
+      root.removeEventListener('transitioncancel', syncModalChrome, true);
+      root.removeEventListener('animationend', syncModalChrome, true);
+      root.removeEventListener('toggle', syncModalChrome, true);
+    });
+    disposeDataStates(); legacyNotices.disconnect(); disposeValueMotion(); disposeTouch(); window.removeEventListener('online',updateConnectivity);window.removeEventListener('offline',updateConnectivity); disposeProgress(); disposeRecordPolish(); disposeExitMotion.forEach(dispose=>dispose()); clearSignatureToast();
+    syncShellModalChrome = null;
+    closeStageSyncPopover?.();closeStageSyncPopover=null;
+    subpageObserver.disconnect();
+    dashboard.dispose();
+    records.dispose();
+    analytics.dispose();
+    lending.dispose();
+    integrations.dispose();
+    settings.dispose();
+    autoSync?.dispose();stopRemote?.();releaseLock?.();disposeStage?.();void engine.dispose();
+  }, { once: true });
+}
+
+void start().catch(error => {
+  console.error(error);
+  document.documentElement.dataset.nativeShellError = 'true';
+  const status=document.getElementById('sd112-startup');
+  if(status){status.setAttribute('role','alert');status.querySelector('span')!.textContent=isAuthStage()?'Unable to load your cloud workspace safely. Close other draft tabs, check internet/storage, then reload.':'Unable to load SpendDesk. Please reload.';status.querySelector('button')!.hidden=false;}
+});

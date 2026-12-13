@@ -8,11 +8,29 @@ export const USER_STORAGE_KEY = 'money_tracker_user_info';
 const LEGACY_USER_KEY = 'money_tracker_user';
 const LEGACY_TOKEN_KEY = 'money_tracker_access_token';
 
-// Default Supabase project credentials
-const DEFAULT_SUPABASE_URL = 'https://nlomzcogrzaejbwnhmjx.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_uuEEz0Pmx_1t9Z7_VHHJeQ_vgF5LHm2';
+const LOCAL_ISOLATION_URL = 'http://127.0.0.1:54321';
+const LOCAL_ISOLATION_ANON_KEY = 'sb_publishable_local_isolation_only';
+// Task 9C is an isolated local worktree. There is intentionally no embedded
+// production project URL or key: an explicit environment value is required
+// outside the local profile, and the local fallback can only reach loopback.
+const runtimeEnv = (import.meta.env || {}) as Record<string, string | undefined>;
+const DEFAULT_SUPABASE_URL = runtimeEnv.VITE_SUPABASE_URL || LOCAL_ISOLATION_URL;
+const DEFAULT_SUPABASE_ANON_KEY = runtimeEnv.VITE_SUPABASE_ANON_KEY || LOCAL_ISOLATION_ANON_KEY;
+
+/**
+ * Task 9C guard: local UI work must never inherit an old production endpoint
+ * from browser storage. It is opt-in through the untracked local env file and
+ * intentionally does not alter production builds.
+ */
+export const isLocalIsolation = (): boolean => import.meta.env.VITE_LOCAL_ISOLATION === 'true';
 
 export const getStoredSupabaseConfig = () => {
+  if (isLocalIsolation()) {
+    return {
+      url: import.meta.env.VITE_SUPABASE_URL || LOCAL_ISOLATION_URL,
+      anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || LOCAL_ISOLATION_ANON_KEY,
+    };
+  }
   const url = localStorage.getItem(SUPABASE_URL_KEY) || import.meta.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL;
   const anonKey = localStorage.getItem(SUPABASE_ANON_KEY) || import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY;
   return { url, anonKey };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   Plus, 
   ArrowUpRight, 
@@ -16,9 +16,10 @@ import {
   ArrowLeftRight
 } from 'lucide-react';
 import { LendItem, LendType, LendStatus } from '../types/finance';
-import { formatCurrency } from '../lib/calculations';
+import { formatCurrency, getLocalDateString } from '../lib/calculations';
 import { generateLendReminderText, triggerDeviceSms } from '../lib/smsAlert';
 import { ConfirmModal } from './ConfirmModal';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface LendBorrowViewProps {
   items: LendItem[];
@@ -47,6 +48,8 @@ export const LendBorrowView: React.FC<LendBorrowViewProps> = ({
   const [search, setSearch] = useState('');
   const [internalModalOpen, setInternalModalOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<LendItem | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const amountInputRef = useRef<HTMLInputElement>(null);
 
   const isModalOpen = controlledModalOpen !== undefined ? controlledModalOpen : internalModalOpen;
   const setIsModalOpen = (open: boolean) => {
@@ -56,6 +59,8 @@ export const LendBorrowView: React.FC<LendBorrowViewProps> = ({
       setInternalModalOpen(open);
     }
   };
+  const handleCloseModal = () => setIsModalOpen(false);
+  useDialogA11y(isModalOpen, dialogRef, handleCloseModal, amountInputRef);
 
   // Toggle between Status menu (All / Pending / Settled) and Type menu (All / Lent / Borrowed)
   const handleToggleMenu = () => {
@@ -74,7 +79,7 @@ export const LendBorrowView: React.FC<LendBorrowViewProps> = ({
   const [thingsOrReason, setThingsOrReason] = useState('');
   const [amountStr, setAmountStr] = useState('');
   const [phone, setPhone] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getLocalDateString());
   const [dueDate, setDueDate] = useState('');
   const [formError, setFormError] = useState('');
 
@@ -112,7 +117,7 @@ export const LendBorrowView: React.FC<LendBorrowViewProps> = ({
     setThingsOrReason('');
     setAmountStr('');
     setPhone('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(getLocalDateString());
     setDueDate('');
     setFormError('');
     setIsModalOpen(true);
@@ -432,14 +437,14 @@ export const LendBorrowView: React.FC<LendBorrowViewProps> = ({
       {/* 5. Add Record Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-[5px] animate-in fade-in duration-150">
-          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+          <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Lending record" className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
               <h3 className="font-bold text-xs uppercase tracking-wider text-slate-700 md:text-sm">
                 {type === 'lent' ? 'Record Money Lent' : 'Record Money Borrowed'}
               </h3>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={handleCloseModal}
                 className="p-1 text-slate-400 hover:text-slate-600 rounded-full cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -477,6 +482,7 @@ export const LendBorrowView: React.FC<LendBorrowViewProps> = ({
                 <div className="relative">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-slate-400">Rs</span>
                   <input
+                    ref={amountInputRef}
                     type="number"
                     step="any"
                     required
@@ -575,7 +581,7 @@ export const LendBorrowView: React.FC<LendBorrowViewProps> = ({
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={handleCloseModal}
                   className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl font-bold text-xs cursor-pointer md:text-sm"
                 >
                   Cancel

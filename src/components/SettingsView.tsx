@@ -61,6 +61,7 @@ import {
 } from '../lib/telegramConnect';
 import { generateBankStatementPdf } from '../lib/statementPdf';
 import { triggerFeedback, isSoundFeedbackEnabled, setSoundFeedbackEnabled } from '../lib/haptics';
+import './approved-settings-integration.css';
 
 interface IosSwitchProps {
   checked: boolean;
@@ -787,7 +788,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const activeUserName = profileName || userProfile?.name || user?.displayName || 'My Wallet';
 
   return (
-    <div className="min-h-screen bg-slate-50/80 dark:bg-slate-950 pb-20 transition-colors">
+    <main id="main-content" role="main" tabIndex={-1} className="approved-settings-c1 min-h-screen bg-slate-50/80 dark:bg-slate-950 pb-20 transition-colors">
       {/* ============================================================== */}
       {/* 1. TOP MINIMALIST APP BAR (WhatsApp / iOS Style)               */}
       {/* ============================================================== */}
@@ -1995,6 +1996,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 };

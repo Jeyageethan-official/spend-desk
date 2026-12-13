@@ -40,34 +40,24 @@ Deno.serve(async (request) => {
     return json({ error: 'Invalid request body.' }, 400);
   }
 
-  const legacyChatId = typeof payload.chatId === 'string' ? payload.chatId.trim() : '';
   const message = typeof payload.message === 'string' ? payload.message.trim() : '';
   if (!message || message.length > 3500) {
     return json({ error: 'Invalid Telegram alert details.' }, 400);
   }
 
-  // The chat is resolved SERVER-SIDE from this user's link (deep-link flow), so the
-  // browser can never target another user's chat. The legacy client-provided chat ID
-  // is only used as a fallback for accounts connected before the deep-link flow, and
-  // only when this user has no server-side link.
-  const { data: link } = await supabase
+  // Only the authenticated user's verified server-side link is a valid destination.
+  // A lookup error must never fall back to an arbitrary client-supplied chat ID.
+  const { data: link, error: linkError } = await supabase
     .from('telegram_links')
     .select('chat_id, alerts_enabled')
     .eq('user_id', user.id)
     .maybeSingle();
-
-  let chatId = '';
-  if (link) {
-    if (link.alerts_enabled === false) {
-      // "Enable transaction alerts" toggle is OFF: suppress without disconnecting.
-      return json({ delivered: false, suppressed: true });
-    }
-    chatId = String(link.chat_id);
-  } else if (/^-?\d{4,20}$/.test(legacyChatId)) {
-    chatId = legacyChatId;
-  } else {
-    return json({ error: 'Telegram is not connected yet.' }, 400);
+  if (linkError) return json({ error: 'Telegram connection could not be verified.' }, 503);
+  if (!link || !/^-?\d{1,20}$/.test(String(link.chat_id ?? ''))) {
+    return json({ error: 'Telegram is not connected yet. Reconnect Telegram.' }, 400);
   }
+  if (link.alerts_enabled !== true) return json({ delivered: false, suppressed: true });
+  const chatId = String(link.chat_id);
 
   // Ensure there is only ONE '[SpendDesk Alert]' header at the very top.
   // Strip any leading titles (with or without markdown, brackets, or duplicates)
@@ -82,7 +72,7 @@ Deno.serve(async (request) => {
   });
   const telegramData = await telegramResponse.json();
   if (!telegramResponse.ok || !telegramData.ok) {
-    console.error('Telegram send failed:', telegramData);
+    console.error('Telegram send failed:', telegramResponse.status);
     return json({ error: 'Telegram could not deliver the alert. Start the bot first and check the chat ID.' }, 422);
   }
 

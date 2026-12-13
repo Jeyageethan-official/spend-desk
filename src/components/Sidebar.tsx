@@ -151,7 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 pb-2">
+      <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto px-3 pb-2">
         {sections.map((section, sectionIndex) => (
           <div key={section.label} className={`mb-1 ${collapsed ? 'pt-2' : ''}`}>
             {/* Collapsed mode hides the section labels, so add a real divider between
@@ -177,6 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onNavigate(item.id);
                     }}
                     title={item.label}
+                    aria-current={isActive ? 'page' : undefined}
                     className={`w-full flex items-center ${collapsed ? 'justify-center px-0' : 'gap-3 px-3'} py-2.5 rounded-xl text-[13px] font-bold transition-all cursor-pointer text-left ${
                       isActive
                         ? 'bg-emerald-600/10 text-emerald-900 border border-emerald-600/25 backdrop-blur-md shadow-sm'
