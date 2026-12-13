@@ -505,7 +505,29 @@ async function start() {
       addTool('Toggle Telegram alerts',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.telegram.auto;if(!window.confirm(enabled?'Send a financial summary to this QA account’s verified chat after future cloud saves?':'Turn off automatic QA Telegram delivery?'))return;await qaInvoke('telegram_auto',{enabled});await refreshDelivery();});
       addTool('Backup to Google Drive',async()=>{requireClean();if(!window.confirm('Upload an encrypted ledger-only QA backup to the connected test Google account? Receipts, phone fields and settings are excluded. Keep the passphrase safe.'))return;const pass=await askBackupPassphrase(true);if(pass===null)return;requireClean();const hash=stageBaseHash!;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data});if(v.uploaded!==true)throw Error('Upload not confirmed');await refreshDelivery();deliveryNotice.textContent='Encrypted QA backup uploaded to Google Drive.';});
       addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const d=await qaInvoke('drive_download');if(typeof d.backup!=='string')throw Error('Backup unavailable');const pass=await askBackupPassphrase(false);if(pass===null)return;requireClean();const old=current();const p=await previewLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,old,d.backup,pass);if(p.warnings.length)throw Error('Ledger needs review');const next=await prepareLedgerRestore(stageRemoteBase!.user,stageRemoteBase!.remote,old,d.backup,pass);requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');if(!window.confirm('Restore the QA ledger? Transactions: '+p.transactions+' (added '+p.transactionChanges.added+', changed '+p.transactionChanges.changed+', removed '+p.transactionChanges.missing+'). Loans: '+p.lendItems+' (added '+p.lendingChanges.added+', changed '+p.lendingChanges.changed+', removed '+p.lendingChanges.missing+'). This replaces test ledger rows and will sync through normal conflict checks. Existing integration settings are not replaced.'))return;engine.workspace.persistStageRows(next.transactions,next.lendItems);engine.workspace.markDraftChanged();deliveryNotice.textContent='QA restore staged; cloud save follows normal confirmation and conflict checks.';});
-      addTool('QA profile settings',async()=>{requireClean();const w=current();const hash=stageBaseHash!;const name=window.prompt('Profile display name',w.profile.name||'');if(name===null)return;const currency=window.prompt('Currency label (no exchange-rate conversion)',engine.store.getState().settings.currency);if(currency===null)return;const daily=window.prompt('Daily refresh: true or false',String(engine.store.getState().settings.dailyRefresh));if(daily===null)return;if(!['true','false'].includes(daily.trim()))throw Error('Invalid settings');requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');if(!window.confirm('Save these QA settings to the verified cloud workspace?'))return;saveBusy=true;renderStageNotice();try{const v=await qaInvoke('settings',{expectedHash:hash,patch:{name,currency,dailyRefresh:daily.trim()==='true'}});if(v.result==='conflict'){saveConflict=true;throw Error('Cloud changed');}if(!['saved','already_saved'].includes(v.result))throw Error('Settings save not confirmed');location.reload();}catch(e){saveConflict=true;throw e;}finally{saveBusy=false;renderStageNotice();}});
+      const saveSettings=async(patch:Record<string,unknown>)=>{
+        requireClean();const hash=stageBaseHash!;
+        if(!window.confirm('Save these QA settings to the verified cloud workspace?'))return;
+        saveBusy=true;renderStageNotice();
+        try{
+          const v=await qaInvoke('settings',{expectedHash:hash,patch});
+          if(v.result==='conflict'){saveConflict=true;throw Error('Cloud changed');}
+          if(!['saved','already_saved'].includes(v.result))throw Error('Settings save not confirmed');
+          location.reload();
+        }catch(e){saveConflict=true;throw e;}finally{saveBusy=false;renderStageNotice();}
+      };
+      const saveSettingsFromPage=(patch:Record<string,unknown>)=>{
+        if(qaToolsBusy||stageInvalidated||saveBusy||signOutBusy)return;
+        bar.hidden=false;syncTrigger.setAttribute('aria-expanded','true');qaToolsBusy=true;
+        void saveSettings(patch).catch(()=>{if(!stageInvalidated)deliveryNotice.textContent='Settings not confirmed. Save pending records or reload verified cloud data first.';}).finally(()=>{qaToolsBusy=false;});
+      };
+      addTool('QA profile settings',async()=>{
+        requireClean();const w=current();const name=window.prompt('Profile display name',w.profile.name||'');if(name===null)return;
+        const currency=window.prompt('Currency label (no exchange-rate conversion)',engine.store.getState().settings.currency);if(currency===null)return;
+        const daily=window.prompt('Daily refresh: true or false',String(engine.store.getState().settings.dailyRefresh));if(daily===null)return;
+        if(!['true','false'].includes(daily.trim()))throw Error('Invalid settings');
+        await saveSettings({name,currency,dailyRefresh:daily.trim()==='true'});
+      });
       bar.append(sheetLink);
       void refreshDelivery().catch(()=>{if(!stageInvalidated)deliveryNotice.textContent='Integration status could not be verified. No connection is assumed.';});
       // Route original native actions into the authenticated QA operations.
@@ -529,10 +551,11 @@ async function start() {
         if(root===roots.settings){
           if(action==='go:integrations'){stop(event);setActive('integrations',true,true);return;}
           if(action==='signout'){stop(event);void signOut();return;}
-          if(action==='profile'){stop(event);openTool('QA profile settings');return;}
-          if(action==='download'){stop(event);openTool('Encrypted backup');return;}
+          if(action==='profile'||action==='close')return;
+          if(action==='save'&&window.__spendDeskSettingsC1?.snapshot().page==='account'){stop(event);const field=roots.settings.querySelector<HTMLInputElement>('#scname');const name=field?.value.trim();if(name)saveSettingsFromPage({name});return;}
+          if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup');return;}
           if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore preview');return;}
-          if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||['go:settings','go:account','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
+          if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||['go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
           unavailable(event);return;
         }
         const actions:Record<string,string>={
@@ -550,9 +573,10 @@ async function start() {
       },true);
       document.addEventListener('change',event=>{
         const el=event.target as HTMLElement;
-        if(el.closest('#ns-settings')&&el.id==='sccurrency'){stop(event);openTool('QA profile settings');}
+        if(el.closest('#ns-settings')&&el.id==='sccurrency'&&el instanceof HTMLSelectElement){stop(event);const currency=el.value;el.value=engine.store.getState().settings.currency;saveSettingsFromPage({currency});}
         else if(el.closest('#ns-settings,#ns-integrations')&&el instanceof HTMLInputElement&&el.type==='file')unavailable(event);
       },true);
+      document.addEventListener('keydown',event=>{const el=event.target as HTMLElement;if(el.closest('#ns-settings')&&el.id==='scname'&&event.key==='Enter'){stop(event);if(el instanceof HTMLInputElement&&el.value.trim())saveSettingsFromPage({name:el.value.trim()});}},true);
     }
     bar.append(sheetsPreview,backup,restore,telegram,alerts);shell.append(bar);
     renderStageNotice();
