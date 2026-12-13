@@ -63,6 +63,11 @@ export async function acquireDraftLock(ownerId:string):Promise<()=>void>{
     }).catch(reject);
   });
 }
+/** If an exclusive editor cannot be acquired, allow only a verified cloud preview.
+ * Never steal a lock or read/modify another tab's local journal. */
+export async function tryAcquireDraftLock(ownerId:string):Promise<(()=>void)|null>{
+  try{return await acquireDraftLock(ownerId);}catch{return null;}
+}
 let watchSequence=0;
 export type RemoteNotice='checking'|'current'|'changed'|'offline'|'unavailable';
 /** Events are invalidation hints only, never authoritative workspace payloads. */
