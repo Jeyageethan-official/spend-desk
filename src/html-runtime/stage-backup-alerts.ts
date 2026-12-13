@@ -39,7 +39,7 @@ export async function exportLedgerBackup(user:Owner,base:CloudWorkspace|null,row
   const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},await key(password,salt,'encrypt'),bytes);
   return JSON.stringify({format:'spenddesk-ledger-backup',version:1,salt:b64(salt),iv:b64(iv),ciphertext:b64(new Uint8Array(ciphertext))});
 }
-export async function previewLedgerBackup(user:Owner,base:CloudWorkspace|null,current:Rows,raw:string,password:string){
+async function readLedgerBackup(user:Owner,base:CloudWorkspace|null,raw:string,password:string){
   if(raw.length>MAX_BYTES*2)throw Error('Backup exceeds local size limit.');
   const outer=JSON.parse(raw);
   if(outer?.format!=='spenddesk-ledger-backup'||outer.version!==1||typeof outer.salt!=='string'||typeof outer.iv!=='string'||typeof outer.ciphertext!=='string')throw Error('Unsupported backup format.');
@@ -49,9 +49,31 @@ export async function previewLedgerBackup(user:Owner,base:CloudWorkspace|null,cu
   const data=JSON.parse(new TextDecoder().decode(plaintext));
   if(data?.version!==1||data.mode!=='ledger_only'||data.ownerId!==user.id||!Number.isFinite(data.createdAt)||!Array.isArray(data.transactions)||!Array.isArray(data.lendItems))throw Error('Backup belongs to another account or is invalid.');
   const rows=ledger(data);validateRows(user,base,rows);
+  return {rows,createdAt:data.createdAt as number};
+}
+/** Restore only authenticated QA ledger rows. Never replace integration settings.
+ * Refuse changes that would lose fields deliberately excluded from the backup. */
+export async function prepareLedgerRestore(user:Owner,base:CloudWorkspace|null,current:Rows,raw:string,password:string):Promise<Rows>{
+  const {rows}=await readLedgerBackup(user,base,raw,password);
+  const protect=<T extends {id:string}>(before:T[],after:T[],keys:readonly (keyof T)[]):T[]=>{
+    const map=new Map(after.map(x=>[x.id,x]));
+    const previous=new Map(before.map(x=>[x.id,x]));
+    for(const old of before){
+      const next=map.get(old.id);
+      const extras=Object.keys(old).filter(k=>!keys.includes(k as keyof T)&&old[k as keyof T]!==undefined&&old[k as keyof T]!==null&&old[k as keyof T]!=='');
+      if(extras.length&&(!next||!sameSnapshot(pick(old,keys),next)))throw Error('Restore would change or remove a record with fields excluded from this backup.');
+    }
+    return after.map(x=>{const old=previous.get(x.id);return old&&sameSnapshot(pick(old,keys),x)?old:x;});
+  };
+  const next={transactions:protect(current.transactions,rows.transactions,txKeys),lendItems:protect(current.lendItems,rows.lendItems,loanKeys)};
+  validateRows(user,base,next);validateStageLedger(current,next);
+  return next;
+}
+export async function previewLedgerBackup(user:Owner,base:CloudWorkspace|null,current:Rows,raw:string,password:string){
+  const {rows,createdAt}=await readLedgerBackup(user,base,raw,password);
   const counts=<T extends {id:string}>(before:T[],after:T[])=>{const a=new Map(before.map(x=>[x.id,x])),b=new Map(after.map(x=>[x.id,x]));return {added:after.filter(x=>!a.has(x.id)).length,changed:after.filter(x=>a.has(x.id)&&!sameSnapshot(a.get(x.id),x)).length,missing:before.filter(x=>!b.has(x.id)).length};};
   const view=buildSheetsPreview(rows);
-  return {createdAt:data.createdAt,transactions:rows.transactions.length,lendItems:rows.lendItems.length,transactionChanges:counts(ledger(current).transactions,rows.transactions),lendingChanges:counts(ledger(current).lendItems,rows.lendItems),warnings:view.warnings,summary:Object.fromEntries(view.tabs[2].rows.slice(1))};
+  return {createdAt,transactions:rows.transactions.length,lendItems:rows.lendItems.length,transactionChanges:counts(ledger(current).transactions,rows.transactions),lendingChanges:counts(ledger(current).lendItems,rows.lendItems),warnings:view.warnings,summary:Object.fromEntries(view.tabs[2].rows.slice(1))};
 }
 const label=(t:Transaction)=>{switch(t.salaryMovement){case 'withdraw':return 'Salary bank to cash withdrawal';case 'transfer':return 'Internal salary transfer';case 'lend':return 'Money lent';case 'borrow':return 'Money borrowed';case 'receive':return 'Loan repayment received';case 'repay':return 'Loan repayment paid';case 'cardpay':return 'Legacy card repayment';case 'external':return 'Out of wallet movement';default:return t.type==='cash_added'?(t.salarySource==='Salary'?'Salary received':'Income received'):t.type==='card_expense'?'Card expense':'Cash expense';}};
 export function buildAlertPreview(before:Rows,after:Rows,currency='LKR'){
