@@ -12,7 +12,9 @@
     "lint": "tsc --noEmit",
     "test": "tsx scripts/verify.ts",
     "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist"
+    "deploy": "gh-pages -d dist",
+    "test:native": "tsx scripts/verify-native-backend.ts",
+    "prebuild": "npm test && npm run test:native"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
