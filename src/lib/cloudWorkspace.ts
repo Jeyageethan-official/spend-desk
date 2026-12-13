@@ -33,6 +33,11 @@ export interface CloudWorkspace {
   owner?: string;
 }
 
+// QA compare-and-save baseline: never advance it merely because a remote
+// notification arrived. A conflict must be reconciled before another write.
+const qaBaselines = new Map<string, CloudWorkspace | null>();
+let qaSaveTail: Promise<void> = Promise.resolve();
+
 let activeWorkspaceChannel: RealtimeChannel | null = null;
 let localBroadcast: BroadcastChannel | null | undefined;
 
@@ -68,25 +73,44 @@ export const fetchCloudWorkspace = async (): Promise<CloudWorkspace | null> => {
     .eq('user_id', userId)
     .maybeSingle();
   if (error) throw error;
-  return data?.workspace as CloudWorkspace | null;
+  const workspace = (data?.workspace ?? null) as CloudWorkspace | null;
+  if (!qaBaselines.has(userId)) qaBaselines.set(userId, workspace);
+  return workspace;
 };
 
 export const saveCloudWorkspace = async (workspace: CloudWorkspace): Promise<void> => {
-  const userId = await getCurrentUserId();
-  if (!userId) throw new Error('Sign in is required for cloud sync.');
-
-  // Persist first; never publish uncommitted financial data.
-  const { error } = await getSupabase()
-    .from('user_workspaces')
-    .upsert({ user_id: userId, workspace }, { onConflict: 'user_id' });
-  if (error) throw error;
-
-  // Same-browser tabs receive only a notification, not financial data.
-  try {
-    getLocalBroadcast()?.postMessage({ userId });
-  } catch (e) {
-    console.warn('Local broadcast error:', e);
+  const { data: { user }, error: authError } = await getSupabase().auth.getUser();
+  if (authError || !user) throw new Error('Sign in is required for cloud sync.');
+  const owner = user.email?.trim().toLowerCase();
+  if (owner !== 'spenddesk.qa@example.com' || workspace.owner?.trim().toLowerCase() !== owner) {
+    throw new Error('This QA build only supports the authorized QA workspace.');
   }
+  const userId = user.id;
+  const next = JSON.parse(JSON.stringify(workspace)) as CloudWorkspace;
+  // Serialize writes in this tab. The database compare-and-save also protects
+  // against another tab/device changing the same baseline.
+  const task = qaSaveTail.then(async () => {
+    if (await getCurrentUserId() !== userId) throw new Error('Account changed before cloud save.');
+    if (!qaBaselines.has(userId)) {
+      throw new Error('Load the cloud workspace before saving.');
+    }
+    const expected = qaBaselines.get(userId) ?? null;
+    const { data, error } = await getSupabase().rpc('spenddesk_compare_save_qa_v2092', {
+      p_user_id: userId, p_expected: expected, p_next: next,
+    });
+    if (error) throw error;
+    if (data !== 'saved' && data !== 'already_saved') {
+      throw new Error('Cloud workspace conflict. Pending changes retained; reconciliation required.');
+    }
+    qaBaselines.set(userId, next);
+    try {
+      getLocalBroadcast()?.postMessage({ userId });
+    } catch (e) {
+      console.warn('Local broadcast error:', e);
+    }
+  });
+  qaSaveTail = task.catch(() => {});
+  await task;
 };
 
 export const subscribeToCloudWorkspace = async (
