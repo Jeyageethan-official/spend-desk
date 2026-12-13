@@ -269,6 +269,7 @@ async function start() {
   const integrations = await mountIntegrationsRuntime({
     engine,
     persistentShell: true,
+    stageMode: stage,
     onContextualAdd: action => {
       setActive('dashboard', true);
       dashboard.openAddAction(action);
@@ -482,7 +483,8 @@ async function start() {
       const refreshDelivery=async()=>{
         const state=await qaInvoke('status');
         deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
-        if(state.sheets.url)showSheetLink(state.sheets.url);
+        integrations.setVerifiedStatus({google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string',backup:state.drive.available===true,telegramAuto:state.telegram.auto===true});
+        if(state.sheets.url)showSheetLink(state.sheets.url);else sheetLink.hidden=true;
         return state;
       };
       const addTool=(label:string,work:()=>Promise<void>)=>{
@@ -505,6 +507,7 @@ async function start() {
       addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const d=await qaInvoke('drive_download');if(typeof d.backup!=='string')throw Error('Backup unavailable');const pass=await askBackupPassphrase(false);if(pass===null)return;requireClean();const old=current();const p=await previewLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,old,d.backup,pass);if(p.warnings.length)throw Error('Ledger needs review');const next=await prepareLedgerRestore(stageRemoteBase!.user,stageRemoteBase!.remote,old,d.backup,pass);requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');if(!window.confirm('Restore the QA ledger? Transactions: '+p.transactions+' (added '+p.transactionChanges.added+', changed '+p.transactionChanges.changed+', removed '+p.transactionChanges.missing+'). Loans: '+p.lendItems+' (added '+p.lendingChanges.added+', changed '+p.lendingChanges.changed+', removed '+p.lendingChanges.missing+'). This replaces test ledger rows and will sync through normal conflict checks. Existing integration settings are not replaced.'))return;engine.workspace.persistStageRows(next.transactions,next.lendItems);engine.workspace.markDraftChanged();deliveryNotice.textContent='QA restore staged; cloud save follows normal confirmation and conflict checks.';});
       addTool('QA profile settings',async()=>{requireClean();const w=current();const hash=stageBaseHash!;const name=window.prompt('Profile display name',w.profile.name||'');if(name===null)return;const currency=window.prompt('Currency label (no exchange-rate conversion)',engine.store.getState().settings.currency);if(currency===null)return;const daily=window.prompt('Daily refresh: true or false',String(engine.store.getState().settings.dailyRefresh));if(daily===null)return;if(!['true','false'].includes(daily.trim()))throw Error('Invalid settings');requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');if(!window.confirm('Save these QA settings to the verified cloud workspace?'))return;saveBusy=true;renderStageNotice();try{const v=await qaInvoke('settings',{expectedHash:hash,patch:{name,currency,dailyRefresh:daily.trim()==='true'}});if(v.result==='conflict'){saveConflict=true;throw Error('Cloud changed');}if(!['saved','already_saved'].includes(v.result))throw Error('Settings save not confirmed');location.reload();}catch(e){saveConflict=true;throw e;}finally{saveBusy=false;renderStageNotice();}});
       bar.append(sheetLink);
+      void refreshDelivery().catch(()=>{if(!stageInvalidated)deliveryNotice.textContent='Integration status could not be verified. No connection is assumed.';});
       // Route original native actions into the authenticated QA operations.
       // Never permit the reference document's mock mutation handlers.
       const openTool=(name:string)=>{
@@ -540,6 +543,7 @@ async function start() {
         };
         if(b.dataset.toggle==='auto'){stop(event);openTool('Toggle Sheets auto-sync');return;}
         if(b.dataset.toggle==='transactions'){stop(event);openTool('Toggle Telegram alerts');return;}
+        if(action==='openSheet'&&!sheetLink.hidden){stop(event);window.open(sheetLink.href,'_blank','noopener,noreferrer');return;}
         if(actions[action]){stop(event);openTool(actions[action]);return;}
         if(action==='back'||['go:sheets','go:drive','go:telegram'].includes(action))return;
         unavailable(event);
