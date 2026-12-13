@@ -1,6 +1,6 @@
 import { StageAutoSync } from './stage-auto-sync';
-import { StagePersistence, supabaseStageTransport } from './stage-persistence';
-import { exportLedgerBackup, previewLedgerBackup, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
+import { StagePersistence, validatedQAStageTransport } from './stage-persistence';
+import { exportLedgerBackup, previewLedgerBackup, prepareLedgerRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient } from './auth-stage';
@@ -232,7 +232,7 @@ async function start() {
       try{
         stageOwner=loaded.user;stageBaseHash=await snapshotHash(loaded.remote);
         journal=new StageOfflineJournal(loaded.user,loaded.remote,stageBaseHash,localStorage);
-        if(loaded.user.email?.trim().toLowerCase()==='spenddesk.qa@example.com')qaSave=new StagePersistence(loaded.user,loaded.remote,supabaseStageTransport('spenddesk_compare_save_qa_v2092'));
+        if(loaded.user.id==='936f0933-b7af-4824-a12e-c2f8bfac7d79'&&loaded.user.email?.trim().toLowerCase()==='spenddesk.qa@example.com')qaSave=new StagePersistence(loaded.user,loaded.remote,validatedQAStageTransport());
         if(stageInvalidated){releaseLock?.();return;}
         engine.workspace.initializeDraft(loaded.user,journal.restore(loaded.workspace),loaded.remote);
         engine.workspace.setStageJournal(w=>journal!.save(w));
@@ -325,6 +325,21 @@ async function start() {
     const bar=document.createElement('section');bar.className='sd-auth-stage-bar';bar.id='sd-stage-sync-popover';bar.hidden=true;bar.setAttribute('aria-label','Sync status and local tools');
     const heading=document.createElement('strong');heading.textContent='Sync status';
     const notice=document.createElement('span');notice.setAttribute('role','status');
+    const deliveryNotice=document.createElement('span');deliveryNotice.setAttribute('role','status');deliveryNotice.hidden=!qaSave;deliveryNotice.textContent='QA integrations · external delivery requires connection and opt-in.';
+    const qaInvoke=async(action:string,payload:Record<string,unknown>={})=>{
+      if(stageInvalidated||!qaSave)throw Error('QA session required');
+      const {data,error}=await stageClient().functions.invoke('spenddesk-qa-integrations',{body:{action,...payload}});
+      if(error||!data||stageInvalidated)throw Error('Integration request not confirmed');
+      return data;
+    };
+    let deliveryChain=Promise.resolve();
+    const queueDelivery=(revision:string)=>{
+      deliveryChain=deliveryChain.then(async()=>{
+        if(stageInvalidated||!navigator.onLine||stageBaseHash!==revision)return;
+        try{const result=await qaInvoke('after_save',{expectedHash:revision});if(!stageInvalidated)deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+result.telegram;}
+        catch{if(!stageInvalidated)deliveryNotice.textContent='Cloud saved · integration delivery not confirmed. Check status separately.';}
+      });
+    };
     const syncTrigger=shell.querySelector<HTMLElement>('.ns-header [data-pop="sync"]')!;
     syncTrigger.setAttribute('aria-controls',bar.id);syncTrigger.setAttribute('aria-expanded','false');
     closeStageSyncPopover=()=>{bar.hidden=true;syncTrigger.setAttribute('aria-expanded','false');};
@@ -370,6 +385,7 @@ async function start() {
           remoteChanged=false;stageRemote='checking';
           engine.store.update(state=>({...state,sync:{...state.sync,phase:'idle'}}));
           startRemoteWatch();
+          if(confirmed&&result!=='unchanged')queueDelivery(hash);
         }catch{saveConflict=true;notice.textContent='Cloud acknowledged · reload to review; export any retained draft.';return;}
       }catch{saveUncertain=true;}finally{saveBusy=false;if(!stageInvalidated)renderStageNotice();}
     };
@@ -388,7 +404,7 @@ async function start() {
       exit.disabled=true;signOutBusy=true;renderStageNotice();try{await stageSignOut();}catch(e){signOutBusy=false;exit.disabled=false;renderStageNotice();notice.textContent=stageError(e);showSignatureToast(roots[active],stageError(e),false,signatureKind(stageError(e),false));}
     };
     signOutFromProfile=()=>{void signOut();};
-    bar.append(heading,notice);
+    bar.append(heading,notice,deliveryNotice);
     const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,status=>{stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current')remoteChanged=false;renderStageNotice();});};
     if(draft){bar.append(cloudSave,exportButton,discard,reload);engine.store.subscribe(renderStageNotice);
       startRemoteWatch();
@@ -437,7 +453,7 @@ async function start() {
           if(error||!data)throw Error('Sheets connection unavailable');
           if(action==='status'){
             if(!['connected','disconnected','reconnect_required'].includes(data.status))throw Error('Invalid Sheets status');
-            notice.textContent=data.status==='connected'?'Google Sheets connected · upload not yet enabled':data.status==='reconnect_required'?'Google Sheets needs reconnection':'Google Sheets not connected';
+            notice.textContent=data.status==='connected'?'Google Sheets connected · set up the QA mirror':data.status==='reconnect_required'?'Google Sheets needs reconnection':'Google Sheets not connected';
           }else{
             const url=new URL(data.authorizationUrl);
             if(url.origin!=='https://accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth'||url.username||url.password)throw Error('Invalid Google authorization URL');
@@ -452,6 +468,38 @@ async function start() {
         void sheetsAction('start');
       });
       bar.append(sheetsStatus,sheetsConnect);
+      let qaToolsBusy=false;
+      const clean=()=>!stageInvalidated&&!journal?.hasDraft&&!journal?.conflict&&!remoteChanged&&!saveConflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine&&!!stageBaseHash&&!!stageRemoteBase?.remote;
+      const requireClean=()=>{if(!clean())throw Error('Save pending records or reload verified cloud data first.');};
+      const buttons:HTMLButtonElement[]=[];
+      const sheetLink=document.createElement('a');sheetLink.hidden=true;sheetLink.target='_blank';sheetLink.rel='noopener noreferrer';sheetLink.textContent='Open QA spreadsheet';sheetLink.style.cssText='grid-column:1/-1;padding:6px;color:var(--accent,var(--green));overflow-wrap:anywhere';
+      const showSheetLink=(raw:unknown)=>{if(typeof raw!=='string')return;const url=new URL(raw);if(url.origin==='https://docs.google.com'&&/^\\/spreadsheets\\/d\\/[A-Za-z0-9_-]+\\/edit$/.test(url.pathname)){sheetLink.href=url.href;sheetLink.hidden=false;}};
+      const refreshDelivery=async()=>{
+        const state=await qaInvoke('status');
+        deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
+        if(state.sheets.url)showSheetLink(state.sheets.url);
+        return state;
+      };
+      const addTool=(label:string,work:()=>Promise<void>)=>{
+        const b=document.createElement('button');b.type='button';b.textContent=label;buttons.push(b);bar.append(b);
+        b.addEventListener('click',async()=>{
+          if(qaToolsBusy||stageInvalidated||saveBusy||signOutBusy)return;
+          qaToolsBusy=true;buttons.forEach(x=>x.disabled=true);
+          try{await work();}catch(e){if(!stageInvalidated)deliveryNotice.textContent=e instanceof Error&&e.message==='Save pending records or reload verified cloud data first.'?e.message:'Request not confirmed. Check connection/status; no automatic retry of uncertain deliveries.';}
+          finally{qaToolsBusy=false;buttons.forEach(x=>x.disabled=false);}
+        });
+      };
+      addTool('Integration status',async()=>{await refreshDelivery();});
+      addTool('Create QA spreadsheet',async()=>{requireClean();if(!window.confirm('Create a dedicated test spreadsheet in your connected test Google account? Existing spreadsheets will not be changed.'))return;const v=await qaInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();});
+      addTool('Sync Sheets now',async()=>{requireClean();if(!window.confirm('Mirror committed QA financial records into the dedicated test spreadsheet?'))return;const v=await qaInvoke('sheets_sync',{expectedHash:stageBaseHash});deliveryNotice.textContent='Sheets: '+v.sheets;});
+      addTool('Toggle Sheets auto-sync',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.sheets.auto;if(!window.confirm(enabled?'Automatically mirror future confirmed QA cloud saves into the dedicated test spreadsheet?':'Turn off automatic Sheets delivery?'))return;await qaInvoke('sheets_auto',{enabled});await refreshDelivery();});
+      addTool('Connect Telegram',async()=>{if(!window.confirm('Link a test Telegram chat to this QA account. Use a chat not linked to a production SpendDesk account.'))return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);if(url.origin!=='https://t.me'||!/^\\/[A-Za-z0-9_]+$/.test(url.pathname)||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
+      addTool('Test Telegram',async()=>{if(!window.confirm('Send one test message to this QA account’s linked Telegram chat?'))return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');deliveryNotice.textContent='Telegram test delivered.';});
+      addTool('Toggle Telegram alerts',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.telegram.auto;if(!window.confirm(enabled?'Send a financial summary to this QA account’s verified chat after future cloud saves?':'Turn off automatic QA Telegram delivery?'))return;await qaInvoke('telegram_auto',{enabled});await refreshDelivery();});
+      addTool('Backup to Google Drive',async()=>{requireClean();if(!window.confirm('Upload an encrypted ledger-only QA backup to the connected test Google account? Receipts, phone fields and settings are excluded. Keep the passphrase safe.'))return;const pass=await askBackupPassphrase(true);if(pass===null)return;requireClean();const hash=stageBaseHash!;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data});if(v.uploaded!==true)throw Error('Upload not confirmed');deliveryNotice.textContent='Encrypted QA backup uploaded to Google Drive.';});
+      addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const d=await qaInvoke('drive_download');if(typeof d.backup!=='string')throw Error('Backup unavailable');const pass=await askBackupPassphrase(false);if(pass===null)return;requireClean();const old=current();const p=await previewLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,old,d.backup,pass);if(p.warnings.length)throw Error('Ledger needs review');const next=await prepareLedgerRestore(stageRemoteBase!.user,stageRemoteBase!.remote,old,d.backup,pass);requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');if(!window.confirm('Restore the QA ledger? Transactions: '+p.transactions+' (added '+p.transactionChanges.added+', changed '+p.transactionChanges.changed+', removed '+p.transactionChanges.missing+'). Loans: '+p.lendItems+' (added '+p.lendingChanges.added+', changed '+p.lendingChanges.changed+', removed '+p.lendingChanges.missing+'). This replaces test ledger rows and will sync through normal conflict checks. Existing integration settings are not replaced.'))return;engine.workspace.persistStageRows(next.transactions,next.lendItems);engine.workspace.markDraftChanged();deliveryNotice.textContent='QA restore staged; cloud save follows normal confirmation and conflict checks.';});
+      addTool('QA profile settings',async()=>{requireClean();const w=current();const hash=stageBaseHash!;const name=window.prompt('Profile display name',w.profile.name||'');if(name===null)return;const currency=window.prompt('Currency label (no exchange-rate conversion)',engine.store.getState().settings.currency);if(currency===null)return;const daily=window.prompt('Daily refresh: true or false',String(engine.store.getState().settings.dailyRefresh));if(daily===null)return;if(!['true','false'].includes(daily.trim()))throw Error('Invalid settings');requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');if(!window.confirm('Save these QA settings to the verified cloud workspace?'))return;saveBusy=true;renderStageNotice();try{const v=await qaInvoke('settings',{expectedHash:hash,patch:{name,currency,dailyRefresh:daily.trim()==='true'}});if(v.result==='conflict'){saveConflict=true;throw Error('Cloud changed');}if(!['saved','already_saved'].includes(v.result))throw Error('Settings save not confirmed');location.reload();}catch(e){saveConflict=true;throw e;}finally{saveBusy=false;renderStageNotice();}});
+      bar.append(sheetLink);
     }
     bar.append(sheetsPreview,backup,restore,telegram,alerts);shell.append(bar);
     renderStageNotice();
