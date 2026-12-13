@@ -7,10 +7,13 @@ import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboar
 import { installContextualAddMenu, transactionAddItems } from './shared-contextual-add';
 import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
 
+type VerifiedStatus = { google:boolean; telegram:boolean; sheetReady:boolean; sheetAuto:boolean; sheetSynced:boolean; backup:boolean; telegramAuto:boolean };
+const disconnectedStatus:VerifiedStatus={google:false,telegram:false,sheetReady:false,sheetAuto:false,sheetSynced:false,backup:false,telegramAuto:false};
 type IntegrationBridge = {
   root: HTMLElement;
   snapshot: () => { page: string; status: { sheets: boolean; drive: boolean; telegram: boolean } };
   setStatus: (status: { sheets: boolean; drive: boolean; telegram: boolean }) => void;
+  setVerifiedStatus: (status: VerifiedStatus) => void;
   setDevice: (device: 'Desktop' | 'Tablet' | 'Mobile') => void;
   setTheme: (theme: 'Light' | 'Dark') => void;
 };
@@ -31,7 +34,7 @@ export type IntegrationsRuntimeOptions = {
   stageMode?: boolean;
   onContextualAdd?: (action: 'cash-in' | 'expense' | 'bank-sms') => void;
 };
-export type IntegrationsRuntimeHandle = { dispose(): void; update(): void };
+export type IntegrationsRuntimeHandle = { dispose(): void; update(): void; setVerifiedStatus(status:VerifiedStatus):void };
 
 export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptions = {}): Promise<IntegrationsRuntimeHandle> {
   const bridge = window.__spendDeskIntegrationsC1;
@@ -42,10 +45,12 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
   if (ownsEngine) await engine.initialize();
   const abort = new AbortController();
 
+  let verifiedStatus=disconnectedStatus;
   const project = () => {
     const preference = readThemePreference();
     // Remote-service APIs are deliberately not called in local isolation.
-    if (!options.stageMode) bridge.setStatus(localStatus());
+    if (options.stageMode) bridge.setVerifiedStatus(verifiedStatus);
+    else bridge.setStatus(localStatus());
     bridge.setTheme(resolveTheme(preference) === 'dark' ? 'Dark' : 'Light');
     bridge.setDevice(device());
   };
@@ -91,6 +96,6 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
   const dispose = () => { abort.abort(); observer.disconnect(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
-  return { dispose, update: () => { project(); syncChrome(); } };
+  return { dispose, update: () => { project(); syncChrome(); }, setVerifiedStatus:status=>{verifiedStatus=status;project();syncChrome();} };
 }
 if (!document.documentElement.dataset.nativeShellPreview) void mountIntegrationsRuntime();
