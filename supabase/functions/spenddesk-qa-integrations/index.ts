@@ -1,0 +1,199 @@
+import { adminClient, getConfig, googleAccessToken, withSecureDatabase } from '../_shared/googleSheetsSecure.ts';
+import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
+import { validateStageLedger } from './validation.ts';
+import type { Transaction, LendItem } from './finance.ts';
+
+const QA_ID='936f0933-b7af-4824-a12e-c2f8bfac7d79';
+const QA_EMAIL='spenddesk.qa@example.com';
+const origins=new Set(['https://spenddesk-staging-git-development-jeyageethan.vercel.app','https://spenddesk-staging.vercel.app','https://spenddesk-staging-jeyageethan.vercel.app','http://localhost:3000']);
+type Kind='sheets'|'drive'|'telegram';
+type State={kind:Kind;resource_id:string|null;revision:string|null;state:'ready'|'busy'|'review';auto_enabled:boolean};
+type Rows={transactions:Transaction[];lendItems:LendItem[]};
+type Obj=Record<string,any>;
+const canon=(v:any):string=>Array.isArray(v)?'['+v.map(canon).join(',')+']':v!==null&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v)??'null';
+const hash=async(v:any)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canon(v)))),b=>b.toString(16).padStart(2,'0')).join('');
+const same=(a:any,b:any)=>canon(a)===canon(b);
+const isObj=(v:any):v is Obj=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const isId=(v:any)=>typeof v==='string'&&v.length>0&&v.length<=256;
+const validDate=(v:any)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v));
+const money=(v:any)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&Number.isSafeInteger(Math.round(v*100))&&Math.abs(v*100-Math.round(v*100))<0.00001;
+function rows(w:any):Rows{
+  if(w===null)return{transactions:[],lendItems:[]};
+  if(!isObj(w)||w.version!==1||(w.owner!==undefined&&w.owner!==QA_EMAIL)||!Array.isArray(w.transactions)||!Array.isArray(w.lendItems)||!Array.isArray(w.categories)||!isObj(w.budgetConfig))throw Error('invalid_workspace');
+  const txDel=w.deletedTxIds??[],loanDel=w.deletedLendIds??[];
+  if(!Array.isArray(txDel)||!Array.isArray(loanDel)||!txDel.every(isId)||!loanDel.every(isId))throw Error('invalid_tombstones');
+  if(w.transactions.some((t:any)=>!isObj(t)||!isId(t.id))||w.lendItems.some((l:any)=>!isObj(l)||!isId(l.id)))throw Error('invalid_records');
+  const tx=w.transactions.filter((t:any)=>!txDel.includes(t.id));
+  const loans=w.lendItems.filter((l:any)=>!loanDel.includes(l.id));
+  if(tx.some((t:any)=>!validDate(t.date)||!money(t.amount)||typeof t.category!=='string'||!['cash_added','cash_expense','card_expense'].includes(t.type)||!['Cash','Card','Bank Transfer'].includes(t.paymentMethod))||loans.some((l:any)=>!validDate(l.date)||!money(l.amount)||typeof l.personName!=='string'||!['lent','borrowed'].includes(l.type)||!['pending','settled'].includes(l.status)))throw Error('invalid_records');
+  return {transactions:tx.map((t:any)=>({...t,notes:typeof t.notes==='string'?t.notes:'',time:typeof t.time==='string'&&/^\d{1,2}:\d{2}$/.test(t.time)?t.time:undefined})),lendItems:loans};
+}
+function validateNext(before:any,next:any){
+  if(!isObj(next)||next.owner!==QA_EMAIL||!Number.isSafeInteger(next.updatedAt)||next.updatedAt<0||new TextEncoder().encode(JSON.stringify(next)).length>2_000_000)throw Error('invalid_workspace');
+  const mutable=new Set(['owner','updatedAt','transactions','lendItems','deletedTxIds','deletedLendIds']);
+  const metadata=(x:Obj)=>Object.fromEntries(Object.entries(x).filter(([k])=>!mutable.has(k)));
+  if(before&&!same(metadata(before),metadata(next)))throw Error('unrelated_settings_change');
+  if(!before&&(!isObj(next.profile)||next.profile.email!==QA_EMAIL||next.activeSheet!==null||next.telegramAlertConfig?.enabled!==false))throw Error('invalid_new_workspace');
+  validateStageLedger(rows(before),rows(next));
+  if(new Set(next.transactions.map((x:any)=>x.id)).size!==next.transactions.length||new Set(next.lendItems.map((x:any)=>x.id)).size!==next.lendItems.length)throw Error('duplicate_records');
+}
+const googleJson=async(url:string,token:string,method='GET',body?:unknown)=>{
+  const r=await fetch(url,{method,headers:{Authorization:'Bearer '+token,...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(25000)});
+  if(!r.ok)throw Error('google_request_failed');
+  return await r.json();
+};
+Deno.serve(async(req:Request)=>{
+  const origin=req.headers.get('origin')||'';
+  const headers={'Access-Control-Allow-Origin':origins.has(origin)?origin:'','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Vary':'Origin','Cache-Control':'no-store','Content-Type':'application/json'};
+  const reply=(body:Obj,status=200)=>new Response(JSON.stringify(body),{status,headers});
+  if(!origins.has(origin))return reply({error:'origin_not_allowed'},403);
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
+  if(req.method!=='POST')return reply({error:'method_not_allowed'},405);
+  const authorization=req.headers.get('authorization');
+  const base=Deno.env.get('SUPABASE_URL')?.replace(/\/$/,'');
+  const key=Deno.env.get('SUPABASE_ANON_KEY');
+  if(!authorization?.startsWith('Bearer '))return reply({error:'unauthorized'},401);
+  if(!base||!key)return reply({error:'server_not_configured'},503);
+  const ah={authorization,apikey:key,'Content-Type':'application/json'};
+  try{
+    const auth=await fetch(base+'/auth/v1/user',{headers:ah,redirect:'error'});
+    if(!auth.ok)return reply({error:'unauthorized'},401);
+    const user=await auth.json();
+    if(user.id!==QA_ID||user.email?.toLowerCase()!==QA_EMAIL)return reply({error:'qa_only'},403);
+    const raw=await req.text();if(new TextEncoder().encode(raw).length>4_200_000)return reply({error:'request_too_large'},413);
+    const body=JSON.parse(raw);if(!isObj(body))return reply({error:'invalid_request'},400);
+    const read=async()=>{
+      const r=await fetch(base+'/rest/v1/user_workspaces?select=workspace&user_id=eq.'+QA_ID,{headers:ah,redirect:'error'});
+      if(!r.ok)throw Error('workspace_unavailable');const j=await r.json();
+      if(!Array.isArray(j)||j.length>1)throw Error('workspace_unavailable');return j[0]?.workspace??null;
+    };
+    const cas=async(expected:any,next:any)=>{
+      const r=await fetch(base+'/rest/v1/rpc/spenddesk_compare_save_qa_v2092',{method:'POST',headers:ah,body:JSON.stringify({p_user_id:QA_ID,p_expected:expected,p_next:next}),redirect:'error'});
+      if(!r.ok)throw Error('save_unconfirmed');
+      const result=await r.json();if(!['saved','already_saved','conflict'].includes(result))throw Error('save_unconfirmed');return result;
+    };
+    if(body.action==='save'){
+      const current=await read();
+      if(!Object.hasOwn(body,'expected')||!Object.hasOwn(body,'next'))return reply({error:'invalid_save'},400);
+      if(same(current,body.next)&&current!==null)return reply({result:'already_saved'});
+      if(!same(current,body.expected))return reply({result:'conflict'});
+      try{validateNext(current,body.next);}catch{return reply({error:'ledger_validation_failed'},422);}
+      return reply({result:await cas(current,body.next)});
+    }
+    if(body.action==='settings'){
+      const current=await read();if(!current||typeof body.expectedHash!=='string'||await hash(current)!==body.expectedHash)return reply({result:'conflict'});
+      const patch=body.patch;if(!isObj(patch)||Object.keys(patch).some(k=>!['name','currency','dailyRefresh'].includes(k))||!Object.keys(patch).length)return reply({error:'invalid_settings'},400);
+      const next={...current,updatedAt:Date.now()};
+      if('name'in patch){if(typeof patch.name!=='string'||!patch.name.trim()||patch.name.trim().length>100)return reply({error:'invalid_name'},400);next.profile={...current.profile,name:patch.name.trim()};}
+      if('currency'in patch){if(typeof patch.currency!=='string'||!patch.currency.trim()||patch.currency.trim().length>8)return reply({error:'invalid_currency'},400);next.currency=patch.currency.trim();}
+      if('dailyRefresh'in patch){if(typeof patch.dailyRefresh!=='boolean')return reply({error:'invalid_daily_refresh'},400);next.dailyRefresh=patch.dailyRefresh;}
+      return reply({result:await cas(current,next)});
+    }
+    const config=getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
+    const db=adminClient(config);
+    const get=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`select kind,resource_id,revision,state,auto_enabled from private.spenddesk_qa_delivery where user_id=${QA_ID} and kind=${kind}`).rows[0]);
+    const claim=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${QA_ID},${kind},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0]);
+    const finish=async(kind:Kind,state:'ready'|'review',resource:string|null,revision:string|null)=>withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state=${state},resource_id=${resource},revision=${revision},updated_at=now() where user_id=${QA_ID} and kind=${kind} and state='busy'`;});
+    const setAuto=async(kind:Kind,enabled:boolean,revision:string|null)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,auto_enabled,revision) values(${QA_ID},${kind},${enabled},${revision}) on conflict(user_id,kind) do update set auto_enabled=excluded.auto_enabled,revision=case when excluded.kind='telegram' and excluded.auto_enabled then excluded.revision else private.spenddesk_qa_delivery.revision end,updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0]);
+    const token=async()=>{const t=await googleAccessToken(db,QA_ID,config);if('error'in t)throw Error('google_reconnect_required');return t.token;};
+    const link=async()=>{const r=await fetch(base+'/rest/v1/telegram_links?select=chat_id,alerts_enabled&user_id=eq.'+QA_ID,{headers:ah,redirect:'error'});if(!r.ok)throw Error('telegram_unavailable');const j=await r.json();return j[0]??null;};
+    const status=async()=>{
+      const [s,d,t,conn,l]=await Promise.all([get('sheets'),get('drive'),get('telegram'),withSecureDatabase(config,async c=>(await c.queryObject<{status:string}>`select status from private.google_sheets_connections where user_id=${QA_ID}`).rows[0]),link()]);
+      return {google:conn?.status??'disconnected',sheets:{state:s?.state??'ready',configured:!!s?.resource_id,auto:!!s?.auto_enabled,revision:s?.revision??null,url:s?.resource_id?'https://docs.google.com/spreadsheets/d/'+s.resource_id+'/edit':null},drive:{state:d?.state??'ready',available:!!d?.resource_id},telegram:{state:t?.state??'ready',linked:!!l,enabled:!!l?.alerts_enabled,auto:!!t?.auto_enabled}};
+    };
+    if(body.action==='status')return reply(await status());
+    if(body.action==='sheets_setup'){
+      const old=await get('sheets');if(old?.resource_id)return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+old.resource_id+'/edit'});
+      const access=await token();const locked=await claim('sheets');if(!locked)return reply({error:'delivery_needs_review'},409);
+      if(locked.resource_id){await finish('sheets','ready',locked.resource_id,locked.revision);return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+locked.resource_id+'/edit'});}
+      let resource:string|null=null;
+      try{
+        const made=await googleJson('https://sheets.googleapis.com/v4/spreadsheets',access,'POST',{properties:{title:'SpendDesk QA — managed mirror'},sheets:MIRROR_TABS.map((title,i)=>({properties:{title,sheetId:100+i,gridProperties:{rowCount:1000,columnCount:30}}}))});
+        if(typeof made.spreadsheetId!=='string'||!/^[A-Za-z0-9_-]{15,}$/.test(made.spreadsheetId))throw Error('invalid_sheet_id');
+        resource=made.spreadsheetId;await finish('sheets','ready',resource,null);
+        return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+resource+'/edit'});
+      }catch{await finish('sheets','review',resource,null);return reply({error:'sheet_creation_unconfirmed'},409);}
+    }
+    if(body.action==='sheets_auto'||body.action==='telegram_auto'){
+      if(typeof body.enabled!=='boolean')return reply({error:'invalid_preference'},400);
+      const kind:Kind=body.action==='sheets_auto'?'sheets':'telegram';
+      const old=await get(kind);
+      if(body.enabled&&kind==='sheets'&&!old?.resource_id)return reply({error:'create_test_sheet_first'},409);
+      if(body.enabled&&kind==='telegram'){const l=await link();if(!l||l.alerts_enabled!==true)return reply({error:'link_and_enable_telegram_first'},409);}
+      const current=await read();const saved=await setAuto(kind,body.enabled,current===null?null:await hash(current));
+      return saved?reply({enabled:saved.auto_enabled}):reply({error:'delivery_needs_review'},409);
+    }
+    const syncSheet=async(current:any,revision:string,automatic:boolean)=>{
+      const old=await get('sheets');
+      if(!old?.resource_id||(automatic&&!old.auto_enabled))return 'disabled';
+      if(old.state!=='ready')return 'review';
+      if(old.revision===revision)return 'already_synced';
+      const preview=buildSheetsPreview(rows(current));if(preview.warnings.length)return 'ledger_review';
+      const access=await token();const locked=await claim('sheets');if(!locked)return 'review';
+      const id=locked.resource_id;
+      if(!id||!/^[A-Za-z0-9_-]{15,}$/.test(id)){await finish('sheets','review',id,locked.revision);return 'review';}
+      try{
+        const actual=await read();if(await hash(actual)!==revision){await finish('sheets','ready',id,locked.revision);return 'cloud_changed';}
+        if(automatic&&!locked.auto_enabled){await finish('sheets','ready',id,locked.revision);return 'disabled';}
+        const endpoint='https://sheets.googleapis.com/v4/spreadsheets/'+id;
+        const sheet=await googleJson(endpoint+'?fields=sheets(properties(sheetId,title,gridProperties))',access);
+        const requests:any[]=[];
+        for(let i=0;i<preview.tabs.length;i++){
+          const tab=preview.tabs[i];const props=sheet.sheets?.find((x:any)=>x.properties?.sheetId===100+i)?.properties;
+          if(props?.title!==tab.title||!props.gridProperties)throw Error('managed_tab_missing');
+          const r=Math.max(props.gridProperties.rowCount,tab.rows.length),c=Math.max(props.gridProperties.columnCount,tab.rows[0].length);
+          if(!Number.isSafeInteger(r)||!Number.isSafeInteger(c)||r*c>2_000_000||c>100||r>100000)throw Error('grid_limit');
+          if(r!==props.gridProperties.rowCount||c!==props.gridProperties.columnCount)requests.push({updateSheetProperties:{properties:{sheetId:100+i,gridProperties:{rowCount:r,columnCount:c}},fields:'gridProperties(rowCount,columnCount)'}});
+          requests.push({updateCells:{range:{sheetId:100+i,startRowIndex:0,endRowIndex:r,startColumnIndex:0,endColumnIndex:c},rows:tab.rows.map(row=>({values:row.map(value=>({userEnteredValue:typeof value==='number'?{numberValue:value}:typeof value==='boolean'?{boolValue:value}:{stringValue:value}}))})),fields:'userEnteredValue'}});
+        }
+        if(new TextEncoder().encode(JSON.stringify({requests})).length>900000)throw Error('mirror_too_large');
+        await googleJson(endpoint+':batchUpdate',access,'POST',{requests});
+        await finish('sheets','ready',id,revision);return 'synced';
+      }catch{await finish('sheets','ready',id,locked.revision);return 'retry_required';}
+    };
+    const notify=async(current:any,revision:string)=>{
+      const old=await get('telegram');if(!old?.auto_enabled)return 'disabled';if(old.state!=='ready')return 'review';if(old.revision===revision)return 'already_sent';
+      const l=await link();if(!l||l.alerts_enabled!==true||!/^-?\d{1,20}$/.test(String(l.chat_id)))return 'not_linked';
+      const bot=Deno.env.get('TELEGRAM_BOT_TOKEN');if(!bot)return 'not_configured';
+      const locked=await claim('telegram');if(!locked)return 'review';
+      if(!locked.auto_enabled||locked.revision===revision||await hash(await read())!==revision){await finish('telegram','ready',null,locked.revision);return 'skipped';}
+      try{
+        const currentLink=await link();if(!currentLink||currentLink.alerts_enabled!==true||String(currentLink.chat_id)!==String(l.chat_id)){await finish('telegram','ready',null,locked.revision);return 'not_linked';}
+        const view=buildSheetsPreview(rows(current));if(view.warnings.length){await finish('telegram','ready',null,locked.revision);return 'ledger_review';}
+        const summary=Object.fromEntries(view.tabs[2].rows.slice(1));const currency=typeof current.currency==='string'?current.currency:'LKR';
+        const msg='[SpendDesk QA] Cloud records saved\nCash wallet: '+currency+' '+summary['Cash wallet']+'\nRemaining salary: '+currency+' '+summary['Total remaining salary']+'\nTransactions: '+rows(current).transactions.length+'\nLoan records: '+rows(current).lendItems.length;
+        const res=await fetch('https://api.telegram.org/bot'+bot+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:String(l.chat_id),text:msg}),redirect:'error',signal:AbortSignal.timeout(20000)});
+        const j=await res.json();if(!res.ok||j.ok!==true)throw Error('telegram_send_unconfirmed');
+        await finish('telegram','ready',null,revision);return 'sent';
+      }catch{await finish('telegram','review',null,revision);return 'review';}
+    };
+    if(body.action==='sheets_sync'||body.action==='after_save'){
+      const current=await read();if(!current)return reply({error:'workspace_missing'},409);
+      const revision=await hash(current);
+      if(body.expectedHash!==revision)return reply({error:'cloud_changed'},409);
+      let sheets='unavailable';try{sheets=await syncSheet(current,revision,body.action==='after_save');}catch{/* independent delivery failure */}
+      let telegram='not_requested';if(body.action==='after_save'){try{telegram=await notify(current,revision);}catch{telegram='review';}}
+      return reply({revision,sheets,telegram});
+    }
+    if(body.action==='drive_upload'){
+      const current=await read();if(!current||body.expectedHash!==await hash(current))return reply({error:'cloud_changed'},409);
+      const data=body.backup;if(typeof data!=='string'||new TextEncoder().encode(data).length>2_000_000)return reply({error:'invalid_backup'},400);
+      const envelope=JSON.parse(data);
+      if(!isObj(envelope)||Object.keys(envelope).sort().join(',')!=='ciphertext,format,iv,salt,version'||envelope.format!=='spenddesk-ledger-backup'||envelope.version!==1||typeof envelope.salt!=='string'||typeof envelope.iv!=='string'||typeof envelope.ciphertext!=='string'||atob(envelope.salt).length!==16||atob(envelope.iv).length!==12||atob(envelope.ciphertext).length<17)return reply({error:'invalid_backup'},400);
+      const access=await token();const locked=await claim('drive');if(!locked)return reply({error:'delivery_needs_review'},409);
+      let resource=locked.resource_id;
+      try{
+        const boundary='sdqa-'+crypto.randomUUID();const metadata=JSON.stringify({name:'SpendDesk-QA-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',mimeType:'application/json'});
+        const r=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'multipart/related; boundary='+boundary},body:'--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+data+'\r\n--'+boundary+'--',redirect:'error',signal:AbortSignal.timeout(30000)});
+        const j=await r.json();if(!r.ok||typeof j.id!=='string'||!/^[A-Za-z0-9_-]{10,}$/.test(j.id))throw Error('drive_upload_unconfirmed');resource=j.id;
+        await finish('drive','ready',resource,body.expectedHash);return reply({uploaded:true});
+      }catch{await finish('drive','review',resource,locked.revision);return reply({error:'drive_upload_unconfirmed'},409);}
+    }
+    if(body.action==='drive_download'){
+      const old=await get('drive');if(!old?.resource_id||old.state!=='ready'||!/^[A-Za-z0-9_-]{10,}$/.test(old.resource_id))return reply({error:'backup_not_available'},409);
+      const access=await token();const r=await fetch('https://www.googleapis.com/drive/v3/files/'+old.resource_id+'?alt=media',{headers:{Authorization:'Bearer '+access},redirect:'error',signal:AbortSignal.timeout(25000)});
+      if(!r.ok)return reply({error:'backup_download_failed'},502);const data=await r.text();if(new TextEncoder().encode(data).length>2_000_000)return reply({error:'backup_too_large'},413);return reply({backup:data});
+    }
+    return reply({error:'invalid_action'},400);
+  }catch{return reply({error:'request_unconfirmed'},502);}
+});
