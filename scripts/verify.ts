@@ -505,6 +505,32 @@ const liveOffer4 = evaluateCarryForward({ transactions: withToday, today: day(27
 check('LIVE · today\u2019s own rows never change the offered amount', liveOffer4?.amount === 1000, String(liveOffer4?.amount));
 
 // ─────────────────────────────────────────────────────────────────────────────
+section('8 · cloud sync reconciliation and offline acknowledgement');
+const { reconcileCloudWorkspace } = await import('../src/lib/cloudWorkspace');
+const { acknowledgePendingSync, loadPendingSync, markTransactionUpsert, markTransactionDelete, hasPendingSync, mergePendingWorkspace } = await import('../src/lib/pendingSync');
+type Workspace = import('../src/lib/cloudWorkspace').CloudWorkspace;
+type Tx = import('../src/types/finance').Transaction;
+const wsTx = (id: string, amount: number): Tx => ({ id, amount, createdAt: 1, date: '2026-12-13', type: 'cash_added', category: 'Cash Added', paymentMethod: 'Cash', notes: '' });
+const baseWs = { version: 1, updatedAt: 1, transactions: [wsTx('base', 100)], lendItems: [], categories: [], budgetConfig: { monthlyBudget: 0, lowCashThreshold: 0, dailySpendLimit: 0, notifyOnLimit: false }, alertPhone: '', telegramAlertConfig: { enabled: false, chatId: '' }, activeSheet: null, profile: {}, currency: 'Rs', owner: 'qa-test@example.invalid' } as Workspace;
+const localWs = { ...baseWs, transactions: [...baseWs.transactions, wsTx('local', 200)] };
+const remoteWs = { ...baseWs, updatedAt: 2, transactions: [...baseWs.transactions, wsTx('remote', 300)] };
+const mergedWs = reconcileCloudWorkspace(baseWs, localWs, remoteWs);
+check('independent device additions merge without losing records', mergedWs.transactions.length === 3 && mergedWs.transactions.reduce((n,t)=>n+t.amount,0) === 600);
+let conflictDetected = false;
+try { reconcileCloudWorkspace(baseWs, { ...baseWs, transactions: [wsTx('base', 150)] }, { ...baseWs, transactions: [wsTx('base', 175)] }); } catch { conflictDetected = true; }
+check('overlapping transaction edits reject silent overwrite', conflictDetected);
+const deletedWs = reconcileCloudWorkspace(baseWs, { ...baseWs, transactions: [], deletedTxIds: ['base'] }, remoteWs);
+check('deleted record does not reappear during independent merge', !deletedWs.transactions.some(t=>t.id==='base') && deletedWs.transactions.some(t=>t.id==='remote'));
+const queueScope = 'sync-regression@example.invalid';
+markTransactionUpsert(wsTx('first', 100), queueScope);
+const firstSnapshot = loadPendingSync(queueScope);
+markTransactionUpsert(wsTx('second', 200), queueScope);
+check('old acknowledgement retains newly queued edits', !acknowledgePendingSync(queueScope, firstSnapshot) && Boolean(loadPendingSync(queueScope).transactionUpserts.second));
+check('matching acknowledgement clears completed queue', acknowledgePendingSync(queueScope, loadPendingSync(queueScope)) && !hasPendingSync(queueScope));
+markTransactionDelete('base', queueScope);
+const replay = mergePendingWorkspace(remoteWs, baseWs, loadPendingSync(queueScope), 3);
+check('offline delete replay preserves unrelated remote addition', !replay.transactions.some(t=>t.id==='base') && replay.transactions.some(t=>t.id==='remote'));
+
 console.log('');
 if (failures.length === 0) {
   console.log(`All ${passed} checks passed.`);
