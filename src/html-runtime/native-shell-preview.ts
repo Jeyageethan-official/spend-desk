@@ -3,7 +3,7 @@ import { StagePersistence, supabaseStageTransport } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
-import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError } from './auth-stage';
+import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient } from './auth-stage';
 import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
 import { installNativeDataStates } from './native-data-states';
 import './dashboard-refinements.css';
@@ -424,6 +424,35 @@ async function start() {
     restore.addEventListener('click',()=>{if(stageInvalidated)return;const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f||stageInvalidated)return;if(f.size>20_000_000){notice.textContent='Backup exceeds local size limit.';return;}restore.disabled=true;try{const pass=await askBackupPassphrase(false);if(pass===null)return;const r=await previewLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),await f.text(),pass);if(stageInvalidated)return;window.alert(`Backup preview only — no restore applied\nTransactions: ${r.transactions} (+${r.transactionChanges.added}, edited ${r.transactionChanges.changed}, absent ${r.transactionChanges.missing})\nLoans: ${r.lendItems} (+${r.lendingChanges.added}, edited ${r.lendingChanges.changed}, absent ${r.lendingChanges.missing})\nCash wallet: ${r.summary['Cash wallet']}\nSalary in bank: ${r.summary['Salary in bank']}\n${r.warnings.join('\n')}`);notice.textContent='Backup reviewed · no changes applied';}catch{notice.textContent='Backup rejected: passphrase, account, format or ledger validation failed.';}finally{restore.disabled=false;}});input.click();});
     telegram.addEventListener('click',async()=>{if(stageInvalidated)return;telegram.disabled=true;try{const status=await readTelegramStageStatus(stageRemoteBase!.user.id);if(!stageInvalidated)notice.textContent=`Telegram: ${status} · no message sent`;}catch{if(!stageInvalidated)notice.textContent='Telegram status unavailable.';}finally{telegram.disabled=false;}});
     alerts.addEventListener('click',()=>{try{const plan=buildAlertPreview(stageRemoteBase!.workspace,current(),stageRemoteBase!.remote?.currency||'LKR');window.alert(`Telegram preview only · ${plan.length} possible notifications\n\n${plan.slice(0,8).map(x=>x.message).join('\n\n')}${plan.length>8?'\n…more records':''}`);}catch{notice.textContent='Unable to prepare alert preview.';}});
+    if(qaSave){
+      const sheetsStatus=document.createElement('button');sheetsStatus.type='button';sheetsStatus.textContent='Google Sheets status';
+      const sheetsConnect=document.createElement('button');sheetsConnect.type='button';sheetsConnect.textContent='Connect Google Sheets';
+      const sheetsAction=async(action:'status'|'start')=>{
+        if(stageInvalidated||saveBusy||signOutBusy)return;
+        sheetsStatus.disabled=true;sheetsConnect.disabled=true;
+        try{
+          const c=stageClient();
+          const {data,error}=await c.functions.invoke('spenddesk-qa-sheets-connect',{body:{action}});
+          if(stageInvalidated)return;
+          if(error||!data)throw Error('Sheets connection unavailable');
+          if(action==='status'){
+            if(!['connected','disconnected','reconnect_required'].includes(data.status))throw Error('Invalid Sheets status');
+            notice.textContent=data.status==='connected'?'Google Sheets connected · upload not yet enabled':data.status==='reconnect_required'?'Google Sheets needs reconnection':'Google Sheets not connected';
+          }else{
+            const url=new URL(data.authorizationUrl);
+            if(url.origin!=='https://accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth'||url.username||url.password)throw Error('Invalid Google authorization URL');
+            location.assign(url.href);
+          }
+        }catch{if(!stageInvalidated)notice.textContent='Google Sheets connection unavailable. No spreadsheet data changed.';}
+        finally{sheetsStatus.disabled=false;sheetsConnect.disabled=false;}
+      };
+      sheetsStatus.addEventListener('click',()=>void sheetsAction('status'));
+      sheetsConnect.addEventListener('click',()=>{
+        if(!window.confirm('Connect a Google account to this QA workspace? Use a test Google account. Google may return to the old website after permission is granted; reopen the staging bookmark to check status. No spreadsheet data will be uploaded.'))return;
+        void sheetsAction('start');
+      });
+      bar.append(sheetsStatus,sheetsConnect);
+    }
     bar.append(sheetsPreview,backup,restore,telegram,alerts);shell.append(bar);
     renderStageNotice();
   }
