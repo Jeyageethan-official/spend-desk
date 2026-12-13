@@ -116,7 +116,7 @@ import {
   restorePersistedPhase,
   subscribeAuthPhase,
 } from './lib/authPhase';
-import { clearPendingSync, hasPendingSync, loadPendingSync, markLendDelete, markLendUpsert, markSettingsDirty, markTransactionDelete, markTransactionUpsert, mergePendingWorkspace, stageWorkspaceForReplay } from './lib/pendingSync';
+import { acknowledgePendingSync, clearPendingSync, hasPendingSync, loadPendingSync, markLendDelete, markLendUpsert, markSettingsDirty, markTransactionDelete, markTransactionUpsert, mergePendingWorkspace, stageWorkspaceForReplay } from './lib/pendingSync';
 import { clearSheetSyncDirty, markSheetSyncDirty, noteSheetSyncAttempt, readSheetOutbox, SHEET_OUTBOX_MAX_BACKOFF_MS } from './lib/sheetOutbox';
 import { clearSignedOutWorkspace, loadSignedOutWorkspace, saveSignedOutWorkspace } from './lib/signedOutWorkspace';
 import {
@@ -873,16 +873,8 @@ export default function App() {
       // restores — silently: routine background sync is not an event.
       void flushPendingTelegramAlerts().catch(console.warn);
 
-      // Automatically push pending offline updates to cloud workspace & connected Google Sheet
-      if (currentUserEmail) {
-        const local = getLatestWorkspace(Date.now());
-        void saveCloudWorkspace(local).then(() => {
-          clearPendingSync(currentUserEmail);
-          if (activeSheet && queueSheetPushRef.current) {
-            queueSheetPushRef.current();
-          }
-        }).catch(console.warn);
-      }
+      // The cloud initialization effect pulls remote state and replays the
+      // pending queue. Do not push a stale full snapshot before that pull.
     };
 
     const handleOffline = () => {
@@ -1185,9 +1177,10 @@ export default function App() {
     cloudSyncTimerRef.current = window.setTimeout(() => {
       const ws = customWorkspace || getLatestWorkspace(nextVersion);
       ws.updatedAt = nextVersion;
+      const pendingSnapshot = loadPendingSync(currentUserEmail);
       void saveCloudWorkspace(ws)
         .then(() => {
-          clearPendingSync(currentUserEmail);
+          acknowledgePendingSync(currentUserEmail, pendingSnapshot);
         })
         .catch((error) => console.error('Cloud workspace sync failed:', error));
     }, 600);
@@ -1210,32 +1203,38 @@ export default function App() {
 
         if (remoteWorkspace && hasPending) {
           // Reconnect path: merge pending local edits over remote
+          const pendingSnapshot = loadPendingSync(currentUserEmail);
           const merged = mergePendingWorkspace(
             remoteWorkspace,
             getLatestWorkspace(Date.now()),
-            loadPendingSync(currentUserEmail),
+            pendingSnapshot,
             Math.max(Date.now(), remoteWorkspace.updatedAt + 1)
           );
           applyCloudWorkspace(merged);
           await saveCloudWorkspace(merged);
-          clearPendingSync(currentUserEmail);
+          if (!active) return;
+          acknowledgePendingSync(currentUserEmail, pendingSnapshot);
         } else if (remoteWorkspace) {
           if (remoteWorkspace.updatedAt > cloudVersionRef.current) {
             applyCloudWorkspace(remoteWorkspace);
           }
         } else {
           // New cloud workspace on Supabase: upload current local data
+          const pendingSnapshot = loadPendingSync(currentUserEmail);
           const local = getLatestWorkspace(Date.now());
           await saveCloudWorkspace(local);
-          clearPendingSync(currentUserEmail);
+          if (!active) return;
+          acknowledgePendingSync(currentUserEmail, pendingSnapshot);
         }
 
+        if (!active) return;
         setCloudSyncReady(true);
         channel = await subscribeToCloudWorkspace((workspace) => {
           if (workspace && workspace.updatedAt > cloudVersionRef.current) {
             applyCloudWorkspace(workspace);
           }
         });
+        if (!active) unsubscribeFromCloudWorkspace(channel);
       } catch (error) {
         console.error('Cloud workspace initialization failed:', error);
       }
