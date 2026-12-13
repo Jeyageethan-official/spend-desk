@@ -34,7 +34,6 @@ export interface CloudWorkspace {
 }
 
 let activeWorkspaceChannel: RealtimeChannel | null = null;
-let postgresChannel: RealtimeChannel | null = null;
 let localBroadcast: BroadcastChannel | null | undefined;
 
 // One shared BroadcastChannel for the whole app. Creating a fresh channel per
@@ -76,34 +75,18 @@ export const saveCloudWorkspace = async (workspace: CloudWorkspace): Promise<voi
   const userId = await getCurrentUserId();
   if (!userId) throw new Error('Sign in is required for cloud sync.');
 
-  // 1. Broadcast locally across tabs in the same browser immediately (0ms)
-  const localBc = getLocalBroadcast();
-  if (localBc) {
-    try {
-      localBc.postMessage({ workspace });
-    } catch (e) {
-      console.warn('Local broadcast error:', e);
-    }
-  }
-
-  // 2. Broadcast to other connected devices via Supabase Realtime WebSocket immediately (<50ms)
-  if (activeWorkspaceChannel) {
-    try {
-      void activeWorkspaceChannel.send({
-        type: 'broadcast',
-        event: 'workspace_update',
-        payload: { workspace },
-      });
-    } catch (e) {
-      console.warn('Realtime channel broadcast error:', e);
-    }
-  }
-
-  // 3. Persist to PostgreSQL database for offline & durable storage
+  // Persist first; never publish uncommitted financial data.
   const { error } = await getSupabase()
     .from('user_workspaces')
     .upsert({ user_id: userId, workspace }, { onConflict: 'user_id' });
   if (error) throw error;
+
+  // Same-browser tabs receive only a notification, not financial data.
+  try {
+    getLocalBroadcast()?.postMessage({ userId });
+  } catch (e) {
+    console.warn('Local broadcast error:', e);
+  }
 };
 
 export const subscribeToCloudWorkspace = async (
@@ -116,49 +99,36 @@ export const subscribeToCloudWorkspace = async (
     if (ws) onWorkspace(ws);
   };
 
-  // Listen to cross-tab updates in the same browser (shared singleton)
+  // Treat cross-tab notifications as hints. Fetch through the authenticated
+  // database instead of trusting data supplied by another browser tab.
   const localBc = getLocalBroadcast();
   if (localBc) {
-    try {
-      localBc.onmessage = (event) => {
-        handleWorkspace(event.data?.workspace as CloudWorkspace | undefined);
-      };
-    } catch (e) {
-      console.warn('Local broadcast listen error:', e);
-    }
+    localBc.onmessage = (event) => {
+      if (event.data?.userId !== userId) return;
+      void getCurrentUserId().then(async (current) => {
+        if (current !== userId) return;
+        const ws = await fetchCloudWorkspace();
+        if (ws && activeWorkspaceChannel === channel &&
+            await getCurrentUserId() === userId) handleWorkspace(ws);
+      }).catch(console.warn);
+    };
   }
 
-  // Primary channel: pure WebSocket Broadcast - works with no table/publication
-  // configuration, and it is the path that must never fail for realtime to work.
+  // PostgreSQL changes enforce the table SELECT policy. Do not transmit
+  // financial snapshots through a public client Broadcast channel.
   const channel = getSupabase()
-    .channel(`spenddesk-workspace-${userId}`)
-    .on('broadcast', { event: 'workspace_update' }, (payload) => {
-      handleWorkspace(payload.payload?.workspace as CloudWorkspace | undefined);
+    .channel(`spenddesk-workspace-db-${userId}`)
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'user_workspaces',
+      filter: `user_id=eq.${userId}`,
+    }, (payload) => {
+      if (activeWorkspaceChannel !== channel) return;
+      handleWorkspace((payload.new as { workspace?: CloudWorkspace })?.workspace);
     })
     .subscribe();
-
   activeWorkspaceChannel = channel;
-
-  // Best-effort Postgres Changes on a SEPARATE channel. If the table is not in
-  // the realtime publication the old single-channel setup degraded to
-  // CHANNEL_ERROR and took the broadcast down with it - splitting them keeps
-  // realtime alive either way.
-  try {
-    postgresChannel = getSupabase()
-      .channel(`spenddesk-workspace-db-${userId}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'user_workspaces',
-        filter: `user_id=eq.${userId}`,
-      }, (payload) => {
-        handleWorkspace((payload.new as { workspace?: CloudWorkspace })?.workspace);
-      })
-      .subscribe();
-  } catch (e) {
-    console.warn('Postgres changes subscribe skipped:', e);
-    postgresChannel = null;
-  }
 
   return channel;
 };
@@ -166,10 +136,6 @@ export const subscribeToCloudWorkspace = async (
 export const unsubscribeFromCloudWorkspace = (channel: RealtimeChannel | null) => {
   if (activeWorkspaceChannel === channel) {
     activeWorkspaceChannel = null;
-  }
-  if (postgresChannel) {
-    void getSupabase().removeChannel(postgresChannel);
-    postgresChannel = null;
   }
   const localBc = getLocalBroadcast();
   if (localBc) {
