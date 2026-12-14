@@ -224,7 +224,7 @@ async function start() {
   let candidateEndpoint: 'spenddesk-workspace-candidate' | 'spenddesk-workspace-qa-canary' = 'spenddesk-workspace-candidate';
   let saveBusy=false, saveUncertain=false, saveConflict=false, signOutBusy=false;
   let autoSync:StageAutoSync|undefined;
-  const stageSyncLabel=()=>journal?.conflict||remoteChanged||saveConflict||saveUncertain?'Review':saveBusy?'Syncing':stageRemote==='offline'?'Offline':workspaceSave?(journal?.hasDraft?'Pending':stageRemote==='current'?'Synced':'Checking'):'Local only';
+  const stageSyncLabel=()=>journal?.conflict||remoteChanged||saveConflict||saveUncertain?'Review':saveBusy?'Syncing':stageRemote==='offline'?'Offline':stageRemote==='unavailable'?'Review':workspaceSave?(journal?.hasDraft?'Pending':stageRemote==='current'?'Synced':'Checking'):'Local only';
   if(stage){
     const url=new URL(location.href);url.searchParams.delete('demo');url.searchParams.delete('add');history.replaceState(history.state,'',url);
     const invalidate=()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
@@ -390,9 +390,9 @@ async function start() {
       const display=stageSyncLabel();
       renderSummary(display,saveUncertain?'Save not confirmed. Draft retained.':conflict?(pending?'Cloud changed. Draft retained.':'Cloud changed. Reload to review.'):stageRemote==='unavailable'?'Cloud status unavailable.':undefined);
       engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy));
-      const recovery=Boolean(conflict||saveUncertain||stageRemote==='offline'||stageRemote==='unavailable');
+      const recovery=Boolean(!workspaceSave||conflict||saveUncertain||stageRemote==='offline'||stageRemote==='unavailable');
       exportButton.hidden=!pending||!recovery;discard.hidden=!pending||!recovery;discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
-      cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy;
+      cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy||checkSync.getAttribute('aria-busy')==='true';
       autoSync?.observe(pending?journal!.draftRevision:null,Boolean(workspaceSave&&pending&&!stageInvalidated&&!conflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine));
       const label=shell.querySelector<HTMLElement>('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');if(label)label.textContent=stageSyncLabel();
     };
