@@ -164,6 +164,8 @@ check('S4 read-only and local-only state never assert a confirmed cloud save',sy
 const i6Source=await import('node:fs/promises').then(fs=>fs.readFile('vite.config.ts','utf8'));
 check('I6 preserves active spreadsheet actions and distinct sync button',i6Source.includes('i6-sheet-actions')&&i6Source.includes('Open spreadsheet')&&i6Source.includes('Spreadsheet settings')&&i6Source.includes('Change sheet')&&i6Source.includes('i6-primary-action'));
 check('I6 preserves Drive backup history and schedule',i6Source.includes('i6-backup-summary')&&i6Source.includes('Backup history & restore')&&i6Source.includes('Backup schedule'));
+check('I7 preserves all four backup frequency choices and schedule time controls',i6Source.includes('i7-schedule-grid')&&i6Source.includes('data-sd-schedule-next')&&i6Source.includes("timefield('Backup time','time')")&&i6Source.includes("select('Time zone','zone',zones())"));
+check('I7 honestly labels session-only scheduling and retention',i6Source.includes('Scheduled backups run while SpendDesk is open and unlocked')&&i6Source.includes('Only the latest backup is listed here.'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
