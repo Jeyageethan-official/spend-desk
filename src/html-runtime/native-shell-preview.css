@@ -1212,7 +1212,7 @@ html.dark .i7-picker-dialog{background:var(--sd-surface,#19191c);color:var(--sd-
 html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-hover:rgba(139,196,166,.13)}
 @media(hover:hover) and (pointer:fine){
  #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry){position:relative;isolation:isolate}
- #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry)::before{content:"";position:absolute;inset:3px 4px;z-index:-1;border-radius:8px;background:var(--sd-h5-hover);opacity:0;pointer-events:none;transition:opacity 160ms ease}
+ #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry)::before{content:"";position:absolute;inset:var(--sd-h5-block,3px) var(--sd-h5-inline,4px);z-index:-1;border-radius:var(--sd-h5-radius,8px);background:var(--sd-h5-hover);opacity:0;pointer-events:none;transition:opacity 160ms ease}
  #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([data-sd-inline-busy="true"]):not(.active):not(.selected):not([aria-selected="true"]):hover::before{opacity:1}
  html #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([data-sd-inline-busy="true"]):not(.active):not(.selected):not([aria-selected="true"]):hover{background-color:transparent!important;box-shadow:none!important;filter:none!important}
  #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):is(.danger,.red,[data-act^="disconnect:"]):hover::before{background:color-mix(in srgb,var(--sd-negative,#a04b45) 9%,transparent)}
@@ -1222,14 +1222,14 @@ html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-
 }
 @media(prefers-reduced-motion:reduce){#ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry)::before{transition:none!important}}
 
-/* H5.2 — cover the entire grouped card width, including its side padding.
-   Keep the existing content position, dividers, color and motion. */
+/* H5.3: the single pseudo-element rule consumes local geometry tokens.
+   No competing inset declaration: :is() inherits its highest specificity.
+   The source cards use 14px padding; service/schedule cards use 16px. */
 #ns-route-host :is(#sdc1,#sc1) .group{--sd-h5-group-gutter:14px}
 #ns-route-host #sdc1 :is(.i6-service,.i7-schedule) .group{--sd-h5-group-gutter:16px}
-@media(hover:hover) and (pointer:fine){
- #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]))::before{
-   inset-inline:calc(0px - var(--sd-h5-group-gutter,14px));
-   inset-block:2px;
-   border-radius:9px;
- }
+#ns-route-host :is(#sdc1,#sc1) .group>button.entry,
+#ns-route-host #sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]){
+  --sd-h5-inline:calc(0px - var(--sd-h5-group-gutter));
+  --sd-h5-block:0px;
+  --sd-h5-radius:9px;
 }
