@@ -213,11 +213,14 @@ function transformIntegrationsSource(html: string): string {
 }
 
 function transformSettingsSource(html: string): string {
-  const shellBound = html.replace("case'category':selected=Number(p[1]);", "case'category':selected=S.categories.find(x=>String(x.id)===p[1])?.id;").replace("app.innerHTML=side+'<div class=\"main\">", "var runtimeHtml=side+'<div class=\"main\">").replace("</div>';if(dialog)draw()}", "</div>';if(window.__sdShellAppCommit)window.__sdShellAppCommit(app,runtimeHtml,'settings');else app.innerHTML=runtimeHtml;if(dialog)draw()}");
+  const shellBound = html.replace("case'category':selected=Number(p[1]);", "case'category':selected=S.categories.find(x=>String(x.id)===p[1])?.id;").replace("case'wallet':selected=Number(p[1]);", "case'wallet':selected=S.wallets.find(x=>String(x.id)===p[1])?.id;").replace("app.innerHTML=side+'<div class=\"main\">", "var runtimeHtml=side+'<div class=\"main\">").replace("</div>';if(dialog)draw()}", "</div>';if(window.__sdShellAppCommit)window.__sdShellAppCommit(app,runtimeHtml,'settings');else app.innerHTML=runtimeHtml;if(dialog)draw()}");
   if (shellBound === html) throw new Error('Settings shared-shell anchors were not found in the approved source.');
   const bridged = shellBound.replace('render();\n})();', `render();${settingsBridge}\n})();`);
   if (bridged === html) throw new Error('Settings runtime bridge anchor was not found in the approved source.');
-  return bridged;
+  return bridged
+    .replace("head('Wallets &amp; accounts','addwallet')","'<h1>Wallets &amp; accounts</h1>'")
+    .replace("Manage the accounts you use to record your income and expenses.","Balances are calculated from your records. Card &amp; Digital shows tracked spending, not a bank balance.")
+    .replace("if(page==='category'||page==='wallet'){var x=current(),cat=page==='category',blocked=x.used||(!cat&&x.balance!==0);","if(page==='wallet'&&current()?.readOnly){var w=current();return '<h1>Account details</h1>'+group('<div class=\"identity\"><span class=\"walleticon\">'+ic(walletIcon(w),22)+'</span><div class=\"grow\"><h2>'+esc(w.name)+'</h2><div class=\"muted\">'+esc(w.type)+'</div></div></div>')+label(w.metric==='spending'?'All-time tracked spending':'Current balance')+group('<div class=\"balance\"><div class=\"amount\">'+money(w.balance)+'</div></div>')+note('Calculated from existing records. No manual balance edits.')}if(page==='category'||page==='wallet'){var x=current(),cat=page==='category',blocked=x.used||(!cat&&x.balance!==0);");
 }
 
 const nativeShellPreview = { name: 'spenddesk-native-shell-preview', transformIndexHtml: { order: 'pre' as const, handler(_html: string, context: { path: string }) {
@@ -287,7 +290,7 @@ const nativeLendingRuntime = {
 /* Settings C1 is a complete, self-contained approved document.  The bridge
  * deliberately exposes its closure state rather than duplicating its forms,
  * dialogs, category UI, import/export or motion in a separate renderer. */
-const settingsBridge = `window.__spendDeskSettingsC1={root:root,snapshot:()=>({profile:{name:S.name,email:S.email,avatar:S.photo||null},appearance:S.appearance,currency:S.currency,categories:S.categories.map(x=>({...x})),page:page,dialog:dialog,filter:filter,selected:selected}),setData:next=>{if(next.profile){S.name=next.profile.name||S.name;if('email'in next.profile)S.email=next.profile.email??'';S.photo=next.profile.avatar||''}if(next.appearance)S.appearance=next.appearance;if(next.currency)S.currency=next.currency;if(next.categories)S.categories=next.categories.map((x,i)=>({id:x.id||i+1,name:x.name,type:x.type||(/salary|income|freelance/i.test(x.name)?'Income':'Expense'),used:x.used||0,icon:x.icon||'category'}));resolve();render()},setDevice:next=>{device=next;render()},setTheme:next=>{theme=next;render()}};`;
+const settingsBridge = `window.__spendDeskSettingsC1={root:root,snapshot:()=>({profile:{name:S.name,email:S.email,avatar:S.photo||null},appearance:S.appearance,currency:S.currency,categories:S.categories.map(x=>({...x})),page:page,dialog:dialog,filter:filter,selected:selected}),setData:next=>{if(next.profile){S.name=next.profile.name||S.name;if('email'in next.profile)S.email=next.profile.email??'';S.photo=next.profile.avatar||''}if(next.appearance)S.appearance=next.appearance;if(next.currency)S.currency=next.currency;if(next.wallets)S.wallets=next.wallets.map(x=>({...x}));if(next.categories)S.categories=next.categories.map((x,i)=>({id:x.id||i+1,name:x.name,type:x.type||(/salary|income|freelance/i.test(x.name)?'Income':'Expense'),used:x.used||0,icon:x.icon||'category'}));resolve();render()},setDevice:next=>{device=next;render()},setTheme:next=>{theme=next;render()}};`;
 const nativeSettingsRuntime = {
   name: 'spenddesk-native-settings-runtime',
   transformIndexHtml: { order: 'pre' as const, handler(html: string, context: { path: string }) {
