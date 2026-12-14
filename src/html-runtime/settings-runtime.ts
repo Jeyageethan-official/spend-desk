@@ -131,6 +131,9 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       renderDashboardHeader(root, 'Settings'); renderDashboardSidebar(root, 'Settings');
     }
     const main = app.querySelector<HTMLElement>(':scope > .main > main');
+    if (options.stageMode && bridge.snapshot().page === 'privacy' && main && !main.querySelector('[data-sd-legal]')) {
+      main.insertAdjacentHTML('beforeend', '<div class="label">Legal</div><div class="group" data-sd-legal><a class="entry" href="/terms.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;color:inherit">Terms of Service</a><a class="entry" href="/privacy.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;color:inherit">Privacy Policy</a></div>');
+    }
     if (!options.stageMode && bridge.snapshot().page === 'privacy' && main && !main.querySelector('[data-sd-clear-data]')) {
       main.insertAdjacentHTML('beforeend', '<div class="label">Legal</div><div class="group"><a class="entry" href="/terms.html?from=settings" style="text-decoration:none;color:inherit">Terms of Service</a><a class="entry" href="/privacy.html?from=settings" style="text-decoration:none;color:inherit">Privacy Policy</a></div><div class="label">Local storage</div><div class="group"><button type="button" class="entry danger" data-sd-clear-data>Clear My All Data</button></div><p class="note">Clears this device’s local records, budget, and custom categories. Cloud backups and other accounts stay safe.</p>');
     }
