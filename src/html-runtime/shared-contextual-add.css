@@ -54,7 +54,7 @@ html.dark .sd-p22-add,html.sd-theme-prepaint-dark .sd-p22-add,.dark .sd-p22-add 
 .sd-p22-add .sd-b2-action.cash { --p22-tone:var(--sd-income,var(--p22-cash)); --p22-tint:var(--p22-cash-soft); }
 .sd-p22-add .sd-b2-action.expense { --p22-tone:var(--sd-expense,var(--p22-expense)); --p22-tint:var(--p22-expense-soft); }
 .sd-p22-add .sd-b2-action.reader { --p22-tone:var(--sd-digital,var(--p22-reader)); --p22-tint:var(--p22-reader-soft); }
-.sd-p22-add .sd-b2-action .sd-b2-icon {
+.sd-p22-add .sd-b2-action:is(.cash,.expense,.reader) .sd-b2-icon {
   flex:0 0 28px; width:28px; height:28px; border-radius:7px;
   background:var(--p22-tint); color:var(--p22-tone);
 }
