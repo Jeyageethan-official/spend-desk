@@ -66,5 +66,37 @@ try{
   await db.exec('drop function public.spenddesk_compare_save_candidate(uuid,jsonb,jsonb)');
   check('candidate removal leaves both stored workspaces intact',JSON.stringify(await rows())===JSON.stringify(before));
   check('legacy table permissions survive candidate removal',(await q("select has_table_privilege('authenticated','public.user_workspaces','UPDATE') as allowed"))[0].allowed===true);
+  // Test the new exclusive write path, after rolling back the old candidate.
+  await db.exec("create role service_role nologin bypassrls; grant usage on schema public to service_role; grant select,insert,update,delete on public.user_workspaces to service_role;");
+  await db.exec(readFileSync('docs/release-candidates/workspace-exclusive-write.sql','utf8'));
+  const serviceSave=async(id:string,email:string,expected:any,next:any)=>(await q('select public.spenddesk_compare_save_validated($1::uuid,$2::text,$3::jsonb,$4::jsonb) as result',[id,email,expected===null?null:JSON.stringify(expected),JSON.stringify(next)]))[0].result;
+  await role(A,'a@example.invalid');
+  check('empty rollout leaves legacy sync unchanged',(await q('update public.user_workspaces set workspace=$1::jsonb where user_id=$2::uuid returning user_id',[JSON.stringify(a3),A])).length===1);
+  await rejected('ordinary account cannot self-enroll',()=>q('insert into public.spenddesk_validated_accounts(user_id) values($1::uuid)',[A]),'42501');
+  await rejected('ordinary account cannot call validated RPC',()=>serviceSave(A,'a@example.invalid',a3,a2),'42501');
+  await db.exec('reset role; set role service_role');
+  await rejected('server cannot write unenrolled account',()=>serviceSave(A,'a@example.invalid',a3,a2),'42501');
+  await q('insert into public.spenddesk_validated_accounts(user_id) values($1::uuid)',[A]);
+  await role(A,'a@example.invalid');
+  check('enrolled user retains read access',(await rows()).length===1);
+  check('enrolled user sees own enrollment',(await q('select user_id from public.spenddesk_validated_accounts')).length===1);
+  check('enrolled direct update blocked',(await q('update public.user_workspaces set workspace=$1::jsonb where user_id=$2::uuid returning user_id',[JSON.stringify(a2),A])).length===0);
+  check('enrolled direct delete blocked',(await q('delete from public.user_workspaces where user_id=$1::uuid returning user_id',[A])).length===0);
+  await rejected('enrolled direct insert blocked',()=>q('insert into public.user_workspaces(user_id,workspace) values($1::uuid,$2::jsonb) on conflict(user_id) do update set workspace=excluded.workspace',[A,JSON.stringify(a2)]),'42501');
+  await rejected('enrolled browser cannot call server CAS',()=>serviceSave(A,'a@example.invalid',a3,a2),'42501');
+  await role(B,'b@example.invalid');
+  check('other user cannot see enrollment',(await q('select user_id from public.spenddesk_validated_accounts')).length===0);
+  check('unenrolled account legacy update unaffected',(await q('update public.user_workspaces set workspace=$1::jsonb where user_id=$2::uuid returning user_id',[JSON.stringify(b1),B])).length===1);
+  await db.exec('reset role; set role service_role');
+  await rejected('server CAS rejects mismatched owner',()=>serviceSave(A,'a@example.invalid',a3,b1),'22023');
+  check('server CAS saves enrolled account',await serviceSave(A,'a@example.invalid',a3,a2)==='saved');
+  check('server CAS refuses stale snapshot',await serviceSave(A,'a@example.invalid',a3,a1)==='conflict');
+  check('server CAS idempotent retry',await serviceSave(A,'a@example.invalid',a3,a2)==='already_saved');
+  await rejected('server CAS refuses non-enrolled other account',()=>serviceSave(B,'b@example.invalid',b1,b1),'42501');
+  await q('delete from public.spenddesk_validated_accounts where user_id=$1::uuid',[A]);
+  await role(A,'a@example.invalid');
+  check('unenrollment restores legacy writes without record reset',(await rows())[0].workspace.updatedAt===2&&(await q('update public.user_workspaces set workspace=$1::jsonb where user_id=$2::uuid returning user_id',[JSON.stringify(a2),A])).length===1);
+  await db.exec('reset role');
+  check('both accounts survive rollout and rollback',(await rows()).length===2&&JSON.stringify((await rows())[1].workspace)===JSON.stringify(before[1].workspace));
   console.log('All '+checks+' isolated PostgreSQL migration checks passed. Synthetic database only.');
 }finally{if(db)await db.close();rmSync(dir,{recursive:true,force:true});}
