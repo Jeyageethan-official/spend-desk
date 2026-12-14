@@ -181,6 +181,16 @@ const a411Picker=await import('node:fs/promises').then(fs=>fs.readFile('src/html
 check('A4.11 schedule editor removes duplicate next backup and retains Drive summary',!a44Schedule.includes('Next backup')&&a44Drive.includes("fact('Next backup',nextBackup())"));
 check('A4.11 time picker commits only through Done',a411Picker.includes("done.addEventListener('click',()=>commit(")&&a411Picker.includes('a411-time-columns')&&a411Picker.includes('draft[spec.key]=v'));
 check('A4.11 selection menus retain unavailable network options and focus handling',a411Picker.includes('b.disabled=opt.disabled')&&a411Picker.includes('dialog.showModal()')&&a411Picker.includes('pagehide'));
+// Evaluate the actual generated editor's pure dirty comparison, not a duplicate.
+const l3Source=JSON.parse(a44Schedule.trim().slice('.replace(i7Schedule, '.length,-1)) as string;
+const l3Dirty=new Function(l3Source+';return l3Dirty;')() as (d:Record<string,unknown>,s:Record<string,unknown>)=>boolean;
+const l3Saved={mode:'Manual',time:'02:00',zone:'Asia/Colombo',day:'Monday',monthday:'1',network:'any'};
+const l3Weekly={...l3Saved,mode:'Weekly'};
+check('L3 unchanged manual mode and discarded inactive edits remain clean',!l3Dirty(l3Saved,l3Saved)&&!l3Dirty({...l3Saved,time:'03:00'},l3Saved));
+check('L3 enabling or disabling automatic backup requires explicit save',l3Dirty(l3Weekly,l3Saved)&&l3Dirty(l3Saved,l3Weekly));
+check('L3 compares active schedule fields and ignores irrelevant day',!l3Dirty(l3Weekly,l3Weekly)&&l3Dirty({...l3Weekly,time:'03:00'},l3Weekly)&&l3Dirty({...l3Weekly,day:'Friday'},l3Weekly)&&l3Dirty({...l3Weekly,network:'wifi'},l3Weekly)&&!l3Dirty({...l3Weekly,monthday:'15'},l3Weekly));
+check('L3 cancel restores saved draft and manual action is contextual',l3Source.includes('Manual backup only')&&l3Source.includes('l3Dirty(d,S.schedule)?')&&l3Source.includes("on?'Save schedule':'Save changes'")&&i6Source.includes("if(a==='cancelSchedule'&&page==='schedule'){draft=l3Draft();refresh();return}"));
+check('H5 uses rounded inset hover with no full-row blanket overlay',a44Css.includes('inset:3px 4px;z-index:-1;border-radius:8px')&&a44Css.includes('--sd-h5-hover')&&!a44Css.includes('inset 0 0 0 999px var(--sd-hover)'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
