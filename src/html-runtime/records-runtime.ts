@@ -258,7 +258,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
         receiptImage: current.receiptImage, receiptMetadata: current.receiptMetadata,
         ...(salaryPreview(engine)?{salarySource:current.type==='cash_added'?(readSource(root)==='Salary'?'Salary' as const:undefined):salaryEnabled(engine)?readSource(root):undefined,salaryCashAmount:current.type==='cash_added'?readSalarySplit(root):undefined,salaryMovement:current.salaryMovement==='external'&&payment==='Cash'?'external' as const:undefined}:{}),
       });
-      bridge.closeTransient(); sync(); notify('Transaction updated');}catch(e){notify((e as Error).message,false);}
+      bridge.closeTransient(); sync(); notify(engine.workspace.isStageWorkspace()?'Changes saved on device':'Transaction updated');}catch(e){notify((e as Error).message,false);}
       return;
     }
     if (data.reset !== undefined) {
