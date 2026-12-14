@@ -2,14 +2,14 @@ import { confirmStageAction } from './stage-confirmation';
 import { syncPresentation } from './stage-sync-presentation';
 import { inlineAction } from './stage-inline-action';
 import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type WorkspaceAccess } from './stage-release-access';
-import { readOnlySettingsAction } from './stage-settings-access';
+import { readOnlySettingsAction, verifiedSignInMethod } from './stage-settings-access';
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
-import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient } from './auth-stage';
+import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl } from './auth-stage';
 import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
 import { installNativeDataStates } from './native-data-states';
 import './dashboard-refinements.css';
@@ -295,6 +295,7 @@ async function start() {
     engine,
     persistentShell: true,
     stageMode: stage,
+    signInMethod:verifiedSignInMethod(stageRemoteBase?.user.app_metadata),
     onContextualAdd: action => {
       setActive('dashboard', true);
       dashboard.openAddAction(action);
@@ -342,6 +343,30 @@ async function start() {
     // diagnostics are opt-in; native page actions reuse the same checked handlers.
     const showDiagnostics=canUseQAIntegrations(workspaceAccess)&&new URLSearchParams(location.search).get('qaTools')==='1';
     const feedback=(message:string,kind:'info'|'success'|'warning'|'error'='info')=>{if(!stageInvalidated)showSignatureToast(roots[active],message,kind==='success'||kind==='info',kind);};
+    // Account access is separate from connected Google Drive/Sheets grants.
+    // Only verified account metadata chooses a destination. Never invoke the demo dialog.
+    let accountAccessBusy=false;
+    document.addEventListener('click',event=>{
+      const target=(event.target as Element)?.closest<HTMLElement>('#ns-settings [data-a="accessinfo"]');
+      if(!target)return;
+      event.preventDefault();event.stopImmediatePropagation();
+      if(stageInvalidated||accountAccessBusy||signOutBusy)return;
+      const method=verifiedSignInMethod(stageRemoteBase?.user.app_metadata);
+      if(method==='Google'){window.open('https://myaccount.google.com/security','_blank','noopener,noreferrer');return;}
+      if(method!=='Email'){feedback('Sign-in method could not be verified. No account action was taken.','warning');return;}
+      if(!canUseQAIntegrations(workspaceAccess)){feedback('Password recovery is unavailable in this preview. Use the secure sign-in recovery flow.','info');return;}
+      accountAccessBusy=true;
+      void (async()=>{
+        if(!await confirmStageAction({title:'Send password reset link?',message:'A recovery link will be sent to your verified sign-in email. Your financial records and connected services will not change. Save any pending records before opening the recovery link.',confirmLabel:'Send link'}))return;
+        if(stageInvalidated||signOutBusy)return;
+        const {data,error}=await stageClient().auth.getUser();
+        const user=data.user;
+        if(error||!user?.email||user.id!==stageOwner?.id||verifiedSignInMethod(user.app_metadata)!=='Email'||stageInvalidated)throw Error('Account not verified');
+        const result=await stageClient().auth.resetPasswordForEmail(user.email,{redirectTo:stageUrl('auth',true).href});
+        if(result.error||stageInvalidated)throw Error('Recovery request not confirmed');
+        feedback('Recovery request accepted. Check your sign-in email.','success');
+      })().catch(()=>feedback('Recovery request could not be confirmed. Try again later.','warning')).finally(()=>{accountAccessBusy=false;});
+    },true);
     const bar=document.createElement('section');bar.className='sd-auth-stage-bar';bar.id='sd-stage-sync-popover';bar.hidden=true;bar.setAttribute('aria-label','Sync status and recovery');
     const summary=document.createElement('div');summary.className='sd-s4-summary';
     const mark=document.createElement('span');mark.className='sd-s4-mark';mark.setAttribute('aria-hidden','true');
