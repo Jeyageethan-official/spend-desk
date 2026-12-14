@@ -8,12 +8,12 @@ import type { ThemePreference } from '../design-system/tokens';
 import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboard-header';
 import { installContextualAddMenu, transactionAddItems } from './shared-contextual-add';
 import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
-import type { VerifiedSignInMethod } from './stage-settings-access';
+import type { VerifiedSignInMethod, DateFormat } from './stage-settings-access';
 import type { CategoryDef } from '../lib/storage';
 import { smartWalletOverview, type SmartWallet } from '../lib/smartWallets';
 
 type SourceCategory = { id: string | number; name: string; type?: string; used?: number; icon?: string };
-type SourceSnapshot = { method?: VerifiedSignInMethod; profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; wallets?: SmartWallet[]; page: string; dialog?: string; filter?: string; selected?: string | number };
+type SourceSnapshot = { method?: VerifiedSignInMethod; dateFormat?: DateFormat; profileDraft?: {avatar:string|null;busy:boolean}; profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; wallets?: SmartWallet[]; page: string; dialog?: string; filter?: string; selected?: string | number };
 type SettingsBridge = {
   root: HTMLElement;
   snapshot: () => SourceSnapshot;
@@ -48,6 +48,7 @@ export type SettingsRuntimeOptions = {
   persistentShell?: boolean;
   stageMode?: boolean;
   signInMethod?: VerifiedSignInMethod;
+  dateFormat?: DateFormat;
   onContextualAdd?: (action: 'cash-in' | 'expense' | 'bank-sms') => void;
 };
 export type SettingsRuntimeHandle = { dispose(): void; update(): void };
@@ -142,7 +143,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
     const state = engine.store.getState();
     const preference = readThemePreference();
     bridge.setData({
-      ...(options.stageMode?{method:options.signInMethod||'Unknown'}:{}),
+      ...(options.stageMode?{method:options.signInMethod||'Unknown',dateFormat:options.dateFormat||'DD/MM/YYYY'}:{}),
       profile: state.workspace?.profile || { name: 'My Wallet', email: '', avatar: null },
       appearance: sourceAppearance(preference),
       currency: state.settings.currency || 'LKR',
