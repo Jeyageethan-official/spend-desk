@@ -1,6 +1,7 @@
 import { adminClient, getConfig, googleAccessToken, withSecureDatabase } from '../_shared/googleSheetsSecure.ts';
 import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
 import { validateStageLedger } from './validation.ts';
+import { applyCategoryChange } from './category-settings.ts';
 import type { Transaction, LendItem } from './finance.ts';
 
 const QA_ID='936f0933-b7af-4824-a12e-c2f8bfac7d79';
@@ -82,11 +83,12 @@ Deno.serve(async(req:Request)=>{
     }
     if(body.action==='settings'){
       const current=await read();if(!current||typeof body.expectedHash!=='string'||await hash(current)!==body.expectedHash)return reply({result:'conflict'});
-      const patch=body.patch;if(!isObj(patch)||Object.keys(patch).some(k=>!['name','currency','dailyRefresh'].includes(k))||!Object.keys(patch).length)return reply({error:'invalid_settings'},400);
+      const patch=body.patch;if(!isObj(patch)||Object.keys(patch).some(k=>!['name','currency','dailyRefresh','category'].includes(k))||!Object.keys(patch).length)return reply({error:'invalid_settings'},400);
       const next={...current,updatedAt:Date.now()};
       if('name'in patch){if(typeof patch.name!=='string'||!patch.name.trim()||patch.name.trim().length>100)return reply({error:'invalid_name'},400);next.profile={...current.profile,name:patch.name.trim()};}
       if('currency'in patch){if(typeof patch.currency!=='string'||!patch.currency.trim()||patch.currency.trim().length>8)return reply({error:'invalid_currency'},400);next.currency=patch.currency.trim();}
       if('dailyRefresh'in patch){if(typeof patch.dailyRefresh!=='boolean')return reply({error:'invalid_daily_refresh'},400);next.dailyRefresh=patch.dailyRefresh;}
+      if('category'in patch){try{next.categories=applyCategoryChange(current,patch.category);}catch{return reply({error:'category_change_rejected'},422);}}
       return reply({result:await cas(current,next)});
     }
     const config=getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
