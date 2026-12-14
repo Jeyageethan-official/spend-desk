@@ -1,3 +1,4 @@
+import { syncPresentation } from '../src/html-runtime/stage-sync-presentation';
 import assert from 'node:assert/strict';
 import { resolveWorkspaceAccess, candidateCapabilitiesMatch, canUseQAIntegrations } from '../src/html-runtime/stage-release-access';
 import { handleWorkspace, type WorkspaceStore } from '../supabase/functions/spenddesk-workspace-candidate/core';
@@ -154,6 +155,12 @@ check('timezone scheduling never repeats an already passed occurrence',nextSched
 check('DST spring gap skips nonexistent local backup time',nextScheduledBackupAt(Date.parse('2027-03-14T05:00:00Z'),{...colomboPlan,zone:'America/New_York',time:'02:30'})===Date.parse('2027-03-15T06:30:00Z'));
 assert.throws(()=>nextScheduledBackupAt(Date.now(),{...colomboPlan,zone:'Invalid/Zone'}));check('invalid timezone rejected',true);
 assert.throws(()=>nextScheduledBackupAt(Date.now(),{...colomboPlan,mode:'Monthly',monthday:'32'}));check('invalid month day rejected',true);
+check('S4 current state does not invent an historical sync timestamp',syncPresentation('Synced',null).description==='All changes saved');
+check('S4 verified session timestamp is explicitly labelled verified',syncPresentation('Synced',Date.parse('2026-12-14T13:00:00Z')).description.startsWith('Verified at '));
+check('S4 offline and pending states cannot claim cloud success',syncPresentation('Offline',Date.now()).kind==='neutral'&&syncPresentation('Pending',Date.now()).kind==='neutral');
+check('S4 checking and saving have progress state',syncPresentation('Checking',null).kind==='progress'&&syncPresentation('Syncing',null).kind==='progress');
+check('S4 conflict retains warning state despite previous confirmed time',syncPresentation('Review',Date.now()).kind==='warning');
+check('S4 read-only and local-only state never assert a confirmed cloud save',syncPresentation('Read only',null).kind==='neutral'&&syncPresentation('Local only',null).kind==='neutral');
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
