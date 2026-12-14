@@ -2,7 +2,7 @@ import { confirmStageAction } from './stage-confirmation';
 import { syncPresentation } from './stage-sync-presentation';
 import { inlineAction } from './stage-inline-action';
 import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type WorkspaceAccess } from './stage-release-access';
-import { readOnlySettingsAction, verifiedSignInMethod } from './stage-settings-access';
+import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRecordDate, displayRecordDate } from './stage-settings-access';
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
@@ -264,6 +264,8 @@ async function start() {
     // Explicit demo always uses guest scope, even if the legacy app has a session.
     await engine.workspace.initialize();engine.synchronization.rehydrateQueue();
   } else await engine.initialize();
+  const savedDateFormat=stageRemoteBase?.remote?.dateFormat;
+  if(stage&&validDateFormat(savedDateFormat))window.__sdFormatDate=iso=>formatRecordDate(iso,savedDateFormat);
   const dashboard = await mountDashboardRuntime({ engine, persistentShell: true });
   const records = await mountRecordsRuntime({
     engine,
@@ -296,6 +298,7 @@ async function start() {
     persistentShell: true,
     stageMode: stage,
     signInMethod:verifiedSignInMethod(stageRemoteBase?.user.app_metadata),
+    dateFormat:validDateFormat(savedDateFormat)?savedDateFormat:undefined,
     onContextualAdd: action => {
       setActive('dashboard', true);
       dashboard.openAddAction(action);
@@ -684,6 +687,7 @@ async function start() {
           finally{qaToolsBusy=false;localRestore.disabled=false;}
         },{once:true});input.click();
       });
+      const extendedQASettings=()=>canUseQAIntegrations(workspaceAccess)&&location.origin==='https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app';
       const saveSettings=async(patch:Record<string,unknown>)=>{
         if (workspaceAccess === 'candidate') {
           if (!canWriteVerifiedBase()) throw Error('Settings require a verified cloud workspace.');
@@ -736,7 +740,16 @@ async function start() {
         const source=window.__spendDeskSettingsC1?.snapshot();
         const name=roots.settings.querySelector<HTMLInputElement>('#scname')?.value.trim();
         if(!source||!name){feedback('Enter a name.','warning');return;}
-        if(source.page==='account'&&source.dialog==='profile'){saveSettingsFromPage({name},trigger);return;}
+        if(/[<>\x00-\x1f]/.test(name)||name.length>(source.dialog==='profile'?80:60)){feedback('Enter a valid name within the allowed length.','warning');return;}
+        if(source.page==='account'&&source.dialog==='profile'){
+          if(source.profileDraft?.busy){feedback('Wait for the photo to finish processing.','warning');return;}
+          const patch:Record<string,unknown>={};if(name!==source.profile.name)patch.name=name;
+          const photo=source.profileDraft?.avatar??null;
+          if(source.profileDraft&&photo!==source.profile.avatar){if(!extendedQASettings()){feedback('Profile photo changes are not available in this preview.','warning');return;}if(photo!==null&&(!/^data:image\/(jpeg|png|webp);base64,/.test(photo)||photo.length>220000)){feedback('Choose a smaller JPG, PNG or WebP photo.','warning');return;}patch.avatar=photo;}
+          if(!Object.keys(patch).length){roots.settings.querySelector<HTMLElement>('[data-a="close"]')?.click();return;}
+          saveSettingsFromPage(patch,trigger);return;
+        }
+        if((source.dialog==='addcat'||source.dialog==='rename')&&source.categories.some(c=>String(c.id)!==(source.dialog==='rename'?String(source.selected):'')&&c.name.trim().toLowerCase()===name.toLowerCase())){feedback('This category name already exists.','warning');return;}
         if(source.page==='categories'&&source.dialog==='addcat'&&(source.filter==='Income'||source.filter==='Expense')){
           saveSettingsFromPage({category:{op:'add',id:'cat-'+crypto.randomUUID(),name,type:source.filter}},trigger);return;
         }
@@ -759,8 +772,10 @@ async function start() {
           if(action==='go:integrations'){stop(event);setActive('integrations',true,true);return;}
           if(action==='signout'){stop(event);void signOut();return;}
           if(action==='profile'||action==='close')return;
+          if(action==='pickphoto'||action==='removephoto'){const source=window.__spendDeskSettingsC1?.snapshot();if(extendedQASettings()&&source?.page==='account'&&source.dialog==='profile')return;unavailable(event);return;}
+          if(action.startsWith('date:')){stop(event);const format=action.slice(5);if(!extendedQASettings()||!validDateFormat(format)){feedback('Date format changes are not available in this preview.','warning');return;}if(window.__spendDeskSettingsC1?.snapshot().dateFormat===format&&validDateFormat(savedDateFormat))return;saveSettingsFromPage({dateFormat:format},b);return;}
           if(action==='save'){stop(event);saveNativeSettingsDialog(b);return;}
-          if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
+          if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&action!=='addcat'){const category=source.categories.find(c=>String(c.id)===String(source.selected));if(!category||category.id==='cat-salary'||(category.used||0)>0){stop(event);feedback('This category is protected or used by existing records.','warning');return;}}if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
           if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}},b);else feedback('No category selected.','warning');return;}
           if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup',b);return;}
           if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore local backup',b);return;}
@@ -792,7 +807,7 @@ async function start() {
       document.addEventListener('change',event=>{
         const el=event.target as HTMLElement;
         if(el.closest('#ns-settings')&&el.id==='sccurrency'&&el instanceof HTMLSelectElement){stop(event);const currency=el.value;el.value=engine.store.getState().settings.currency;saveSettingsFromPage({currency},el);}
-        else if(el.closest('#ns-settings,#ns-integrations')&&el instanceof HTMLInputElement&&el.type==='file')unavailable(event);
+        else if(el.closest('#ns-settings,#ns-integrations')&&el instanceof HTMLInputElement&&el.type==='file'){const source=window.__spendDeskSettingsC1?.snapshot();if(el.id==='scphoto'&&extendedQASettings()&&source?.page==='account'&&source.dialog==='profile')return;unavailable(event);}
       },true);
       document.addEventListener('keydown',event=>{const el=event.target as HTMLElement;if(el.closest('#ns-settings')&&el.id==='scname'&&event.key==='Enter'){stop(event);saveNativeSettingsDialog();}},true);
     }
@@ -940,7 +955,7 @@ async function start() {
   const syncHeaderMeta = () => {
     const sourceDate = roots.dashboard.querySelector('.sd-dashboard-header [data-pop="calendar"] .dateword')?.textContent;
     const shellDate = shell.querySelector('.sd-dashboard-header [data-pop="calendar"] .dateword');
-    const chosen=workspaceDate();const label=chosen?new Date(chosen+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):sourceDate;if (label && shellDate && shellDate.textContent !== label) shellDate.textContent = label;
+    const chosen=workspaceDate();const label=chosen?displayRecordDate(chosen,()=>new Date(chosen+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})):sourceDate;if (label && shellDate && shellDate.textContent !== label) shellDate.textContent = label;
     const sourceSync = roots.dashboard.querySelector('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type')?.textContent;
     const shellSync = shell.querySelector('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');
     if (sourceSync && shellSync && shellSync.textContent !== sourceSync) shellSync.textContent = sourceSync;
