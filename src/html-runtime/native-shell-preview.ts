@@ -575,7 +575,7 @@ async function start() {
           if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}});else feedback('No category selected.','warning');return;}
           if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup');return;}
           if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore preview');return;}
-          if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||['go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
+          if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||action.startsWith('wallet:smart-')||['go:wallets','go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
           unavailable(event);return;
         }
         const actions:Record<string,string>={
