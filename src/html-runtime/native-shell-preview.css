@@ -1221,3 +1221,15 @@ html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-
  .a411-popup button:not(:disabled):not([aria-pressed="true"]):hover{background-color:color-mix(in srgb,var(--sd-accent,#326b56) 10%,transparent);border-radius:5px}
 }
 @media(prefers-reduced-motion:reduce){#ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry)::before{transition:none!important}}
+
+/* H5.2 — cover the entire grouped card width, including its side padding.
+   Keep the existing content position, dividers, color and motion. */
+#ns-route-host :is(#sdc1,#sc1) .group{--sd-h5-group-gutter:14px}
+#ns-route-host #sdc1 :is(.i6-service,.i7-schedule) .group{--sd-h5-group-gutter:16px}
+@media(hover:hover) and (pointer:fine){
+ #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]))::before{
+   inset-inline:calc(0px - var(--sd-h5-group-gutter,14px));
+   inset-block:2px;
+   border-radius:9px;
+ }
+}
