@@ -16,3 +16,11 @@ export function readOnlySettingsAction(route:StageSettingsRoute,action:string,ve
   }
   return 'deny';
 }
+
+export type VerifiedSignInMethod='Google'|'Email'|'Unknown';
+/** app_metadata is the Auth server's verified provider metadata, not editable profile data. */
+export function verifiedSignInMethod(metadata:unknown):VerifiedSignInMethod{
+  if(!metadata||typeof metadata!=='object')return 'Unknown';
+  const provider=(metadata as Record<string,unknown>).provider;
+  return provider==='google'?'Google':provider==='email'?'Email':'Unknown';
+}
