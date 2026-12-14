@@ -1,3 +1,4 @@
+import { readOnlySettingsAction } from './stage-settings-access';
 import { nextDailyBackupAt, backupTick } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, sameSnapshot } from './stage-persistence';
@@ -240,10 +241,10 @@ async function start() {
         if(journal.hasDraft)engine.workspace.markDraftChanged();
         if(journal.conflict)engine.workspace.lockStageDraft(true);
       }catch(error){releaseLock?.();loaded.dispose();throw error;}
-      // Allow QA navigation only through the authenticated action boundary below.
-      roots.integrations.inert=!qaSave;roots.settings.inert=!qaSave;
+      // Navigation does not grant write access; the stage action boundary below handles writes.
+      roots.integrations.inert=false;roots.settings.inert=false;
       document.addEventListener('click',event=>{const t=event.target as Element;if(t.closest('#ns-route-host [data-pop="account"], #ns-route-host [data-pop="sync"]')){event.preventDefault();event.stopImmediatePropagation();}},true);
-    } else {engine.workspace.initializeReadOnly(loaded.user,loaded.workspace,loaded.remote);Object.values(roots).forEach(root=>root.inert=true);}
+    } else {engine.workspace.initializeReadOnly(loaded.user,loaded.workspace,loaded.remote);Object.values(roots).forEach(root=>root.inert=true);roots.settings.inert=false;roots.integrations.inert=false;}
     window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   } else if(new URLSearchParams(location.search).get('demo')==='1') {
     // Explicit demo always uses guest scope, even if the legacy app has a session.
@@ -409,6 +410,35 @@ async function start() {
       exit.disabled=true;signOutBusy=true;renderStageNotice();try{await stageSignOut();}catch(e){signOutBusy=false;exit.disabled=false;renderStageNotice();notice.textContent=stageError(e);showSignatureToast(roots[active],stageError(e),false,signatureKind(stageError(e),false));}
     };
     signOutFromProfile=()=>{void signOut();};
+    // The page remains usable even for non-QA accounts or an unavailable
+    // draft lock. Guard every source demo mutation before its handlers run.
+    if(!qaSave){
+      const lockedMessage=()=>draftLockUnavailable?'Editing is locked in another tab or browser locking is unavailable. Close the editing tab and reopen to edit.':'This preview is read-only for cloud settings and integrations. No data was changed.';
+      const deny=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();feedback(lockedMessage(),'warning');};
+      document.addEventListener('click',event=>{
+        const el=event.target as HTMLElement;
+        const root=el.closest('#ns-settings,#ns-integrations');if(!root)return;
+        if(el.closest('select,input:not(#scsearch):not(#c1search)')){deny(event);return;}
+        const b=el.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');if(!b)return;
+        if(b.closest('[data-page],[data-pop]'))return;
+        const action=b.dataset.a||b.dataset.act||'';
+        const decision=readOnlySettingsAction(root===roots.settings?'settings':'integrations',action,b.dataset.version,b.dataset.filter);
+        if(decision==='integrations'){event.preventDefault();event.stopImmediatePropagation();setActive('integrations',true,true);return;}
+        if(decision==='signout'){event.preventDefault();event.stopImmediatePropagation();void signOut();return;}
+        if(decision!=='navigate')deny(event);
+      },true);
+      document.addEventListener('change',event=>{
+        const el=event.target as HTMLElement;if(!el.closest('#ns-settings,#ns-integrations'))return;
+        if(el.id==='scsearch'||el.id==='c1search')return;
+        if(el.id==='sccurrency'&&el instanceof HTMLSelectElement)el.value=engine.store.getState().settings.currency;
+        deny(event);
+      },true);
+      document.addEventListener('keydown',event=>{
+        const el=event.target as HTMLElement;if(!el.closest('#ns-settings,#ns-integrations'))return;
+        if(event.key==='Tab'||event.key==='Escape'||el.id==='scsearch'||el.id==='c1search')return;
+        if(el.matches('input,select,textarea'))deny(event);
+      },true);
+    }
     bar.append(heading,notice);
     if(showDiagnostics)bar.append(deliveryNotice);
     const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,status=>{stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current')remoteChanged=false;renderStageNotice();});};
