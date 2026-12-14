@@ -161,6 +161,9 @@ check('S4 offline and pending states cannot claim cloud success',syncPresentatio
 check('S4 checking and saving have progress state',syncPresentation('Checking',null).kind==='progress'&&syncPresentation('Syncing',null).kind==='progress');
 check('S4 conflict retains warning state despite previous confirmed time',syncPresentation('Review',Date.now()).kind==='warning');
 check('S4 read-only and local-only state never assert a confirmed cloud save',syncPresentation('Read only',null).kind==='neutral'&&syncPresentation('Local only',null).kind==='neutral');
+const i6Source=await import('node:fs/promises').then(fs=>fs.readFile('vite.config.ts','utf8'));
+check('I6 preserves active spreadsheet actions and distinct sync button',i6Source.includes('i6-sheet-actions')&&i6Source.includes('Open spreadsheet')&&i6Source.includes('Spreadsheet settings')&&i6Source.includes('Change sheet')&&i6Source.includes('i6-primary-action'));
+check('I6 preserves Drive backup history and schedule',i6Source.includes('i6-backup-summary')&&i6Source.includes('Backup history & restore')&&i6Source.includes('Backup schedule'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
