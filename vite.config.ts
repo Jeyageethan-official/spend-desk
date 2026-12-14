@@ -145,6 +145,7 @@ const sourceBody = (html: string) => html.match(/<body[^>]*>([\s\S]*?)<\/body>/i
 const sourceStyles = (html: string) => [...html.matchAll(/<style[^>]*>[\s\S]*?<\/style>/gi)].map(match => match[0]).join('\n');
 function transformDashboardSource(html: string): string {
   return html
+    .replace("const fmt=d=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'});","const fmt=d=>window.__sdFormatDate?window.__sdFormatDate(d):new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'});")
     .replace('<div class="tiny">${x[1]} · ${fmt(x[3])}</div>', '<div class="tiny">${x[1]}${x[7]?" · "+esc(x[7]):""}${sort===\'Highest\'||sort===\'Lowest\'?" · "+fmt(x[3]):""}</div>')
     .replace("<b style=\"font-size:12px;color:${x[2]>0?'var(--accent)':'var(--ink)'}\">", "<b class=\"sd-semantic-amount\" data-tone=\"${x[8]?'neutral':x[2]>0?'income':x[1]==='Card'?'digital':'expense'}\" style=\"font-size:12px\">")
     .replace("const today='2026-11-26';let records=", "let today='2026-11-26',dashboardMonthLabel='November 2026',dashboardDaysLeft='4 days left';let records=")
@@ -171,6 +172,7 @@ function transformDashboardSource(html: string): string {
 
 function transformRecordsSource(html: string): string {
   return html
+    .replace("const fmt=(s,year=false)=>new Date(s+'T12:00:00').toLocaleDateString","const fmt=(s,year=false)=>window.__sdFormatDate?window.__sdFormatDate(s):new Date(s+'T12:00:00').toLocaleDateString")
     .replace('${cat===c?\'selected\':\'\'}>${c}</option>', '${cat===c?\'selected\':\'\'}>${esc(c)}</option>')
     .replace('const totals=a=>[a.reduce', 'const totals=rows=>{const a=rows.filter(x=>!x[8]);return [a.reduce')
     .replace('Math.max(0,-Math.round(x[3]*100)),0)/100];', 'Math.max(0,-Math.round(x[3]*100)),0)/100]};')
@@ -210,6 +212,7 @@ function transformAnalyticsSource(html: string): string {
 
 function transformLendingSource(html: string): string {
   const shellBound = html
+    .replace("date=(d,full=false)=>new Date(d+'T12:00:00').toLocaleDateString","date=(d,full=false)=>window.__sdFormatDate?window.__sdFormatDate(d):new Date(d+'T12:00:00').toLocaleDateString")
     .replace('function shell(){r.innerHTML=', 'function shell(){const runtimeHtml=')
     .replace('</div>`;refresh();if(modal)openSheet()}', "</div>`;if(window.__sdShellCommit)window.__sdShellCommit(r,runtimeHtml,'lending');else r.innerHTML=runtimeHtml;refresh();if(modal)openSheet()}");
   if (shellBound === html) throw new Error('Lending shared-shell anchors were not found in the approved source.');
@@ -258,6 +261,12 @@ function transformSettingsSource(html: string): string {
   const bridged = shellBound.replace('render();\n})();', `render();${settingsBridge}\n})();`);
   if (bridged === html) throw new Error('Settings runtime bridge anchor was not found in the approved source.');
   return bridged
+    .replace("c.width=c.height=512","c.width=c.height=256")
+    .replace("c.toDataURL('image/webp',.85)","c.toDataURL('image/webp',.75)")
+    .replace("drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,512,512)","drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,256,256)")
+    .replace("Download a JSON backup","Download an encrypted ledger backup")
+    .replace("Spend Desk JSON backup","SpendDesk encrypted ledger backup")
+    .replace("Select a backup file previously exported from Spend Desk.","Select an encrypted ledger backup. Your account and passphrase will be verified before restore.")
     .replace("(S.method==='Google'?'Google':'Email &amp; password')","(S.method==='Google'?'Google':S.method==='Email'?'Email &amp; password':'Not verified')")
     .replace("S.method==='Google'?'Manage Google account':'Change password','accessinfo'","S.method==='Google'?'Manage Google account':S.method==='Email'?'Change password':'Account security','accessinfo'")
     .replace("S.method==='Google'?'Google credentials are managed by Google.':'Password changes require secure identity verification.'","S.method==='Google'?'Google credentials are managed by Google.':S.method==='Email'?'Password changes require secure identity verification.':'Sign-in method could not be verified.'")
@@ -334,7 +343,7 @@ const nativeLendingRuntime = {
 /* Settings C1 is a complete, self-contained approved document.  The bridge
  * deliberately exposes its closure state rather than duplicating its forms,
  * dialogs, category UI, import/export or motion in a separate renderer. */
-const settingsBridge = `window.__spendDeskSettingsC1={root:root,snapshot:()=>({profile:{name:S.name,email:S.email,avatar:S.photo||null},appearance:S.appearance,currency:S.currency,categories:S.categories.map(x=>({...x})),page:page,dialog:dialog,filter:filter,selected:selected}),setData:next=>{if(next.method)S.method=next.method;if(next.profile){S.name=next.profile.name||S.name;if('email'in next.profile)S.email=next.profile.email??'';S.photo=next.profile.avatar||''}if(next.appearance)S.appearance=next.appearance;if(next.currency)S.currency=next.currency;if(next.wallets)S.wallets=next.wallets.map(x=>({...x}));if(next.categories)S.categories=next.categories.map((x,i)=>({id:x.id||i+1,name:x.name,type:x.type||(/salary|income|freelance/i.test(x.name)?'Income':'Expense'),used:x.used||0,icon:x.icon||'category'}));resolve();render()},setDevice:next=>{device=next;render()},setTheme:next=>{theme=next;render()}};`;
+const settingsBridge = `window.__spendDeskSettingsC1={root:root,snapshot:()=>({profile:{name:S.name,email:S.email,avatar:S.photo||null},appearance:S.appearance,currency:S.currency,dateFormat:S.date,profileDraft:dialog==='profile'?{avatar:draftPhoto||null,busy:photoBusy}:undefined,categories:S.categories.map(x=>({...x})),page:page,dialog:dialog,filter:filter,selected:selected}),setData:next=>{if(next.method)S.method=next.method;if(next.profile){S.name=next.profile.name||S.name;if('email'in next.profile)S.email=next.profile.email??'';S.photo=next.profile.avatar||''}if(next.appearance)S.appearance=next.appearance;if(next.currency)S.currency=next.currency;if(next.dateFormat)S.date=next.dateFormat;if(next.wallets)S.wallets=next.wallets.map(x=>({...x}));if(next.categories)S.categories=next.categories.map((x,i)=>({id:x.id||i+1,name:x.name,type:x.type||(/salary|income|freelance/i.test(x.name)?'Income':'Expense'),used:x.used||0,icon:x.icon||'category'}));resolve();render()},setDevice:next=>{device=next;render()},setTheme:next=>{theme=next;render()}};`;
 const nativeSettingsRuntime = {
   name: 'spenddesk-native-settings-runtime',
   transformIndexHtml: { order: 'pre' as const, handler(html: string, context: { path: string }) {
