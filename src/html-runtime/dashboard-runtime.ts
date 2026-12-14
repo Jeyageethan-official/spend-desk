@@ -29,7 +29,7 @@ type RuntimeWindow = Window & { __sdCommit?: typeof commitDashboard; __sdList?: 
 const runtime = window as RuntimeWindow;
 const esc = (value: unknown) => String(value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]!));
 const money = (value: number, decimals = false) => 'Rs ' + value.toLocaleString('en-LK', { minimumFractionDigits: decimals ? 2 : 0, maximumFractionDigits: 2 });
-const prettyDate = (date: string) => new Date(date + 'T12:00:00').toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
+const prettyDate = (date: string) => window.__sdFormatDate?window.__sdFormatDate(date):new Date(date + 'T12:00:00').toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
 const iconFor = (t: Transaction) => t.type === 'cash_added' ? 'In' : /transport|travel/i.test(t.category) ? 'Car' : /bill|utilit/i.test(t.category) ? 'Phone' : /food|grocer|shop/i.test(t.category) ? 'Bag' : 'Out';
 const focusable = 'button:not([disabled]),input:not([hidden]):not([disabled]),select:not([hidden]),[tabindex="0"]';
 
