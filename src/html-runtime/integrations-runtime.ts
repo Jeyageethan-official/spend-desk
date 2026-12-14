@@ -12,7 +12,7 @@ type VerifiedStatus = { sessionBackup?:SessionBackupStatus; google:boolean; tele
 const disconnectedStatus:VerifiedStatus={google:false,telegram:false,sheetReady:false,sheetAuto:false,sheetSynced:false,backup:false,telegramAuto:false};
 type IntegrationBridge = {
   root: HTMLElement;
-  snapshot: () => { page: string; status: { sheets: boolean; drive: boolean; telegram: boolean } };
+  snapshot: () => { page: string; scheduleDraft?:{mode?:string;time?:string;zone?:string;day?:string;monthday?:string}; status: { sheets: boolean; drive: boolean; telegram: boolean } };
   setStatus: (status: { sheets: boolean; drive: boolean; telegram: boolean }) => void;
   setVerifiedStatus: (status: VerifiedStatus) => void;
   setDevice: (device: 'Desktop' | 'Tablet' | 'Mobile') => void;
