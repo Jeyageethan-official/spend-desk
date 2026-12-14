@@ -3,6 +3,7 @@ import { QA_ORIGIN } from './shared/qaGoogleOAuth.ts';
 import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
 import { validateStageLedger } from './validation.ts';
 import { applyCategoryChange } from './category-settings.ts';
+import { validDateFormat, validProfileAvatar } from './profile-settings.ts';
 import type { Transaction, LendItem } from './finance.ts';
 
 const QA_ID='936f0933-b7af-4824-a12e-c2f8bfac7d79';
@@ -84,12 +85,16 @@ Deno.serve(async(req:Request)=>{
     }
     if(body.action==='settings'){
       const current=await read();if(!current||typeof body.expectedHash!=='string'||await hash(current)!==body.expectedHash)return reply({result:'conflict'});
-      const patch=body.patch;if(!isObj(patch)||Object.keys(patch).some(k=>!['name','currency','dailyRefresh','category'].includes(k))||!Object.keys(patch).length)return reply({error:'invalid_settings'},400);
+      const patch=body.patch;if(!isObj(patch)||Object.keys(patch).some(k=>!['name','currency','dailyRefresh','category','avatar','dateFormat'].includes(k))||!Object.keys(patch).length)return reply({error:'invalid_settings'},400);
       const next={...current,updatedAt:Date.now()};
-      if('name'in patch){if(typeof patch.name!=='string'||!patch.name.trim()||patch.name.trim().length>100)return reply({error:'invalid_name'},400);next.profile={...current.profile,name:patch.name.trim()};}
-      if('currency'in patch){if(typeof patch.currency!=='string'||!patch.currency.trim()||patch.currency.trim().length>8)return reply({error:'invalid_currency'},400);next.currency=patch.currency.trim();}
+      if('name'in patch){if(typeof patch.name!=='string'||!patch.name.trim()||patch.name.trim().length>80||/[<>\x00-\x1f]/.test(patch.name))return reply({error:'invalid_name'},400);next.profile={...current.profile,name:patch.name.trim()};}
+      if('currency'in patch){if(typeof patch.currency!=='string'||!/^[A-Z]{3}$/.test(patch.currency))return reply({error:'invalid_currency'},400);next.currency=patch.currency.trim();}
+      if(('avatar'in patch||'dateFormat'in patch)&&origin!==QA_ORIGIN)return reply({error:'qa_origin_required'},403);
+      if('avatar'in patch){if(!validProfileAvatar(patch.avatar))return reply({error:'invalid_avatar'},400);next.profile={...next.profile,avatar:patch.avatar};}
+      if('dateFormat'in patch){if(!validDateFormat(patch.dateFormat))return reply({error:'invalid_date_format'},400);next.dateFormat=patch.dateFormat;}
       if('dailyRefresh'in patch){if(typeof patch.dailyRefresh!=='boolean')return reply({error:'invalid_daily_refresh'},400);next.dailyRefresh=patch.dailyRefresh;}
       if('category'in patch){try{next.categories=applyCategoryChange(current,patch.category);}catch{return reply({error:'category_change_rejected'},422);}}
+      if(new TextEncoder().encode(JSON.stringify(next)).length>2_000_000)return reply({error:'workspace_too_large'},413);
       return reply({result:await cas(current,next)});
     }
     const config=origin===QA_ORIGIN?getQAGoogleConfig(true):getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
