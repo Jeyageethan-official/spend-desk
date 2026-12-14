@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { applyCategoryChange } from '../supabase/functions/spenddesk-qa-integrations/category-settings';
 import { webcrypto } from 'node:crypto';
 import { projectStageWorkspace } from '../src/html-runtime/auth-stage';
 import { StagePersistence, sameSnapshot, buildStageCandidate, type StageTransport } from '../src/html-runtime/stage-persistence';
@@ -53,4 +54,12 @@ await rejected('different account backup rejected',()=>prepareLedgerRestore(othe
 const mirror=buildSheetsPreview(clean);
 check('Sheets mirror contains three tabs and record ID',mirror.tabs.length===3&&mirror.tabs[0].rows[1][0]===tx.id);
 check('Telegram notification plan detects addition',buildAlertPreview(initial,clean).some(a=>a.recordId===tx.id&&a.kind==='added'));
+const categoryFixture={categories:[{id:'cat-used',name:'Food',type:'Expense',iconName:'Utensils',color:'#123456'},{id:'cat-unused',name:'Travel',type:'Expense',iconName:'Car'}],transactions:[{category:'Food'}]};
+const addedCategory=applyCategoryChange(categoryFixture,{op:'add',id:'cat-new',name:'Books',type:'Expense'});
+check('category add preserves existing ledger categories and metadata',addedCategory.length===3&&addedCategory[0].color==='#123456'&&categoryFixture.categories.length===2);
+check('category rename preserves ID and icon',applyCategoryChange(categoryFixture,{op:'rename',id:'cat-unused',name:'Trips'})[1].iconName==='Car');
+check('unused category can be removed',applyCategoryChange(categoryFixture,{op:'remove',id:'cat-unused'}).length===1);
+for(const [label,patch] of [['used category removal blocked',{op:'remove',id:'cat-used'}],['used category rename blocked',{op:'rename',id:'cat-used',name:'Meals'}],['duplicate category blocked',{op:'add',id:'cat-new',name:' food ',type:'Expense'}],['invalid category type blocked',{op:'add',id:'cat-new',name:'Books',type:'unknown'}]] as const){
+  assert.throws(()=>applyCategoryChange(categoryFixture,patch));check(label,true);
+}
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
