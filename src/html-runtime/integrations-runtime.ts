@@ -1,3 +1,4 @@
+import { enhanceScheduleControls } from './schedule-controls';
 import './integrations-refinements.css';
 import { SpendDeskApplicationEngine } from './application-engine';
 import { completedPageFor, decorateCompletedNavigation, navigateCompletedPreview, navigateToAuthentication, openContextualTransactionAdd } from './cumulative-preview';
@@ -56,6 +57,7 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
     bridge.setDevice(device());
   };
   const syncChrome = () => {
+    if(options.stageMode)enhanceScheduleControls(root,()=>bridge.snapshot().scheduleDraft);
     const app = root.querySelector<HTMLElement>('.app'); if (!app) return;
     const header = app.querySelector<HTMLElement>(':scope > .main > header');
     // Detail subpages retain the original back button/title. Only overview
@@ -66,6 +68,8 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
     installBottomNav(root); decorateCompletedNavigation(root);
   };
   project(); syncChrome(); installSharedNativePrecision(root);
+  const updateSchedulePreview=()=>{if(options.stageMode)enhanceScheduleControls(root,()=>bridge.snapshot().scheduleDraft);};
+  root.addEventListener('change',updateSchedulePreview,{signal:abort.signal});root.addEventListener('input',updateSchedulePreview,{signal:abort.signal});
   const observer = new MutationObserver(() => queueMicrotask(syncChrome)); observer.observe(root, { childList: true, subtree: true });
 
   let resizeTimer = 0;
