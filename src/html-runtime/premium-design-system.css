@@ -344,12 +344,7 @@ html.dark #sdc1auth .app {
   padding: 12px 16px;
 }
 
-@media(hover:hover) and (pointer:fine){
-  #ns-route-host #sc1 .group > .row:is(button,[data-a],[role="button"]):not(:disabled):hover,
-  #ns-route-host #sdc1 button.entry:not(:disabled):not([aria-busy="true"]):not([data-sd-inline-busy="true"]):hover{
-    background-color:var(--sd-hover)!important;
-  }
-}
+/* H5 grouped row hover is owned by native-shell-preview.css. */
 
 /* P3: Animated chevron rotation on expandable controls & popovers */
 #ns-route-host [aria-expanded="true"] > svg.chev,
