@@ -14,7 +14,8 @@
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
     "test:native": "tsx scripts/verify-native-backend.ts",
-    "prebuild": "npm test && npm run test:native"
+    "prebuild": "npm test && npm run test:native && npm run test:qa-endpoints",
+    "test:qa-endpoints": "tsx scripts/verify-qa-endpoints.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
