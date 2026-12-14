@@ -1,7 +1,8 @@
+import { resolveWorkspaceAccess, canUseQAIntegrations, type WorkspaceAccess } from './stage-release-access';
 import { readOnlySettingsAction } from './stage-settings-access';
 import { nextDailyBackupAt, backupTick } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
-import { StagePersistence, validatedQAStageTransport, sameSnapshot } from './stage-persistence';
+import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
@@ -215,10 +216,11 @@ async function start() {
   let stageRemoteBase:Awaited<ReturnType<typeof loadStageWorkspace>>|undefined;
   let disposeStage: (()=>void)|undefined;
   let stageInvalidated=false;
-  let qaSave:StagePersistence|undefined;
+  let workspaceSave:StagePersistence|undefined;
+  let workspaceAccess:WorkspaceAccess='local';
   let saveBusy=false, saveUncertain=false, saveConflict=false, signOutBusy=false;
   let autoSync:StageAutoSync|undefined;
-  const stageSyncLabel=()=>journal?.conflict||remoteChanged||saveConflict||saveUncertain?'Review':saveBusy?'Syncing':stageRemote==='offline'?'Offline':qaSave?(journal?.hasDraft?'Pending':stageRemote==='current'?'Synced':'Checking'):'Local only';
+  const stageSyncLabel=()=>journal?.conflict||remoteChanged||saveConflict||saveUncertain?'Review':saveBusy?'Syncing':stageRemote==='offline'?'Offline':workspaceSave?(journal?.hasDraft?'Pending':stageRemote==='current'?'Synced':'Checking'):'Local only';
   if(stage){
     const url=new URL(location.href);url.searchParams.delete('demo');url.searchParams.delete('add');history.replaceState(history.state,'',url);
     const invalidate=()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
@@ -234,7 +236,11 @@ async function start() {
       try{
         stageOwner=loaded.user;stageBaseHash=await snapshotHash(loaded.remote);
         journal=new StageOfflineJournal(loaded.user,loaded.remote,stageBaseHash,localStorage);
-        if(loaded.user.id==='936f0933-b7af-4824-a12e-c2f8bfac7d79'&&loaded.user.email?.trim().toLowerCase()==='spenddesk.qa@example.com')qaSave=new StagePersistence(loaded.user,loaded.remote,validatedQAStageTransport());
+        workspaceAccess=await resolveWorkspaceAccess(loaded.user,import.meta.env.VITE_WORKSPACE_CANDIDATE==='true',async()=>{
+          const {data,error}=await stageClient().functions.invoke('spenddesk-workspace-candidate',{body:{action:'capabilities'}});
+          if(error)throw error;return data;
+        },async()=>{const {data,error}=await stageClient().auth.getUser();if(error)throw error;return data.user?.id||null;});
+        if(workspaceAccess!=='local')workspaceSave=new StagePersistence(loaded.user,loaded.remote,workspaceAccess==='qa'?validatedQAStageTransport():validatedWorkspaceCandidateTransport());
         if(stageInvalidated){releaseLock?.();return;}
         engine.workspace.initializeDraft(loaded.user,journal.restore(loaded.workspace),loaded.remote);
         engine.workspace.setStageJournal(w=>journal!.save(w));
@@ -326,20 +332,21 @@ async function start() {
     },true);
     // Sync is a status/recovery surface, not an integration menu. The QA-only
     // diagnostics are opt-in; native page actions reuse the same checked handlers.
-    const showDiagnostics=Boolean(qaSave)&&new URLSearchParams(location.search).get('qaTools')==='1';
+    const showDiagnostics=canUseQAIntegrations(workspaceAccess)&&new URLSearchParams(location.search).get('qaTools')==='1';
     const feedback=(message:string,kind:'info'|'success'|'warning'|'error'='info')=>{if(!stageInvalidated)showSignatureToast(roots[active],message,kind==='success'||kind==='info',kind);};
     const bar=document.createElement('section');bar.className='sd-auth-stage-bar';bar.id='sd-stage-sync-popover';bar.hidden=true;bar.setAttribute('aria-label','Sync status and recovery');
     const heading=document.createElement('strong');heading.textContent='Sync status';
     const notice=document.createElement('span');notice.setAttribute('role','status');
-    const deliveryNotice=document.createElement('span');deliveryNotice.setAttribute('role','status');deliveryNotice.hidden=!qaSave;deliveryNotice.textContent='QA integrations · external delivery requires connection and opt-in.';
+    const deliveryNotice=document.createElement('span');deliveryNotice.setAttribute('role','status');deliveryNotice.hidden=!workspaceSave;deliveryNotice.textContent='QA integrations · external delivery requires connection and opt-in.';
     const qaInvoke=async(action:string,payload:Record<string,unknown>={})=>{
-      if(stageInvalidated||!qaSave)throw Error('QA session required');
+      if(stageInvalidated||!canUseQAIntegrations(workspaceAccess))throw Error('QA session required');
       const {data,error}=await stageClient().functions.invoke('spenddesk-qa-integrations',{body:{action,...payload}});
       if(error||!data||stageInvalidated)throw Error('Integration request not confirmed');
       return data;
     };
     let deliveryChain=Promise.resolve();
     const queueDelivery=(revision:string)=>{
+      if(!canUseQAIntegrations(workspaceAccess))return;
       deliveryChain=deliveryChain.then(async()=>{
         if(stageInvalidated||!navigator.onLine||stageBaseHash!==revision)return;
         try{const result=await qaInvoke('after_save',{expectedHash:revision});if(!stageInvalidated)deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+result.telegram;}
@@ -360,28 +367,28 @@ async function start() {
       notice.textContent=saveBusy?'Syncing…':saveUncertain?'Save not confirmed · retry same draft or export before reloading':conflict?(pending?'Cloud changed · local draft retained · editing locked':'Cloud changed · reload to review'):
         stageRemote==='offline'?(pending?'Offline · draft saved on device':'Offline · cloud upload disabled'):
         stageRemote==='unavailable'?(pending?'Cloud unverified · draft saved on device':'Cloud unverified · staging'):
-        pending?(qaSave?'Changes pending sync':'Draft saved on device · cloud upload disabled'):(qaSave?(stageRemote==='current'?'Synced':'Checking cloud…'):'Local draft staging');
+        pending?(workspaceSave?'Changes pending sync':'Draft saved on device · cloud upload disabled'):(workspaceSave?(stageRemote==='current'?'Synced':'Checking cloud…'):'Local draft staging');
       engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy));
       exportButton.hidden=!pending;discard.hidden=!pending;discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
-      cloudSave.hidden=!qaSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveUncertain?'Retry cloud save':'Save to cloud';
-      autoSync?.observe(pending?journal!.draftRevision:null,Boolean(qaSave&&pending&&!stageInvalidated&&!conflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine));
+      cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveUncertain?'Retry cloud save':'Save to cloud';
+      autoSync?.observe(pending?journal!.draftRevision:null,Boolean(workspaceSave&&pending&&!stageInvalidated&&!conflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine));
       const label=shell.querySelector<HTMLElement>('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');if(label)label.textContent=stageSyncLabel();
     };
     const cloudSave=document.createElement('button');cloudSave.type='button';cloudSave.hidden=true;cloudSave.textContent='Save to cloud';
     const commitQA=async(manual:boolean)=>{
-      if(!qaSave||!journal?.hasDraft||stageInvalidated||cloudSave.disabled||saveBusy)return;
+      if(!workspaceSave||!journal?.hasDraft||stageInvalidated||cloudSave.disabled||saveBusy)return;
       const w=engine.store.getState().workspace;if(!w)return;
       if(!manual&&(saveUncertain||stageRemote!=='current'||remoteChanged||saveConflict||journal.conflict))return;
-      if(manual&&!saveUncertain&&!window.confirm('Save these test records to the QA account in Supabase?'))return;
+      if(manual&&!saveUncertain&&!window.confirm(workspaceAccess==='qa'?'Save these test records to the QA account in Supabase?':'Save changes to your verified cloud workspace?'))return;
       saveBusy=true;renderStageNotice();
       try{
-        const result=await qaSave.commit(w);
+        const result=await workspaceSave.commit(w);
         if(stageInvalidated)return;
         if(result==='conflict'){saveConflict=true;saveUncertain=false;return;}
         // Only a confirmed write or unchanged snapshot can clear the local draft.
         saveUncertain=false;
         try{
-          const confirmed=qaSave.getConfirmedSnapshot();
+          const confirmed=workspaceSave.getConfirmedSnapshot();
           const hash=await snapshotHash(confirmed);
           if(stageInvalidated)return;
           stopRemote?.();
@@ -396,7 +403,7 @@ async function start() {
       }catch{saveUncertain=true;}finally{saveBusy=false;if(!stageInvalidated)renderStageNotice();}
     };
     cloudSave.addEventListener('click',()=>void commitQA(true));
-    if(qaSave)autoSync=new StageAutoSync(()=>void commitQA(false));
+    if(workspaceSave)autoSync=new StageAutoSync(()=>void commitQA(false));
     const exportButton=document.createElement('button');exportButton.type='button';exportButton.textContent='Export draft';exportButton.hidden=true;
     const discard=document.createElement('button');discard.type='button';discard.textContent='Discard draft';discard.hidden=true;
     const reload=document.createElement('button');reload.type='button';reload.textContent='Reload cloud';reload.hidden=true;
@@ -412,7 +419,7 @@ async function start() {
     signOutFromProfile=()=>{void signOut();};
     // The page remains usable even for non-QA accounts or an unavailable
     // draft lock. Guard every source demo mutation before its handlers run.
-    if(!qaSave){
+    if(!workspaceSave){
       const lockedMessage=()=>draftLockUnavailable?'Editing is locked in another tab or browser locking is unavailable. Close the editing tab and reopen to edit.':'This preview is read-only for cloud settings and integrations. No data was changed.';
       const deny=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();feedback(lockedMessage(),'warning');};
       document.addEventListener('click',event=>{
@@ -476,11 +483,11 @@ async function start() {
     restore.addEventListener('click',()=>{if(stageInvalidated)return;const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f||stageInvalidated)return;if(f.size>20_000_000){notice.textContent='Backup exceeds local size limit.';return;}restore.disabled=true;try{const pass=await askBackupPassphrase(false);if(pass===null)return;const r=await previewLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),await f.text(),pass);if(stageInvalidated)return;window.alert(`Backup preview only — no restore applied\nTransactions: ${r.transactions} (+${r.transactionChanges.added}, edited ${r.transactionChanges.changed}, absent ${r.transactionChanges.missing})\nLoans: ${r.lendItems} (+${r.lendingChanges.added}, edited ${r.lendingChanges.changed}, absent ${r.lendingChanges.missing})\nCash wallet: ${r.summary['Cash wallet']}\nSalary in bank: ${r.summary['Salary in bank']}\n${r.warnings.join('\n')}`);feedback('Backup reviewed · no changes applied.');}catch{feedback('Backup rejected: passphrase, account, format or ledger validation failed.','error');}finally{restore.disabled=false;}});input.click();});
     telegram.addEventListener('click',async()=>{if(stageInvalidated)return;telegram.disabled=true;try{const status=await readTelegramStageStatus(stageRemoteBase!.user.id);if(!stageInvalidated)notice.textContent=`Telegram: ${status} · no message sent`;}catch{if(!stageInvalidated)notice.textContent='Telegram status unavailable.';}finally{telegram.disabled=false;}});
     alerts.addEventListener('click',()=>{try{const plan=buildAlertPreview(stageRemoteBase!.workspace,current(),stageRemoteBase!.remote?.currency||'LKR');window.alert(`Telegram preview only · ${plan.length} possible notifications\n\n${plan.slice(0,8).map(x=>x.message).join('\n\n')}${plan.length>8?'\n…more records':''}`);}catch{notice.textContent='Unable to prepare alert preview.';}});
-    if(qaSave){
+    if(workspaceSave){
       const sheetsStatus=document.createElement('button');sheetsStatus.type='button';sheetsStatus.textContent='Google Sheets status';
       const sheetsConnect=document.createElement('button');sheetsConnect.type='button';sheetsConnect.textContent='Connect Google Sheets';
       const sheetsAction=async(action:'status'|'start')=>{
-        if(stageInvalidated||saveBusy||signOutBusy)return;
+        if(stageInvalidated||saveBusy||signOutBusy||!canUseQAIntegrations(workspaceAccess))return;
         sheetsStatus.disabled=true;sheetsConnect.disabled=true;
         try{
           const c=stageClient();
@@ -597,10 +604,20 @@ async function start() {
       });
       const saveSettings=async(patch:Record<string,unknown>)=>{
         requireClean();const hash=stageBaseHash!;
-        if(!window.confirm('Save these QA settings to the verified cloud workspace?'))return;
+        if(!window.confirm('Save these settings to the verified cloud workspace?'))return;
         saveBusy=true;renderStageNotice();
         try{
-          const v=await qaInvoke('settings',{expectedHash:hash,patch});
+          let v;
+          if(workspaceAccess==='qa')v=await qaInvoke('settings',{expectedHash:hash,patch});
+          else{
+            if(workspaceAccess!=='candidate'||stageInvalidated)throw Error('Workspace unavailable');
+            const {data:before,error:beforeError}=await stageClient().auth.getUser();
+            if(beforeError||before.user?.id!==stageOwner?.id||stageInvalidated)throw Error('Account changed');
+            const {data,error}=await stageClient().functions.invoke('spenddesk-workspace-candidate',{body:{action:'settings',expectedHash:hash,patch}});
+            const {data:after,error:afterError}=await stageClient().auth.getUser();
+            if(error||afterError||after.user?.id!==stageOwner?.id||stageInvalidated)throw Error('Settings not confirmed');
+            v=data;
+          }
           if(v.result==='conflict'){saveConflict=true;throw Error('Cloud changed');}
           if(!['saved','already_saved'].includes(v.result))throw Error('Settings save not confirmed');
           location.reload();
@@ -619,7 +636,7 @@ async function start() {
         await saveSettings({name,currency,dailyRefresh:daily.trim()==='true'});
       });
       if(showDiagnostics)bar.append(sheetLink);
-      void refreshDelivery().catch(()=>{if(!stageInvalidated)deliveryNotice.textContent='Integration status could not be verified. No connection is assumed.';});
+      if(canUseQAIntegrations(workspaceAccess))void refreshDelivery().catch(()=>{if(!stageInvalidated)deliveryNotice.textContent='Integration status could not be verified. No connection is assumed.';});
       // Route original native actions into the authenticated QA operations.
       // Never permit the reference document's mock mutation handlers.
       const openTool=(name:string)=>{
@@ -646,7 +663,7 @@ async function start() {
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
         const root=el.closest('#ns-settings,#ns-integrations');
-        if(!root||!qaSave)return;
+        if(!root||!workspaceSave)return;
         const b=el.closest<HTMLElement>('button,[data-a],[data-act],[data-toggle]');
         if(!b)return;
         if(b.closest('[data-page],[data-pop]'))return;
@@ -661,6 +678,10 @@ async function start() {
           if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup');return;}
           if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore local backup');return;}
           if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||action.startsWith('wallet:smart-')||['go:wallets','go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
+          unavailable(event);return;
+        }
+        if(!canUseQAIntegrations(workspaceAccess)){
+          if(readOnlySettingsAction('integrations',action,b.dataset.version,b.dataset.filter)==='navigate')return;
           unavailable(event);return;
         }
         const actions:Record<string,string>={
@@ -833,7 +854,7 @@ async function start() {
     const shellSync = shell.querySelector('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');
     if (sourceSync && shellSync && shellSync.textContent !== sourceSync) shellSync.textContent = sourceSync;
     updateSmartSync(shell, engine.store.getState());
-    if(stage){const syncButton=shell.querySelector<HTMLElement>('[data-pop="sync"]');const label=draft?stageSyncLabel():'Read only';if(shellSync&&shellSync.textContent!==label)shellSync.textContent=label;syncButton?.setAttribute('aria-label',!draft?'Read-only cloud preview':qaSave?'QA automatic cloud sync':'Local staging · cloud upload disabled');syncButton?.setAttribute('title',!draft?'Read-only cloud preview':qaSave?'QA automatic cloud sync':'Local staging · cloud upload disabled');}
+    if(stage){const syncButton=shell.querySelector<HTMLElement>('[data-pop="sync"]');const label=draft?stageSyncLabel():'Read only';if(shellSync&&shellSync.textContent!==label)shellSync.textContent=label;syncButton?.setAttribute('aria-label',!draft?'Read-only cloud preview':workspaceSave?'Automatic cloud sync':'Local staging · cloud upload disabled');syncButton?.setAttribute('title',!draft?'Read-only cloud preview':workspaceSave?'Automatic cloud sync':'Local staging · cloud upload disabled');}
     const profile = engine.store.getState().workspace?.profile;
     const displayName = profile?.name?.trim() || 'My Wallet';
     const initial = displayName.charAt(0).toUpperCase() || 'M';
