@@ -5,7 +5,7 @@ const check='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke=
 let openPicker:HTMLDialogElement|null=null;
 /** Custom accessible picker writes only to the source schedule draft. The native
  * select remains the canonical value and its original change handlers run. */
-export function enhanceScheduleControls(root:HTMLElement,read:()=>Partial<SessionSchedule>&{mode?:string}|undefined){
+export function enhanceScheduleControls(root:HTMLElement,read:()=>(Omit<Partial<SessionSchedule>,'mode'>&{mode?:string})|undefined){
   const section=root.querySelector<HTMLElement>('.i7-schedule');if(!section)return;
   for(const select of section.querySelectorAll<HTMLSelectElement>('select[data-field]')){
     if(select.disabled||select.dataset.sdPickerReady==='true')continue;
@@ -24,7 +24,7 @@ export function enhanceScheduleControls(root:HTMLElement,read:()=>Partial<Sessio
       let search:HTMLInputElement|undefined;
       if(select.options.length>20){search=document.createElement('input');search.type='search';search.placeholder='Search '+(select.dataset.field==='zone'?'time zones':'days');search.setAttribute('aria-label',search.placeholder);dialog.append(search);}
       dialog.append(list,actions);
-      const close=()=>{if(dialog.open)dialog.close();dialog.remove();if(openPicker===dialog)openPicker=null;trigger.setAttribute('aria-expanded','false');if(trigger.isConnected)trigger.focus({preventScroll:true});};
+      let settled=false;const close=()=>{if(settled)return;settled=true;if(dialog.open)dialog.close();dialog.remove();if(openPicker===dialog)openPicker=null;trigger.setAttribute('aria-expanded','false');if(trigger.isConnected)trigger.focus({preventScroll:true});};
       const render=()=>{list.replaceChildren();const q=(search?.value||'').trim().toLowerCase();for(const opt of Array.from(select.options)){if(opt.disabled||!opt.textContent?.toLowerCase().includes(q))continue;const b=document.createElement('button');b.type='button';b.className='i7-picker-option';b.setAttribute('aria-pressed',String(opt.value===select.value));const name=document.createElement('span');name.textContent=opt.textContent;b.append(name);if(opt.value===select.value){const mark=document.createElement('span');mark.innerHTML=check;b.append(mark);}b.addEventListener('click',()=>{if(select.isConnected&&!select.disabled&&root.contains(select)){select.value=opt.value;select.dispatchEvent(new Event('change',{bubbles:true}));update();}close();});list.append(b);}if(!list.childElementCount){const empty=document.createElement('p');empty.textContent='No matching options';list.append(empty);}};
       search?.addEventListener('input',render);done.addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});dialog.addEventListener('close',close,{once:true});dialog.addEventListener('click',e=>{if(e.target===dialog){const rect=dialog.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)close();}});
       document.body.append(dialog);openPicker=dialog;trigger.setAttribute('aria-expanded','true');render();try{dialog.showModal();(search||list.querySelector<HTMLButtonElement>('[aria-pressed="true"]')||done).focus();}catch{close();}
