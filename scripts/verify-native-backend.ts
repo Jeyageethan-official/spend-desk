@@ -2,7 +2,7 @@ import { syncPresentation } from '../src/html-runtime/stage-sync-presentation';
 import assert from 'node:assert/strict';
 import { resolveWorkspaceAccess, candidateCapabilitiesMatch, canUseQAIntegrations } from '../src/html-runtime/stage-release-access';
 import { handleWorkspace, type WorkspaceStore } from '../supabase/functions/spenddesk-workspace-candidate/core';
-import { readOnlySettingsAction, verifiedSignInMethod } from '../src/html-runtime/stage-settings-access';
+import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRecordDate } from '../src/html-runtime/stage-settings-access';
 import { nextDailyBackupAt, nextScheduledBackupAt, backupTick } from '../src/html-runtime/stage-backup-schedule';
 import { smartWalletOverview } from '../src/lib/smartWallets';
 import { applyCategoryChange } from '../supabase/functions/spenddesk-qa-integrations/category-settings';
@@ -204,6 +204,17 @@ check('Settings displays the verified email or Google authentication provider',v
 check('Settings fails closed for absent, unsupported or ambiguous provider metadata',[null,undefined,{},'Google',{provider:'github'},{providers:['google','email']}].every(value=>verifiedSignInMethod(value)==='Unknown'));
 check('Settings email recovery requires confirmation, verified owner and verified email provider',a44Runtime.includes("title:'Send password reset link?'")&&a44Runtime.includes("user.id!==stageOwner?.id||verifiedSignInMethod(user.app_metadata)!=='Email'")&&a44Runtime.includes("resetPasswordForEmail(user.email,{redirectTo:stageUrl('auth',true).href})")&&a44Runtime.includes("if(!canUseQAIntegrations(workspaceAccess)){feedback('Password recovery"));
 check('Settings account access uses the verified provider and separate Google security destination',i6Source.includes('if(next.method)S.method=next.method')&&a44Runtime.includes("signInMethod:verifiedSignInMethod(stageRemoteBase?.user.app_metadata)")&&a44Runtime.includes("window.open('https://myaccount.google.com/security','_blank','noopener,noreferrer')"));
+const profileSettings=await import('../supabase/functions/spenddesk-qa-integrations/profile-settings');
+const pngAvatar='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/X1sAAAAASUVORK5CYII=';
+check('B1 photo validation accepts bounded raster data and explicit removal',profileSettings.validProfileAvatar(pngAvatar)&&profileSettings.validProfileAvatar(null));
+check('B1 photo validation rejects links, SVG, wrong signatures, malformed base64 and oversized data',['https://example.invalid/photo.png','data:image/svg+xml;base64,PHN2Zz4=','data:image/jpeg;base64,'+pngAvatar.split(',')[1],'data:image/png;base64,%%%%','data:image/png;base64,'+'A'.repeat(220000),undefined,{}].every(v=>!profileSettings.validProfileAvatar(v)));
+check('B1 date preference whitelist agrees between client and QA endpoint',['DD/MM/YYYY','MM/DD/YYYY','YYYY-MM-DD','DD-MM-YYYY',null,{},''].every(v=>validDateFormat(v)===profileSettings.validDateFormat(v)));
+check('B1 record date formats do not shift day or change stored ISO value',formatRecordDate('2026-12-15','DD/MM/YYYY')==='15/12/2026'&&formatRecordDate('2026-12-15','MM/DD/YYYY')==='12/15/2026'&&formatRecordDate('2026-12-15','YYYY-MM-DD')==='2026-12-15');
+const dateBase={...committed,dateFormat:'MM/DD/YYYY' as const,profile:{...committed.profile,avatar:pngAvatar}};
+check('B1 subsequent ledger save preserves profile photo and date preference',buildStageCandidate(owner,dateBase,projectStageWorkspace(owner,dateBase),2).dateFormat==='MM/DD/YYYY'&&buildStageCandidate(owner,dateBase,projectStageWorkspace(owner,dateBase),2).profile.avatar===pngAvatar);
+check('B1 profile draft remains local until explicit Save and date changes are QA origin gated',a44Runtime.includes('source.profileDraft?.busy')&&a44Runtime.includes('patch.avatar=photo')&&a44Runtime.includes('saveSettingsFromPage({dateFormat:format},b)')&&a44Runtime.includes('const extendedQASettings=()=>canUseQAIntegrations(workspaceAccess)&&location.origin===')&&i6Source.includes("profileDraft:dialog==='profile'"));
+check('B1 protected category validation and unchanged currency guard are connected',a44Runtime.includes('This category is protected or used by existing records.')&&a44Runtime.includes('This category name already exists.')&&a44Runtime.includes('if(currency===previous)return;'));
+check('B1 backup uses encrypted ledger scope and protected restore confirmation',a44Runtime.includes("title:'Export encrypted ledger backup?'")&&a44Runtime.includes("title:'Review restore'")&&a44Runtime.includes("title:'Replace current records?'")&&i6Source.includes('Download an encrypted ledger backup'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
