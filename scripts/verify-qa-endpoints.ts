@@ -15,6 +15,14 @@ for (const slug of ['spenddesk-qa-integrations','spenddesk-qa-sheets-connect']) 
   if(![401,403].includes(res.status))throw Error(slug+' unauthorized request not rejected: '+res.status);
   console.log('PASS '+slug+' rejects missing authentication');passed++;
 }
+// The staged candidate must reject unknown origins and unauthenticated writes.
+const candidate='spenddesk-workspace-candidate';
+const blocked=await fetch(root+candidate,{method:'OPTIONS',headers:{Origin:bad,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,apikey,content-type'},signal:AbortSignal.timeout(15000)});
+if(blocked.ok||blocked.headers.get('access-control-allow-origin')===bad||blocked.headers.get('access-control-allow-origin')==='*')throw Error('Candidate accepted unknown origin');
+console.log('PASS '+candidate+' rejects unknown origin');passed++;
+const missingAuth=await fetch(root+candidate,{method:'POST',headers:{Origin:good[1],'Content-Type':'application/json'},body:JSON.stringify({action:'capabilities'}),signal:AbortSignal.timeout(15000)});
+if(![401,403,503].includes(missingAuth.status))throw Error('Candidate unauthenticated request not rejected: '+missingAuth.status);
+console.log('PASS '+candidate+' blocks unauthenticated capability request');passed++;
 console.log('All '+passed+' live QA endpoint security checks passed.');
 
 export {};
