@@ -24,3 +24,13 @@ export function verifiedSignInMethod(metadata:unknown):VerifiedSignInMethod{
   const provider=(metadata as Record<string,unknown>).provider;
   return provider==='google'?'Google':provider==='email'?'Email':'Unknown';
 }
+
+export type DateFormat='DD/MM/YYYY'|'MM/DD/YYYY'|'YYYY-MM-DD';
+export function validDateFormat(value:unknown):value is DateFormat{return value==='DD/MM/YYYY'||value==='MM/DD/YYYY'||value==='YYYY-MM-DD';}
+export function formatRecordDate(iso:string,format:DateFormat):string{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return iso;
+  const [y,m,d]=iso.split('-');
+  return format==='YYYY-MM-DD'?iso:format==='MM/DD/YYYY'?m+'/'+d+'/'+y:d+'/'+m+'/'+y;
+}
+declare global{interface Window{__sdFormatDate?:(iso:string)=>string;}}
+export const displayRecordDate=(iso:string,fallback:()=>string)=>typeof window!=='undefined'&&window.__sdFormatDate?window.__sdFormatDate(iso):fallback();
