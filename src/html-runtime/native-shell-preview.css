@@ -1029,7 +1029,7 @@ html.sd-shell-modal-active #native-shell > .sd-auth-stage-bar{pointer-events:non
 @media(prefers-reduced-motion:reduce){#native-shell > .sd-auth-stage-bar,.sd-s4-mark svg{animation:none!important}#native-shell > .sd-auth-stage-bar>button{transition:none;transform:none!important}}
 
 /* I6: service-specific content width; retain the persistent shell and other routes. */
-#ns-route-host .ns-route #sdc1 .main>main:has(>.i6-service){max-width:760px!important;padding-inline:20px!important;padding-block-start:24px!important}
+#ns-route-host .ns-route #sdc1 .main>main:has(>.i6-service){max-width:1120px!important;padding-inline:20px!important;padding-block-start:24px!important}
 #ns-route-host #sdc1 .i6-service{width:100%;min-width:0;padding-bottom:12px}
 #ns-route-host #sdc1 .i6-service .label{margin:24px 0 10px!important;font-size:12px;font-weight:550}
 #ns-route-host #sdc1 .i6-service .group{margin:0!important;padding:0 16px!important;border-radius:12px!important}
@@ -1048,3 +1048,6 @@ html.sd-shell-modal-active #native-shell > .sd-auth-stage-bar{pointer-events:non
 #ns-route-host #sdc1 .i6-service .sd-inline-action-status{padding:8px 0 2px}
 #ns-route-host #sdc1 .i6-service .i6-primary-action .sd-inline-action-status{padding:10px 0 0}
 @media(max-width:620px){#ns-route-host .ns-route #sdc1 .main>main:has(>.i6-service){padding-inline:16px!important;padding-block-start:20px!important}#ns-route-host #sdc1 .i6-service .group{padding-inline:16px!important}#ns-route-host #sdc1 .i6-service .i6-sheet-actions{gap:10px!important}}
+
+/* I6.1: balanced desktop width and a quiet file identity icon. */
+#ns-route-host #sdc1 .i6-service .i6-file-icon{width:38px;height:38px;border-radius:10px;background:var(--sd-selected);color:var(--sd-ink-muted)}
