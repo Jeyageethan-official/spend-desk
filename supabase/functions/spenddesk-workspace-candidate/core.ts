@@ -45,7 +45,7 @@ export async function handleWorkspace(owner:VerifiedOwner|null,body:unknown,stor
   if(!isObj(body))return reply(400,{error:'invalid_request'});
   const fields=body.action==='save'?['action','expected','next']:body.action==='settings'?['action','expectedHash','patch']:body.action==='capabilities'?['action']:[];
   if(!fields.length||Object.keys(body).some(k=>!fields.includes(k)))return reply(400,{error:'invalid_request'});
-  if(body.action==='capabilities')return reply(200,{workspaceSave:true,settings:true,integrations:false});
+  if(body.action==='capabilities')return reply(200,{protocol:'workspace-v1',ownerId:owner.id,workspaceSave:true,settings:true,integrations:false});
   try{
     const current=await store.read(owner.id);
     if(current!==null)rows(current,email);
