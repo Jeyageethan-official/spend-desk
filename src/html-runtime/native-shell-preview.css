@@ -1164,3 +1164,42 @@ html.dark .i7-picker-dialog{background:var(--sd-surface,#19191c);color:var(--sd-
 }
 #native-shell :is(button,a[href],[role="button"],[role="tab"],summary):focus-visible{outline:2px solid var(--sd-accent);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){#native-shell :is(button,a[href],[role="button"],[role="tab"],summary,input,select,textarea),#ns-route-host #sdc1 .a43-auto>.a43-switch,#ns-route-host #sdc1 .a43-auto>.a43-switch::after{transition:none!important}}
+
+/* A4.11 — approved minimal Sage schedule. Main integration pages stay wide. */
+#ns-route-host .ns-route #sdc1 .main>main:has(>.a411-schedule){max-width:680px!important;padding-inline:20px!important;padding-top:24px!important}
+#ns-route-host #sdc1 .a411-schedule{display:grid;gap:14px;width:100%;min-width:0}
+#ns-route-host #sdc1 .a411-schedule .a411-group{padding:0 16px!important;border:1px solid var(--sd-border);border-radius:12px!important;overflow:hidden;margin:0!important}
+#ns-route-host #sdc1 .a411-schedule button.a43-auto{min-height:52px!important;padding:10px 0!important;font-weight:550;font-size:13px;border:0!important}
+#ns-route-host #sdc1 .a411-schedule .a43-switch{width:42px;flex-basis:42px;height:25px}
+#ns-route-host #sdc1 .a411-schedule .a43-switch::after{width:19px;height:19px}
+#ns-route-host #sdc1 .a411-schedule .a43-switch.on::after{transform:translateX(17px)}
+#ns-route-host #sdc1 .a411-schedule .field{display:flex;flex-direction:row;align-items:center;justify-content:space-between;min-height:52px;padding:8px 0!important;gap:10px;border-bottom:1px solid var(--sd-divider)}
+#ns-route-host #sdc1 .a411-schedule .field:last-child{border:0}
+#ns-route-host #sdc1 .a411-schedule .field label{font-size:13px;color:var(--sd-ink);flex:1;min-width:0}
+#ns-route-host #sdc1 .a411-schedule [hidden]{display:none!important}
+#ns-route-host #sdc1 .a411-schedule .a411-trigger{display:flex;align-items:center;justify-content:flex-end;gap:7px;padding:6px 8px;min-height:36px;max-width:65%;border:0;border-radius:7px;background:transparent;color:var(--sd-ink-muted);font:500 13px/1.3 var(--sd-font-sans,system-ui,sans-serif);cursor:pointer;text-align:right}
+#ns-route-host #sdc1 .a411-schedule .a411-trigger span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ns-route-host #sdc1 .a411-schedule .a411-trigger svg{display:block}
+#ns-route-host #sdc1 .a411-schedule .a411-time-trigger{background:var(--sd-selected);color:var(--sd-positive);font-weight:650;padding:6px 12px;font-variant-numeric:tabular-nums}
+#ns-route-host #sdc1 .a411-schedule>.note{margin:0!important;padding:0 3px!important;font-size:12px;line-height:1.45}
+#ns-route-host #sdc1 .a411-schedule .a411-actions{display:flex!important;justify-content:flex-end;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--sd-divider);margin:2px 0 0!important}
+#ns-route-host #sdc1 .a411-schedule .a411-actions .btn{width:auto!important;min-width:82px;min-height:40px;padding:8px 15px!important;border-radius:8px!important;flex:0 0 auto}
+#ns-route-host #sdc1 .a411-schedule .a411-actions [data-act="saveSchedule"]{min-width:130px}
+.a411-popup{position:fixed;inset:auto;box-sizing:border-box;margin:0;padding:4px;max-height:calc(100dvh - 24px);border:1px solid var(--sd-border,#ccd8d0);border-radius:9px;background:var(--sd-surface,#f0f3f1);color:var(--sd-ink,#25312a);box-shadow:var(--sd-shadow-menu,0 8px 24px #0002);font:500 13px/1.3 var(--sd-font-sans,system-ui,sans-serif);overflow:hidden;animation:sd-s4-enter 150ms ease-out}
+.a411-popup::backdrop{background:transparent}
+.a411-options{max-height:min(235px,calc(100dvh - 38px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.a411-popup button{font:inherit;cursor:pointer;color:inherit}
+.a411-option{display:flex;width:100%;min-height:30px;align-items:center;gap:6px;padding:6px 7px;border:0;background:transparent;border-radius:5px;text-align:left}
+.a411-mark{display:grid;place-items:center;width:14px;flex:0 0 14px;color:var(--sd-positive)}
+.a411-option[aria-pressed=true]{background:var(--sd-selected)}
+.a411-option:disabled{opacity:.45;cursor:not-allowed}
+.a411-time-popup{padding:7px}
+.a411-time-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.a411-time-column{max-height:min(144px,35dvh);overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
+.a411-time-option{display:block;width:100%;min-height:32px;padding:6px;border:0;background:transparent;border-radius:6px;text-align:center;font-variant-numeric:tabular-nums;color:var(--sd-ink-muted)!important}
+.a411-time-option[aria-pressed=true]{background:var(--sd-selected);color:var(--sd-positive)!important;font-weight:650}
+.a411-time-done{display:block;width:100%;min-height:32px;margin-top:6px;padding:6px;border:0;border-top:1px solid var(--sd-border);background:transparent;color:var(--sd-positive)!important;font-weight:650!important}
+.a411-popup button:focus-visible{outline:2px solid var(--sd-accent);outline-offset:-2px}
+@media(hover:hover) and (pointer:fine){.a411-popup button:not(:disabled):hover{background:var(--sd-hover,var(--sd-surface-2));transition:background-color 150ms ease}.a411-popup button[aria-pressed=true]:hover{background:var(--sd-selected)}}
+@media(max-width:620px){#ns-route-host .ns-route #sdc1 .main>main:has(>.a411-schedule){padding-inline:16px!important;padding-top:20px!important}}
+@media(prefers-reduced-motion:reduce){.a411-popup{animation:none}}
