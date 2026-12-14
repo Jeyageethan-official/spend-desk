@@ -8,12 +8,12 @@ import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboar
 import { installContextualAddMenu, transactionAddItems } from './shared-contextual-add';
 import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
 
-type SessionBackupStatus = {enabled:boolean;next:string;time:string;mode?:'Manual'|'Daily'|'Weekly'|'Monthly';zone?:string;day?:string;monthday?:string};
+type SessionBackupStatus = {enabled:boolean;next:string;time:string;mode?:'Manual'|'Daily'|'Weekly'|'Monthly';zone?:string;day?:string;monthday?:string;network?:'any'|'wifi'};
 type VerifiedStatus = { sessionBackup?:SessionBackupStatus; google:boolean; telegram:boolean; sheetReady:boolean; sheetAuto:boolean; sheetSynced:boolean; backup:boolean; telegramAuto:boolean;sheetConfirmedAt?:string|null;driveConfirmedAt?:string|null;driveState?:string;sheetState?:string };
 const disconnectedStatus:VerifiedStatus={google:false,telegram:false,sheetReady:false,sheetAuto:false,sheetSynced:false,backup:false,telegramAuto:false};
 type IntegrationBridge = {
   root: HTMLElement;
-  snapshot: () => { page: string; scheduleDraft?:{mode?:string;time?:string;zone?:string;day?:string;monthday?:string}; status: { sheets: boolean; drive: boolean; telegram: boolean } };
+  snapshot: () => { page: string; scheduleDraft?:{mode?:string;time?:string;zone?:string;day?:string;monthday?:string;network?:'any'|'wifi'}; status: { sheets: boolean; drive: boolean; telegram: boolean } };
   setStatus: (status: { sheets: boolean; drive: boolean; telegram: boolean }) => void;
   setVerifiedStatus: (status: VerifiedStatus) => void;
   setDevice: (device: 'Desktop' | 'Tablet' | 'Mobile') => void;
