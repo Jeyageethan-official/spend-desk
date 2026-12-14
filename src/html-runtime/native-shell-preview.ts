@@ -1,6 +1,6 @@
 import { StageAutoSync } from './stage-auto-sync';
-import { StagePersistence, validatedQAStageTransport } from './stage-persistence';
-import { exportLedgerBackup, previewLedgerBackup, prepareLedgerRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
+import { StagePersistence, validatedQAStageTransport, sameSnapshot } from './stage-persistence';
+import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient } from './auth-stage';
@@ -509,7 +509,33 @@ async function start() {
       addTool('Test Telegram',async()=>{if(!window.confirm('Send one test message to this QA account’s linked Telegram chat?'))return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');deliveryNotice.textContent='Telegram test delivered.';});
       addTool('Toggle Telegram alerts',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.telegram.auto;if(!window.confirm(enabled?'Send a financial summary to this QA account’s verified chat after future cloud saves?':'Turn off automatic QA Telegram delivery?'))return;await qaInvoke('telegram_auto',{enabled});await refreshDelivery();});
       addTool('Backup to Google Drive',async()=>{requireClean();if(!window.confirm('Upload an encrypted ledger-only QA backup to the connected test Google account? Receipts, phone fields and settings are excluded. Keep the passphrase safe.'))return;const pass=await askBackupPassphrase(true);if(pass===null)return;requireClean();const hash=stageBaseHash!;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data});if(v.uploaded!==true)throw Error('Upload not confirmed');await refreshDelivery();deliveryNotice.textContent='Encrypted QA backup uploaded to Google Drive.';});
-      addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const d=await qaInvoke('drive_download');if(typeof d.backup!=='string')throw Error('Backup unavailable');const pass=await askBackupPassphrase(false);if(pass===null)return;requireClean();const old=current();const p=await previewLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,old,d.backup,pass);if(p.warnings.length)throw Error('Ledger needs review');const next=await prepareLedgerRestore(stageRemoteBase!.user,stageRemoteBase!.remote,old,d.backup,pass);requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');if(!window.confirm('Restore the QA ledger? Transactions: '+p.transactions+' (added '+p.transactionChanges.added+', changed '+p.transactionChanges.changed+', removed '+p.transactionChanges.missing+'). Loans: '+p.lendItems+' (added '+p.lendingChanges.added+', changed '+p.lendingChanges.changed+', removed '+p.lendingChanges.missing+'). This replaces test ledger rows and will sync through normal conflict checks. Existing integration settings are not replaced.'))return;engine.workspace.persistStageRows(next.transactions,next.lendItems);engine.workspace.markDraftChanged();deliveryNotice.textContent='QA restore staged; cloud save follows normal confirmation and conflict checks.';});
+      const restoreProtected=async(raw:string,hash:string)=>{
+        requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
+        const pass=await askBackupPassphrase(false);if(pass===null)return;
+        requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
+        const plan=await prepareProtectedRestore(stageRemoteBase!.user,stageRemoteBase!.remote,current(),raw,pass);
+        requireClean();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
+        const p=plan.preview;
+        if(!window.confirm('Restore ledger? Transactions: '+p.transactions+' (added '+p.transactionChanges.added+', changed '+p.transactionChanges.changed+', removed '+p.transactionChanges.missing+'). Loans: '+p.lendItems+' (added '+p.lendingChanges.added+', changed '+p.lendingChanges.changed+', removed '+p.lendingChanges.missing+'). Settings and connected accounts remain unchanged. An encrypted recovery file will be offered first.'))return;
+        const url=URL.createObjectURL(new Blob([plan.recovery],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='spenddesk-before-restore-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        if(!window.confirm('Confirm that you have saved the encrypted recovery file before replacing records. Use the same backup passphrase to open it.'))return;
+        requireClean();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
+        engine.workspace.persistStageRows(plan.next.transactions,plan.next.lendItems);engine.workspace.markDraftChanged();
+        deliveryNotice.textContent='Restore staged; cloud save follows normal confirmation and conflict checks.';
+      };
+      addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const d=await qaInvoke('drive_download');if(typeof d.backup!=='string')throw Error('Backup unavailable');await restoreProtected(d.backup,hash);});
+      const localRestore=document.createElement('button');localRestore.type='button';
+      toolActions.set('Restore local backup',localRestore);
+      localRestore.addEventListener('click',()=>{
+        if(qaToolsBusy||!clean()){feedback('Save pending records or reload verified cloud data first.','warning');return;}
+        const hash=stageBaseHash!;const input=document.createElement('input');input.type='file';input.accept='.json,application/json';
+        input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f||stageInvalidated)return;if(f.size>20_000_000){feedback('Backup exceeds local size limit.','warning');return;}
+          if(qaToolsBusy)return;qaToolsBusy=true;localRestore.disabled=true;
+          try{const before=deliveryNotice.textContent;await restoreProtected(await f.text(),hash);if(deliveryNotice.textContent&&deliveryNotice.textContent!==before)feedback(deliveryNotice.textContent,'info');}
+          catch{feedback('Restore not applied. Check the passphrase, backup ownership, ledger validation and current cloud revision.','warning');}
+          finally{qaToolsBusy=false;localRestore.disabled=false;}
+        },{once:true});input.click();
+      });
       const saveSettings=async(patch:Record<string,unknown>)=>{
         requireClean();const hash=stageBaseHash!;
         if(!window.confirm('Save these QA settings to the verified cloud workspace?'))return;
@@ -574,7 +600,7 @@ async function start() {
           if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
           if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}});else feedback('No category selected.','warning');return;}
           if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup');return;}
-          if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore preview');return;}
+          if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore local backup');return;}
           if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||action.startsWith('wallet:smart-')||['go:wallets','go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
           unavailable(event);return;
         }
