@@ -95,9 +95,10 @@ Deno.serve(async(req:Request)=>{
     const config=origin===QA_ORIGIN?getQAGoogleConfig(true):getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
     const db=adminClient(config);
     const get=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`select kind,resource_id,revision,state,auto_enabled,confirmed_at from private.spenddesk_qa_delivery where user_id=${QA_ID} and kind=${kind}`).rows[0]);
-    const claim=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${QA_ID},${kind},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0]);
+    const lockedGoogle=async<T>(work:(c:Parameters<Parameters<typeof withSecureDatabase>[1]>[0])=>Promise<T>)=>withSecureDatabase(config,async c=>{await c.queryObject`begin`;try{await c.queryObject`select pg_advisory_xact_lock(hashtext(${QA_ID}),hashtext('spenddesk-qa-google-delivery'))`;const result=await work(c);await c.queryObject`commit`;return result;}catch(e){await c.queryObject`rollback`;throw e;}});
+    const claim=async(kind:Kind)=>lockedGoogle(async c=>{if(kind!=='telegram'){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${QA_ID} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${QA_ID},${kind},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0];});
     const finish=async(kind:Kind,state:'ready'|'review',resource:string|null,revision:string|null,confirmed=false)=>withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state=${state},resource_id=${resource},revision=${revision},confirmed_at=case when ${confirmed} then now() else confirmed_at end,updated_at=now() where user_id=${QA_ID} and kind=${kind} and state='busy'`;});
-    const setAuto=async(kind:Kind,enabled:boolean,revision:string|null)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,auto_enabled,revision) values(${QA_ID},${kind},${enabled},${revision}) on conflict(user_id,kind) do update set auto_enabled=excluded.auto_enabled,revision=case when excluded.kind='telegram' and excluded.auto_enabled then excluded.revision else private.spenddesk_qa_delivery.revision end,updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0]);
+    const setAuto=async(kind:Kind,enabled:boolean,revision:string|null)=>lockedGoogle(async c=>{if(kind==='sheets'&&enabled){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${QA_ID} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,auto_enabled,revision) values(${QA_ID},${kind},${enabled},${revision}) on conflict(user_id,kind) do update set auto_enabled=excluded.auto_enabled,revision=case when excluded.kind='telegram' and excluded.auto_enabled then excluded.revision else private.spenddesk_qa_delivery.revision end,updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0];});
     const token=async()=>{const t=await googleAccessToken(db,QA_ID,config);if('error'in t)throw Error('google_reconnect_required');return t.token;};
     const link=async()=>{const r=await fetch(base+'/rest/v1/telegram_links?select=chat_id,alerts_enabled&user_id=eq.'+QA_ID,{headers:ah,redirect:'error'});if(!r.ok)throw Error('telegram_unavailable');const j=await r.json();return j[0]??null;};
     const status=async()=>{
@@ -105,6 +106,21 @@ Deno.serve(async(req:Request)=>{
       return {google:conn?.status??'disconnected',sheets:{state:s?.state??'ready',configured:!!s?.resource_id,auto:!!s?.auto_enabled,revision:s?.revision??null,confirmedAt:s?.confirmed_at??null,url:s?.resource_id?'https://docs.google.com/spreadsheets/d/'+s.resource_id+'/edit':null},drive:{state:d?.state??'ready',available:!!d?.resource_id,revision:d?.revision??null,confirmedAt:d?.confirmed_at??null},telegram:{state:t?.state??'ready',linked:!!l,enabled:!!l?.alerts_enabled,auto:!!t?.auto_enabled,confirmedAt:t?.confirmed_at??null}};
     };
     if(body.action==='status')return reply(await status());
+    if(body.action==='google_disconnect'){
+      if(origin!==QA_ORIGIN||body.confirm!==true)return reply({error:'disconnect_confirmation_required'},400);
+      // Remove only the disposable QA credential. Never revoke the shared Google grant.
+      const outcome=await lockedGoogle(async c=>{
+        const busy=(await c.queryObject<{busy:boolean}>`select exists(select 1 from private.spenddesk_qa_delivery where user_id=${QA_ID} and kind in ('sheets','drive') and state='busy') as busy`).rows[0];
+        if(busy?.busy)return 'busy';
+        const auth=(await c.queryObject<{active:boolean}>`select exists(select 1 from private.google_sheets_oauth_states where user_id=${QA_ID} and expires_at>now()) as active`).rows[0];
+        if(auth?.active)return 'authorization_pending';
+        await c.queryObject`update private.spenddesk_qa_delivery set auto_enabled=false,updated_at=now() where user_id=${QA_ID} and kind in ('sheets','drive')`;
+        await c.queryObject`delete from private.google_sheets_connections where user_id=${QA_ID}`;
+        return 'disconnected';
+      });
+      if(outcome!=='disconnected')return reply({error:outcome},409);
+      return reply({disconnected:true});
+    }
     if(body.action==='sheets_setup'){
       const old=await get('sheets');if(old?.resource_id)return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+old.resource_id+'/edit'});
       const access=await token();const locked=await claim('sheets');if(!locked)return reply({error:'delivery_needs_review'},409);
