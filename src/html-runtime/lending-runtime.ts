@@ -399,7 +399,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         phone: String(fields.get('phone') || '').trim() || undefined,
         ...(salaryEnabled(engine)?{salarySource:type==='borrowed'?'General' as const:readSource(form)}:{}),
       });
-      bridge.closeSheet(); sync(); notify('Record saved');
+      bridge.closeSheet(); sync(); notify(engine.workspace.isStageWorkspace()?'Record saved on device':'Record saved');
     } catch (error) { notify(error instanceof Error ? error.message : 'Record could not be saved.', false); }
   }, { capture: true, signal: abort.signal });
 
