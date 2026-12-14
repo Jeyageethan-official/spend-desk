@@ -1,4 +1,4 @@
-# Workspace release gate (unapplied)
+# Workspace release gate (staged; no enrollment)
 Current preview keeps QA and ordinary accounts separate. Do not enable `VITE_WORKSPACE_CANDIDATE` or `SPENDDESK_WORKSPACE_ENABLED` on the shared project yet.
 
 ## Preflight results (2026-12-14)
@@ -18,3 +18,6 @@ Current preview keeps QA and ordinary accounts separate. Do not enable `VITE_WOR
 
 ## Rollback
 Disable the candidate server and frontend flags; keep prior stable release. Preserve pending drafts and confirmed records. Revert only reviewed schema/permission changes with tested migration rollback; never delete workspaces or reset the database to undo a UI deployment.
+
+## Staged live infrastructure — 2026-12-14
+The additive `spenddesk_validated_workspace_empty_rollout` migration was applied to the shared Supabase project after 43 isolated SQL tests passed. It adds an empty enrollment table, three restrictive browser-write policies that apply only to enrolled accounts, and a SECURITY INVOKER CAS RPC callable only by service_role. The previous client-callable candidate RPC was not installed. Read-only live inspection confirmed zero enrolled accounts, RLS enabled, no self-enrollment permission, no anon/authenticated RPC execute privilege, and existing legacy update grants retained. The separate candidate Edge Function was deployed with JWT verification enabled. No account was enrolled, no rollout flags were changed, and no workspace records were written. Live signed-in capability, save, integration, and rollback tests remain mandatory before enrollment. Leaked-password protection is still disabled. In an enrollment rollback, first prevent candidate requests, coordinate with active saves, then remove the enrollment and verify legacy sync; do not reset workspace records.
