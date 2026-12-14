@@ -75,6 +75,15 @@ export async function previewLedgerBackup(user:Owner,base:CloudWorkspace|null,cu
   const view=buildSheetsPreview(rows);
   return {createdAt,transactions:rows.transactions.length,lendItems:rows.lendItems.length,transactionChanges:counts(ledger(current).transactions,rows.transactions),lendingChanges:counts(ledger(current).lendItems,rows.lendItems),warnings:view.warnings,summary:Object.fromEntries(view.tabs[2].rows.slice(1))};
 }
+/** Prepare a replacement and an encrypted recovery copy before mutating anything. */
+export async function prepareProtectedRestore(user:Owner,base:CloudWorkspace|null,current:Rows,raw:string,password:string){
+  const frozen:Rows=JSON.parse(JSON.stringify({transactions:current.transactions,lendItems:current.lendItems}));
+  const preview=await previewLedgerBackup(user,base,frozen,raw,password);
+  if(preview.warnings.length)throw Error('Ledger needs review.');
+  const next=await prepareLedgerRestore(user,base,frozen,raw,password);
+  const recovery=await exportLedgerBackup(user,base,frozen,password);
+  return {preview,next,recovery,before:frozen};
+}
 const label=(t:Transaction)=>{switch(t.salaryMovement){case 'withdraw':return 'Salary bank to cash withdrawal';case 'transfer':return 'Internal salary transfer';case 'lend':return 'Money lent';case 'borrow':return 'Money borrowed';case 'receive':return 'Loan repayment received';case 'repay':return 'Loan repayment paid';case 'cardpay':return 'Legacy card repayment';case 'external':return 'Out of wallet movement';default:return t.type==='cash_added'?(t.salarySource==='Salary'?'Salary received':'Income received'):t.type==='card_expense'?'Card expense':'Cash expense';}};
 export function buildAlertPreview(before:Rows,after:Rows,currency='LKR'){
   const a=new Map(before.transactions.map(x=>[x.id,x])),b=new Map(after.transactions.map(x=>[x.id,x]));
