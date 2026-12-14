@@ -14,9 +14,10 @@
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
     "test:native": "tsx scripts/verify-native-backend.ts",
-    "prebuild": "npm test && npm run test:native && npm run test:qa-endpoints && npm run audit:qa",
+    "prebuild": "npm test && npm run test:native && npm run test:qa-endpoints && npm run test:workspace-sql && npm run audit:qa",
     "test:qa-endpoints": "tsx scripts/verify-qa-endpoints.ts",
-    "audit:qa": "tsx scripts/qa-security-report.ts"
+    "audit:qa": "tsx scripts/qa-security-report.ts",
+    "test:workspace-sql": "tsx scripts/verify-workspace-sql.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
