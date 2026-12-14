@@ -622,7 +622,7 @@ async function start() {
         return 'Schedule enabled for this unlocked session.';
       });
       addTool('Disconnect Google account',async()=>{
-        if(!await confirmStageAction({title:'Disconnect Google account?',message:'Spreadsheet sync and scheduled Drive backups will stop. Your SpendDesk records and existing Google files will not be deleted. Reconnect the same Google account to resume.',confirmLabel:'Disconnect',destructive:true}))return;
+        if(!await confirmStageAction({title:'Disconnect Google account?',message:'Sheets sync and Drive backups will stop. Existing records and Google files stay safe.',confirmLabel:'Disconnect',destructive:true}))return;
         if(stageInvalidated||saveBusy||signOutBusy)throw Error('Action unavailable');
         const result=await qaInvoke('google_disconnect',{confirm:true});if(result.disconnected!==true)throw Error('Disconnect not confirmed');
         stopBackupSchedule(false);showBackupSchedule();
