@@ -170,6 +170,13 @@ const {backupNetworkEligible,backupNetworkSupported}=await import('../src/html-r
 check('A4.3 Wi-Fi preference fails closed on unknown or non-Wi-Fi networks',!backupNetworkEligible('wifi',undefined)&&!backupNetworkEligible('wifi','cellular')&&!backupNetworkEligible('wifi','ethernet')&&backupNetworkEligible('wifi','wifi'));
 check('A4.3 unsupported browser cannot assert Wi-Fi-only capability',!backupNetworkSupported(undefined)&&!backupNetworkSupported('unknown')&&backupNetworkSupported('wifi')&&backupNetworkEligible('any',undefined));
 check('A4.3 explicitly shows unavailable network control and local scheduling',i6Source.includes('Wi-Fi only · unavailable')&&i6Source.includes('Intl.DateTimeFormat().resolvedOptions().timeZone'));
+const a44Css=await import('node:fs/promises').then(fs=>fs.readFile('src/html-runtime/native-shell-preview.css','utf8'));
+const a44Runtime=await import('node:fs/promises').then(fs=>fs.readFile('src/html-runtime/native-shell-preview.ts','utf8'));
+const a44Schedule=i6Source.split('\n').find(x=>x.includes('.replace(i7Schedule,'))||'';
+const a44Drive=i6Source.split('\n').find(x=>x.includes('.replace(i6Drive,'))||'';
+check('A4.4 auto backup uses a full row with separate visual switch',a44Schedule.includes('a43-switch')&&!a44Schedule.includes('role=\\"switch\\"')&&a44Css.includes('button.a43-auto{display:flex!important')&&a44Css.includes('width:100%!important'));
+check('A4.4 removes only Drive backup details row and retains history and restore',!a44Drive.includes("link('Backup details','go:contents'")&&a44Drive.includes('Backup history & restore'));
+check('A4.4 disconnect copy preserves shared-account impact and data safety',a44Runtime.includes('Sheets sync and Drive backups will stop. Existing records and Google files stay safe.'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
