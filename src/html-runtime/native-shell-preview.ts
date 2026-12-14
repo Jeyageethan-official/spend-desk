@@ -567,7 +567,7 @@ async function start() {
         const state=await qaInvoke('status');
         deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
         integrations.setVerifiedStatus({google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===stageBaseHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true});
-        if(state.sheets.url)showSheetLink(state.sheets.url);else sheetLink.hidden=true;
+        if(state.google==='connected'&&state.sheets.url)showSheetLink(state.sheets.url);else sheetLink.hidden=true;
         return state;
       };
       if(canUseQAIntegrations(workspaceAccess))refreshIntegrationStatus=refreshDelivery;
@@ -618,6 +618,14 @@ async function start() {
         const pass=await askBackupPassphrase(true);if(pass===null)return;
         requireClean();stopBackupSchedule(false);backupPlan=plan;backupDue=nextScheduledBackupAt(Date.now(),plan);backupPassword=pass;showBackupSchedule();backupTimer=window.setInterval(()=>void tickBackup(),30_000);
         return 'Schedule enabled for this unlocked session.';
+      });
+      addTool('Disconnect Google account',async()=>{
+        if(!await confirmStageAction({title:'Disconnect Google account?',message:'Spreadsheet sync and scheduled Drive backups will stop. Your SpendDesk records and existing Google files will not be deleted. Reconnect the same Google account to resume.',confirmLabel:'Disconnect',destructive:true}))return;
+        if(stageInvalidated||saveBusy||signOutBusy)throw Error('Action unavailable');
+        const result=await qaInvoke('google_disconnect',{confirm:true});if(result.disconnected!==true)throw Error('Disconnect not confirmed');
+        stopBackupSchedule(false);showBackupSchedule();
+        const state=await refreshDelivery();if(state.google!=='disconnected')throw Error('Disconnect not confirmed');
+        feedback('Google account disconnected.','success');
       });
       addTool('Backup to Google Drive',async()=>{requireClean();if(!await confirmStageAction({title:'Back up records?',message:'Your encrypted ledger will be uploaded to the connected test Google Drive. Receipts, phone fields and settings are excluded.',confirmLabel:'Continue'}))return;requireClean();const pass=await askBackupPassphrase(true);if(pass===null)return;await uploadEncryptedDriveBackup(pass);return 'Encrypted backup uploaded.';});
       const restoreProtected=async(raw:string,hash:string)=>{
@@ -739,6 +747,7 @@ async function start() {
         if(window.__spendDeskIntegrationsC1?.snapshot().page==='schedule'&&['Manual','Daily','Weekly','Monthly'].includes(b.dataset.mode||''))return;
         const actions:Record<string,string>={
           'connect:sheets':'Connect Google Sheets','connect:drive':'Connect Google Sheets','connect:telegram':'Connect Telegram',
+          'disconnect:sheets':'Disconnect Google account','disconnect:drive':'Disconnect Google account',
           'createSheet':'Create QA spreadsheet','sync':'Sync Sheets now','backup':'Backup to Google Drive','restore':'Restore Drive backup',
           'saveSchedule':'Save backup schedule',
           'testMessage':'Test Telegram','openBot':'Connect Telegram','authorizeTelegram':'Connect Telegram',
