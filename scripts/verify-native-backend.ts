@@ -194,6 +194,7 @@ check('H5 uses rounded inset hover with no full-row blanket overlay',a44Css.incl
 const h51Premium=await import('node:fs/promises').then(fs=>fs.readFile('src/html-runtime/premium-design-system.css','utf8'));
 check('H5.1 page hover targets sibling route host and actual Settings entries',!a44Css.includes('#native-shell #ns-route-host')&&a44Css.includes('#sc1 .group>button.entry')&&a44Css.includes(':root{--sd-h5-hover:'));
 check('H5.1 removes legacy rectangular integration hover override',!h51Premium.includes('background-color:var(--sd-hover)!important;')&&a44Css.includes('background-color:transparent!important;box-shadow:none!important;filter:none!important'));
+check('H5.2 grouped hover covers existing 14px and 16px horizontal gutters',a44Css.includes('--sd-h5-group-gutter:14px')&&a44Css.includes('--sd-h5-group-gutter:16px')&&a44Css.includes('inset-inline:calc(0px - var(--sd-h5-group-gutter,14px))'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
