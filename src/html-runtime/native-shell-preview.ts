@@ -1,3 +1,4 @@
+import { nextDailyBackupAt, backupTick } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
@@ -508,7 +509,35 @@ async function start() {
       addTool('Connect Telegram',async()=>{if(!window.confirm('Link a test Telegram chat to this QA account. Use a chat not linked to a production SpendDesk account.'))return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Test Telegram',async()=>{if(!window.confirm('Send one test message to this QA account’s linked Telegram chat?'))return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');deliveryNotice.textContent='Telegram test delivered.';});
       addTool('Toggle Telegram alerts',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.telegram.auto;if(!window.confirm(enabled?'Send a financial summary to this QA account’s verified chat after future cloud saves?':'Turn off automatic QA Telegram delivery?'))return;await qaInvoke('telegram_auto',{enabled});await refreshDelivery();});
-      addTool('Backup to Google Drive',async()=>{requireClean();if(!window.confirm('Upload an encrypted ledger-only QA backup to the connected test Google account? Receipts, phone fields and settings are excluded. Keep the passphrase safe.'))return;const pass=await askBackupPassphrase(true);if(pass===null)return;requireClean();const hash=stageBaseHash!;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data});if(v.uploaded!==true)throw Error('Upload not confirmed');await refreshDelivery();deliveryNotice.textContent='Encrypted QA backup uploaded to Google Drive.';});
+      let backupPassword:string|null=null,backupTime='02:00',backupDue=Infinity,backupTimer:number|undefined;
+      const showBackupSchedule=()=>integrations.setSessionBackup({enabled:backupPassword!==null,time:backupTime,next:backupPassword===null?'Not scheduled':new Date(backupDue).toLocaleString()});
+      const stopBackupSchedule=(render=true)=>{backupPassword=null;backupDue=Infinity;if(backupTimer!==undefined)window.clearInterval(backupTimer);backupTimer=undefined;if(render&&!stageInvalidated)showBackupSchedule();};
+      window.addEventListener('pagehide',()=>stopBackupSchedule(false),{once:true});
+      const uploadEncryptedDriveBackup=async(pass:string)=>{
+        requireClean();const hash=stageBaseHash!;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);
+        requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
+        const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data});if(v.uploaded!==true)throw Error('Upload not confirmed');
+        await refreshDelivery();
+      };
+      const tickBackup=async()=>{
+        if(stageInvalidated){stopBackupSchedule(false);return;}
+        if(backupPassword===null||backupTick(Date.now(),backupDue,clean(),qaToolsBusy||!!document.querySelector('dialog[open]'))!=='run')return;
+        qaToolsBusy=true;const pass=backupPassword;
+        try{await uploadEncryptedDriveBackup(pass);if(backupPassword!==null&&!stageInvalidated){backupDue=nextDailyBackupAt(Date.now(),backupTime);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
+        catch{stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
+        finally{qaToolsBusy=false;}
+      };
+      addTool('Enable session backup',async()=>{
+        requireClean();const field=roots.integrations.querySelector<HTMLInputElement>('#sdSessionBackupTime');const time=field?.value||'02:00';
+        nextDailyBackupAt(Date.now(),time);
+        if(!window.confirm('Enable daily encrypted ledger backups while this app is open and online? The passphrase stays only in this page memory. The schedule stops on reload, sign-out or closing the page. Only the latest Drive backup is retained.'))return;
+        const state=await qaInvoke('status');if(state.google!=='connected'||state.drive.state!=='ready')throw Error('Drive connection not ready');
+        const pass=await askBackupPassphrase(true);if(pass===null)return;
+        requireClean();stopBackupSchedule(false);backupTime=time;backupDue=nextDailyBackupAt(Date.now(),time);backupPassword=pass;showBackupSchedule();backupTimer=window.setInterval(()=>void tickBackup(),30_000);
+        deliveryNotice.textContent='Daily encrypted backup enabled for this open session only.';
+      });
+      addTool('Disable session backup',async()=>{stopBackupSchedule();deliveryNotice.textContent='Automatic backup disabled.';});
+      addTool('Backup to Google Drive',async()=>{requireClean();if(!window.confirm('Upload an encrypted ledger-only QA backup to the connected test Google account? Receipts, phone fields and settings are excluded. Keep the passphrase safe.'))return;const pass=await askBackupPassphrase(true);if(pass===null)return;await uploadEncryptedDriveBackup(pass);deliveryNotice.textContent='Encrypted QA backup uploaded to Google Drive.';});
       const restoreProtected=async(raw:string,hash:string)=>{
         requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
         const pass=await askBackupPassphrase(false);if(pass===null)return;
@@ -607,6 +636,7 @@ async function start() {
         const actions:Record<string,string>={
           'connect:sheets':'Connect Google Sheets','connect:drive':'Connect Google Sheets','connect:telegram':'Connect Telegram',
           'createSheet':'Create QA spreadsheet','sync':'Sync Sheets now','backup':'Backup to Google Drive','restore':'Restore Drive backup',
+          'sessionBackupEnable':'Enable session backup','sessionBackupDisable':'Disable session backup',
           'testMessage':'Test Telegram','openBot':'Connect Telegram','authorizeTelegram':'Connect Telegram',
           'openSheet':'Integration status',
         };
