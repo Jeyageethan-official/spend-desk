@@ -1158,7 +1158,6 @@ html.dark .i7-picker-dialog{background:var(--sd-surface,#19191c);color:var(--sd-
  #native-shell :is(button.primary,button.is-primary,button.red,button.is-danger,button[data-act="saveSchedule"],button[data-act="sync"],button[data-act="backup"]):not(:disabled):not([aria-busy="true"]):not([data-sd-inline-busy="true"]):hover{filter:brightness(1.06);box-shadow:none}
  #native-shell :is(button.switch,[role="switch"]):not(:disabled):hover{filter:brightness(1.06);box-shadow:none}
  #native-shell .sd-dashboard-sidebar .nav:not(.active):hover,#native-shell .sd-dashboard-sidebar .profile:hover{background-color:var(--sd-hover)}
- #native-shell #sdc1 .a43-schedule button.a43-auto:hover{background-color:var(--sd-hover)!important}
  #native-shell :is(input,select,textarea):not(:disabled):not([readonly]):hover{border-color:color-mix(in srgb,var(--sd-border) 55%,var(--sd-accent) 45%)}
  .i7-picker-option:not(:disabled):hover{background:var(--sd-hover,var(--sd-surface-2))}
 }
@@ -1207,17 +1206,18 @@ html.dark .i7-picker-dialog{background:var(--sd-surface,#19191c);color:var(--sd-
 /* L3: compact two-line mode indicator; actions exist only for a dirty draft. */
 #ns-route-host #sdc1 .a411-schedule .l3-mode-title,#ns-route-host #sdc1 .a411-schedule .l3-mode-note{display:block;line-height:1.4}
 #ns-route-host #sdc1 .a411-schedule .l3-mode-note{font-size:11px;font-weight:400;color:var(--sd-ink-muted);margin-top:2px}
-/* H5 — Apple × SpendDesk. Inset rounded tint without resizing rows,
-   moving content, or covering dividers. Only interactive rows are targets. */
-#native-shell{--sd-h5-hover:color-mix(in srgb,var(--sd-accent,#326b56) 9%,transparent)}
-#native-shell.dark,.dark #native-shell{--sd-h5-hover:color-mix(in srgb,var(--sd-accent,#8bc4a6) 12%,transparent)}
+/* H5.1 — shell and page host are siblings. Scope each independently.
+   Each grouped action keeps its original hit area and divider. */
+:root{--sd-h5-hover:rgba(50,107,86,.10)}
+html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-hover:rgba(139,196,166,.13)}
 @media(hover:hover) and (pointer:fine){
- #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([data-sd-inline-busy="true"]){position:relative;isolation:isolate;transition:color 160ms ease}
- #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([data-sd-inline-busy="true"])::before{content:"";position:absolute;inset:3px 4px;z-index:-1;border-radius:8px;background:var(--sd-h5-hover);opacity:0;pointer-events:none;transition:opacity 160ms ease}
- #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([data-sd-inline-busy="true"]):not(.active):not(.selected):not([aria-selected="true"]):hover::before{opacity:1}
- #native-shell #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):not(.active):not(.selected):not([aria-selected="true"]):hover{background-color:transparent!important;box-shadow:none;filter:none}
+ #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry){position:relative;isolation:isolate}
+ #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry)::before{content:"";position:absolute;inset:3px 4px;z-index:-1;border-radius:8px;background:var(--sd-h5-hover);opacity:0;pointer-events:none;transition:opacity 160ms ease}
+ #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([data-sd-inline-busy="true"]):not(.active):not(.selected):not([aria-selected="true"]):hover::before{opacity:1}
+ html #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([data-sd-inline-busy="true"]):not(.active):not(.selected):not([aria-selected="true"]):hover{background-color:transparent!important;box-shadow:none!important;filter:none!important}
+ #ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry):is(.danger,.red,[data-act^="disconnect:"]):hover::before{background:color-mix(in srgb,var(--sd-negative,#a04b45) 9%,transparent)}
  #native-shell :is(.sd-dashboard-sidebar .nav:not(.active),.sd-dashboard-sidebar .profile):hover{background-color:var(--sd-h5-hover);border-radius:8px}
- #native-shell :is(button:not(.primary):not(.is-primary):not(.is-danger):not(.switch):not([role="switch"]).tool,button.a411-trigger:not(.a411-time-trigger),button[data-pop],.sd-native-header-pop button):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([aria-pressed="true"]):hover{background-color:var(--sd-h5-hover);border-radius:8px;filter:none}
+ :is(#native-shell,#ns-route-host) :is(button.tool,button.a411-trigger:not(.a411-time-trigger),button[data-pop],.sd-native-header-pop button):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not([aria-pressed="true"]):not(.primary):not(.is-danger):not(.switch):hover{background-color:var(--sd-h5-hover);border-radius:8px;filter:none}
  .a411-popup button:not(:disabled):not([aria-pressed="true"]):hover{background-color:color-mix(in srgb,var(--sd-accent,#326b56) 10%,transparent);border-radius:5px}
 }
-@media(prefers-reduced-motion:reduce){#ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>.row,#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry)::before{transition:none!important}}
+@media(prefers-reduced-motion:reduce){#ns-route-host :is(#sdc1 .group>button.entry,#sc1 .group>button.entry,#sc1 .group>.row:is(button,[data-a],[data-act],[data-action],[role="button"]),#sd5 #sd5list>.transaction,#m15 .records>.record,#final6 #f6list .entry)::before{transition:none!important}}
