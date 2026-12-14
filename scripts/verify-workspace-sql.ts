@@ -1,0 +1,70 @@
+// Runs real PostgreSQL SQL in an isolated, ephemeral PGlite database.
+// No production credentials, connections or user data. Synthetic auth claims
+// model the Supabase RLS context; this is not a live Supabase Auth test.
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const dir=mkdtempSync(join(tmpdir(),'spenddesk-postgres-'));
+let db:any,checks=0;
+const check=(label:string,condition:boolean)=>{assert.ok(condition,label);checks++;console.log('PASS SQL '+label);};
+const A='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',B='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const ws=(email:string,n:number,extra={})=>({version:1,owner:email,updatedAt:n,transactions:[],lendItems:[],categories:[],budgetConfig:{monthlyBudget:0},...extra});
+const a1=ws('a@example.invalid',1),a2=ws('a@example.invalid',2,{deletedTxIds:['removed-record']}),a3=ws('a@example.invalid',3),b1=ws('b@example.invalid',1);
+try{
+  writeFileSync(join(dir,'package.json'),JSON.stringify({private:true,dependencies:{'@electric-sql/pglite':'0.5.10'}}));
+  const env={PATH:process.env.PATH,HOME:dir,TMPDIR:dir,CI:'true',npm_config_registry:'https://registry.npmjs.org/',npm_config_cache:join(dir,'npm-cache')};
+  const npm=spawnSync('npm',['install','--ignore-scripts','--no-audit','--no-fund','--fetch-retries=1'],{cwd:dir,env,encoding:'utf8',timeout:90000,maxBuffer:2*1024*1024});
+  if(npm.status!==0)throw Error('Isolated PostgreSQL test dependency unavailable: '+String(npm.stderr).slice(-500));
+  const {PGlite}=createRequire(join(dir,'package.json'))('@electric-sql/pglite');
+  db=new PGlite();
+  await db.waitReady;
+  await db.exec("create role anon nologin; create role authenticated nologin; create schema auth; create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$; grant usage on schema auth to anon, authenticated; grant execute on all functions in schema auth to anon,authenticated; create table public.user_workspaces(user_id uuid primary key,workspace jsonb not null,updated_at timestamptz not null default now()); alter table public.user_workspaces enable row level security; grant select,insert,update,delete on public.user_workspaces to anon,authenticated; create policy workspace_select on public.user_workspaces for select to authenticated using (auth.uid()=user_id); create policy workspace_insert on public.user_workspaces for insert to authenticated with check (auth.uid()=user_id); create policy workspace_update on public.user_workspaces for update to authenticated using (auth.uid()=user_id) with check (auth.uid()=user_id); create policy workspace_delete on public.user_workspaces for delete to authenticated using (auth.uid()=user_id);");
+  const migration=readFileSync('docs/release-candidates/workspace-cas-review.sql','utf8');
+  await db.exec(migration);
+  const q=async(sql:string,params:any[]=[])=> (await db.query(sql,params)).rows;
+  const role=async(id:string|null,email:string,anon=false)=>{
+    await db.exec('reset role');
+    await q("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",[id||'',JSON.stringify({email,is_anonymous:anon})]);
+    await db.exec(id?'set role authenticated':'set role anon');
+  };
+  const save=async(id:string,expected:any,next:any)=>(await q('select public.spenddesk_compare_save_candidate($1::uuid,$2::jsonb,$3::jsonb) as result',[id,expected===null?null:JSON.stringify(expected),JSON.stringify(next)]))[0].result;
+  const rejected=async(label:string,run:()=>Promise<any>,code:string)=>{let actual='';try{await run();}catch(e:any){actual=e.code||'';}check(label,actual===code);};
+  const rows=()=>q('select user_id,workspace from public.user_workspaces order by user_id');
+  await role(null,'');
+  await rejected('anonymous execution denied',()=>save(A,null,a1),'42501');
+  check('anonymous sees no workspace',(await rows()).length===0);
+  await role(A,'a@example.invalid');
+  check('account A inserts its workspace',await save(A,null,a1)==='saved');
+  check('same insert retry idempotent',await save(A,null,a1)==='already_saved');
+  check('different insert cannot overwrite',await save(A,null,a3)==='conflict');
+  check('revision compare and save works',await save(A,a1,a2)==='saved');
+  check('stale update rejected',await save(A,a1,a3)==='conflict');
+  check('lost acknowledgment retry is idempotent',await save(A,a1,a2)==='already_saved');
+  check('tombstones retained in confirmed row',(await rows())[0].workspace.deletedTxIds[0]==='removed-record');
+  await rejected('cross-owner ID rejected',()=>save(B,null,b1),'42501');
+  await rejected('foreign workspace owner rejected',()=>save(A,a2,b1),'22023');
+  await rejected('invalid transaction structure rejected',()=>save(A,a2,{...a3,transactions:{}}),'22023');
+  await rejected('invalid workspace version rejected',()=>save(A,a2,{...a3,version:2}),'22023');
+  await role(B,'b@example.invalid');
+  check('account B cannot read A rows',(await rows()).length===0);
+  check('account B inserts independent workspace',await save(B,null,b1)==='saved');
+  check('account B sees only its row',(await rows()).length===1&&(await rows())[0].user_id===B);
+  check('RLS blocks direct cross-account update',(await q('update public.user_workspaces set workspace=$1::jsonb where user_id=$2::uuid returning user_id',[JSON.stringify(b1),A])).length===0);
+  await rejected('RLS prevents changing row owner',()=>q('update public.user_workspaces set user_id=$1::uuid where user_id=$2::uuid',[A,B]),'42501');
+  await role(A,'a@example.invalid',true);
+  await rejected('anonymous-authenticated account rejected by RPC',()=>save(A,a2,a3),'42501');
+  await role(A,'a@example.invalid');
+  check('legacy own-row direct upsert remains compatible',(await q('insert into public.user_workspaces(user_id,workspace) values($1::uuid,$2::jsonb) on conflict(user_id) do update set workspace=excluded.workspace returning user_id',[A,JSON.stringify(a3)])).length===1);
+  check('candidate detects revision changed by legacy writer',await save(A,a2,a1)==='conflict');
+  await db.exec('reset role');
+  const before=await rows();
+  await db.exec('begin; drop function public.spenddesk_compare_save_candidate(uuid,jsonb,jsonb); rollback;');
+  check('transaction rollback retains candidate RPC',(await q("select to_regprocedure('public.spenddesk_compare_save_candidate(uuid,jsonb,jsonb)') is not null as present"))[0].present===true);
+  await db.exec('drop function public.spenddesk_compare_save_candidate(uuid,jsonb,jsonb)');
+  check('candidate removal leaves both stored workspaces intact',JSON.stringify(await rows())===JSON.stringify(before));
+  check('legacy table permissions survive candidate removal',(await q("select has_table_privilege('authenticated','public.user_workspaces','UPDATE') as allowed"))[0].allowed===true);
+  console.log('All '+checks+' isolated PostgreSQL migration checks passed. Synthetic database only.');
+}finally{if(db)await db.close();rmSync(dir,{recursive:true,force:true});}
