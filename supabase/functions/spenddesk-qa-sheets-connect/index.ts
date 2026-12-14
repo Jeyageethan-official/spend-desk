@@ -2,7 +2,7 @@
 const QA_ID = '936f0933-b7af-4824-a12e-c2f8bfac7d79';
 const origins = new Set([
   'https://spenddesk-staging-git-development-jeyageethan.vercel.app',
-  'https://spenddesk-staging.vercel.app',
+  'https://spenddesk-staging.vercel.app','https://spenddesk-staging-l4akdy9f3-jeyageethan.vercel.app','https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app',
   'https://spenddesk-staging-jeyageethan.vercel.app',
   'http://localhost:3000',
 ]);
