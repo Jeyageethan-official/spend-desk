@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolveWorkspaceAccess, candidateCapabilitiesMatch, canUseQAIntegrations } from '../src/html-runtime/stage-release-access';
 import { handleWorkspace, type WorkspaceStore } from '../supabase/functions/spenddesk-workspace-candidate/core';
 import { readOnlySettingsAction } from '../src/html-runtime/stage-settings-access';
 import { nextDailyBackupAt, backupTick } from '../src/html-runtime/stage-backup-schedule';
@@ -115,4 +116,18 @@ check('release candidate refuses settings owner or integration injection',(await
 check('release candidate refuses invalid monetary amount',(await handleWorkspace(accountA,{action:'save',expected:candidateSave.next,next:{...candidateSave.next,transactions:[{...tx,amount:-10}]}},workspaceStore)).status===422);
 check('release candidate settings preserves ledger and other account',(await handleWorkspace(accountA,{action:'settings',expectedHash:nextHash,patch:{name:'Synthetic User',currency:'LKR'}},workspaceStore,4)).body.result==='saved'&&sameSnapshot((accountRows.get(accountA.id) as any).transactions,candidateSave.next.transactions)&&sameSnapshot(accountRows.get(accountB.id),workspaceB));
 check('release candidate declares external integration writes unavailable',(await handleWorkspace(accountA,{action:'capabilities'},workspaceStore)).body.integrations===false&&(await handleWorkspace(accountA,{action:'drive_upload'},workspaceStore)).status===400);
+const accessUser={id:'synthetic-a',email:'a@example.invalid'},accessOther={id:'synthetic-b',email:'b@example.invalid'};
+const caps={protocol:'workspace-v1',ownerId:accessUser.id,workspaceSave:true,settings:true,integrations:false};
+let probes=0;
+const probe=async()=>{probes++;return caps;};
+const currentAccessOwner=async()=>accessUser.id;
+check('candidate disabled by default without calling server',await resolveWorkspaceAccess(accessUser,false,probe,currentAccessOwner)==='local'&&probes===0);
+check('candidate requires verified owner and server capability',await resolveWorkspaceAccess(accessUser,true,probe,currentAccessOwner)==='candidate'&&probes===1);
+check('candidate rejects capabilities for another account',await resolveWorkspaceAccess(accessUser,true,async()=>({...caps,ownerId:accessOther.id}),currentAccessOwner)==='local');
+check('candidate rejects missing protocol and integration capability escalation',!candidateCapabilitiesMatch(accessUser.id,{...caps,protocol:undefined})&&!candidateCapabilitiesMatch(accessUser.id,{...caps,integrations:true}));
+check('candidate fails closed when capability probe fails',await resolveWorkspaceAccess(accessUser,true,async()=>{throw Error('offline');},currentAccessOwner)==='local');
+let ownerCalls=0;
+check('candidate rejects session change during capability negotiation',await resolveWorkspaceAccess(accessUser,true,probe,async()=>++ownerCalls===1?accessUser.id:accessOther.id)==='local');
+check('external integrations remain strictly QA-only',!canUseQAIntegrations('candidate')&&!canUseQAIntegrations('local')&&canUseQAIntegrations('qa'));
+check('candidate capability response binds verified owner',(await handleWorkspace(accountA,{action:'capabilities'},workspaceStore)).body.ownerId===accountA.id);
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
