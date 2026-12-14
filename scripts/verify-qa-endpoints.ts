@@ -23,6 +23,12 @@ console.log('PASS '+candidate+' rejects unknown origin');passed++;
 const missingAuth=await fetch(root+candidate,{method:'POST',headers:{Origin:good[1],'Content-Type':'application/json'},body:JSON.stringify({action:'capabilities'}),signal:AbortSignal.timeout(15000)});
 if(![401,403,503].includes(missingAuth.status))throw Error('Candidate unauthenticated request not rejected: '+missingAuth.status);
 console.log('PASS '+candidate+' blocks unauthenticated capability request');passed++;
+// B1: the live v8 settings endpoint must reject unauthenticated writes.
+for(const patch of [{dateFormat:'MM/DD/YYYY'},{avatar:null}]){
+  const result=await fetch(root+'spenddesk-qa-integrations',{method:'POST',headers:{Origin:good[1],'Content-Type':'application/json'},body:JSON.stringify({action:'settings',expectedHash:'synthetic-invalid-hash',patch}),signal:AbortSignal.timeout(15000)});
+  if(![401,403].includes(result.status))throw Error('QA settings write accepted without authentication: '+result.status);
+  console.log('PASS QA settings rejects unauthenticated '+Object.keys(patch)[0]+' write');passed++;
+}
 console.log('All '+passed+' live QA endpoint security checks passed.');
 
 export {};
