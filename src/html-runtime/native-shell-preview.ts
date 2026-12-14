@@ -3,7 +3,7 @@ import { syncPresentation } from './stage-sync-presentation';
 import { inlineAction } from './stage-inline-action';
 import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type WorkspaceAccess } from './stage-release-access';
 import { readOnlySettingsAction } from './stage-settings-access';
-import { nextScheduledBackupAt, backupTick, type SessionSchedule } from './stage-backup-schedule';
+import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
@@ -593,17 +593,18 @@ async function start() {
       const showBackupSchedule=()=>integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});
       const stopBackupSchedule=(render=true)=>{backupPassword=null;backupDue=Infinity;if(backupTimer!==undefined)window.clearInterval(backupTimer);backupTimer=undefined;if(render&&!stageInvalidated)showBackupSchedule();};
       window.addEventListener('pagehide',()=>stopBackupSchedule(false),{once:true});
-      const uploadEncryptedDriveBackup=async(pass:string)=>{
+      const uploadEncryptedDriveBackup=async(pass:string,network?:'any'|'wifi')=>{
         requireClean();const hash=stageBaseHash!;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);
         requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
+        if(!backupNetworkEligible(network,reportedBackupNetwork()))throw Error('Network condition not met');
         const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data});if(v.uploaded!==true)throw Error('Upload not confirmed');
         await refreshDelivery();
       };
       const tickBackup=async()=>{
         if(stageInvalidated){stopBackupSchedule(false);return;}
-        if(backupPassword===null||backupTick(Date.now(),backupDue,clean(),qaToolsBusy||!!document.querySelector('dialog[open]'))!=='run')return;
+        if(backupPassword===null||backupTick(Date.now(),backupDue,clean()&&backupNetworkEligible(backupPlan.network,reportedBackupNetwork()),qaToolsBusy||!!document.querySelector('dialog[open]'))!=='run')return;
         qaToolsBusy=true;const pass=backupPassword;
-        try{await uploadEncryptedDriveBackup(pass);if(backupPassword!==null&&!stageInvalidated){backupDue=nextScheduledBackupAt(Date.now(),backupPlan);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
+        try{await uploadEncryptedDriveBackup(pass,backupPlan.network);if(backupPassword!==null&&!stageInvalidated){backupDue=nextScheduledBackupAt(Date.now(),backupPlan);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
         catch{stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
         finally{qaToolsBusy=false;}
       };
@@ -612,7 +613,8 @@ async function start() {
         if(!field)throw Error('Schedule is unavailable');
         if(field.mode==='Manual'){stopBackupSchedule();return 'Manual backup mode saved.';}
         requireClean();
-        const plan={mode:field.mode,time:field.time,zone:field.zone,day:field.day,monthday:field.monthday} as SessionSchedule;
+        const plan={mode:field.mode,time:field.time,zone:field.zone,day:field.day,monthday:field.monthday,network:field.network==='wifi'?'wifi':'any'} as SessionSchedule;
+        if(plan.network==='wifi'&&!backupNetworkSupported(reportedBackupNetwork()))throw Error('Wi-Fi-only restriction is unavailable in this browser');
         nextScheduledBackupAt(Date.now(),plan);
         const state=await qaInvoke('status');if(state.google!=='connected'||state.drive.state!=='ready')throw Error('Drive connection not ready');
         const pass=await askBackupPassphrase(true);if(pass===null)return;
