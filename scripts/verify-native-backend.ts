@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { nextDailyBackupAt, backupTick } from '../src/html-runtime/stage-backup-schedule';
 import { smartWalletOverview } from '../src/lib/smartWallets';
 import { applyCategoryChange } from '../supabase/functions/spenddesk-qa-integrations/category-settings';
 import { webcrypto } from 'node:crypto';
@@ -80,4 +81,11 @@ check('pre-restore recovery copy is encrypted and restores prior records',JSON.p
 await rejected('protected restore rejects incorrect passphrase',()=>prepareProtectedRestore(owner,committed,edited,backup,'incorrect-passphrase'));
 const corruptedBackup=JSON.parse(backup);corruptedBackup.ciphertext=(corruptedBackup.ciphertext[0]==='A'?'B':'A')+corruptedBackup.ciphertext.slice(1);
 await rejected('protected restore rejects tampered ciphertext',()=>prepareProtectedRestore(owner,committed,edited,JSON.stringify(corruptedBackup),pass));
+const scheduleNow=new Date(2026,11,14,10,0,0).getTime();
+const scheduleDue=nextDailyBackupAt(scheduleNow,'11:30');
+check('daily backup uses selected device-local time',scheduleDue===new Date(2026,11,14,11,30).getTime());
+check('passed backup time schedules next day',nextDailyBackupAt(scheduleNow,'09:00')===new Date(2026,11,15,9,0).getTime());
+assert.throws(()=>nextDailyBackupAt(scheduleNow,'25:90'));check('invalid backup time rejected',true);
+check('backup waits before due time or without verified clean cloud state',backupTick(scheduleNow,scheduleDue,true,false)==='wait'&&backupTick(scheduleDue,scheduleDue,false,false)==='wait');
+check('due backup runs only when eligible and no competing operation',backupTick(scheduleDue,scheduleDue,true,false)==='run'&&backupTick(scheduleDue,scheduleDue,true,true)==='wait');
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
