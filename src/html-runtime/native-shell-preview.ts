@@ -1,7 +1,7 @@
 import { inlineAction } from './stage-inline-action';
 import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type WorkspaceAccess } from './stage-release-access';
 import { readOnlySettingsAction } from './stage-settings-access';
-import { nextDailyBackupAt, backupTick } from './stage-backup-schedule';
+import { nextScheduledBackupAt, backupTick, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
@@ -569,8 +569,9 @@ async function start() {
       addTool('Connect Telegram',async()=>{if(!window.confirm('Link a test Telegram chat to this QA account. Use a chat not linked to a production SpendDesk account.'))return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Test Telegram',async()=>{if(!window.confirm('Send one test message to this QA account’s linked Telegram chat?'))return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');return 'Test message delivered.';});
       addTool('Toggle Telegram alerts',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.telegram.auto;if(!window.confirm(enabled?'Send a financial summary to this QA account’s verified chat after future cloud saves?':'Turn off automatic QA Telegram delivery?'))return;await qaInvoke('telegram_auto',{enabled});await refreshDelivery();return enabled?'Transaction alerts enabled.':'Transaction alerts disabled.';});
-      let backupPassword:string|null=null,backupTime='02:00',backupDue=Infinity,backupTimer:number|undefined;
-      const showBackupSchedule=()=>integrations.setSessionBackup({enabled:backupPassword!==null,time:backupTime,next:backupPassword===null?'Not scheduled':new Date(backupDue).toLocaleString()});
+      let backupPassword:string|null=null,backupDue=Infinity,backupTimer:number|undefined;
+      let backupPlan:SessionSchedule={mode:'Daily',time:'02:00',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,day:'Monday',monthday:'1'};
+      const showBackupSchedule=()=>integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});
       const stopBackupSchedule=(render=true)=>{backupPassword=null;backupDue=Infinity;if(backupTimer!==undefined)window.clearInterval(backupTimer);backupTimer=undefined;if(render&&!stageInvalidated)showBackupSchedule();};
       window.addEventListener('pagehide',()=>stopBackupSchedule(false),{once:true});
       const uploadEncryptedDriveBackup=async(pass:string)=>{
@@ -583,20 +584,22 @@ async function start() {
         if(stageInvalidated){stopBackupSchedule(false);return;}
         if(backupPassword===null||backupTick(Date.now(),backupDue,clean(),qaToolsBusy||!!document.querySelector('dialog[open]'))!=='run')return;
         qaToolsBusy=true;const pass=backupPassword;
-        try{await uploadEncryptedDriveBackup(pass);if(backupPassword!==null&&!stageInvalidated){backupDue=nextDailyBackupAt(Date.now(),backupTime);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
+        try{await uploadEncryptedDriveBackup(pass);if(backupPassword!==null&&!stageInvalidated){backupDue=nextScheduledBackupAt(Date.now(),backupPlan);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
         catch{stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
         finally{qaToolsBusy=false;}
       };
-      addTool('Enable session backup',async()=>{
-        requireClean();const field=roots.integrations.querySelector<HTMLInputElement>('#sdSessionBackupTime');const time=field?.value||'02:00';
-        nextDailyBackupAt(Date.now(),time);
-        if(!window.confirm('Enable daily encrypted ledger backups while this app is open and online? The passphrase stays only in this page memory. The schedule stops on reload, sign-out or closing the page. Only the latest Drive backup is retained.'))return;
+      addTool('Save backup schedule',async()=>{
+        const field=window.__spendDeskIntegrationsC1?.snapshot().scheduleDraft;
+        if(!field)throw Error('Schedule is unavailable');
+        if(field.mode==='Manual'){stopBackupSchedule();return 'Manual backup mode saved.';}
+        requireClean();
+        const plan={mode:field.mode,time:field.time,zone:field.zone,day:field.day,monthday:field.monthday} as SessionSchedule;
+        nextScheduledBackupAt(Date.now(),plan);
         const state=await qaInvoke('status');if(state.google!=='connected'||state.drive.state!=='ready')throw Error('Drive connection not ready');
         const pass=await askBackupPassphrase(true);if(pass===null)return;
-        requireClean();stopBackupSchedule(false);backupTime=time;backupDue=nextDailyBackupAt(Date.now(),time);backupPassword=pass;showBackupSchedule();backupTimer=window.setInterval(()=>void tickBackup(),30_000);
-        return 'Backup schedule enabled for this open session.';
+        requireClean();stopBackupSchedule(false);backupPlan=plan;backupDue=nextScheduledBackupAt(Date.now(),plan);backupPassword=pass;showBackupSchedule();backupTimer=window.setInterval(()=>void tickBackup(),30_000);
+        return 'Schedule enabled for this unlocked session.';
       });
-      addTool('Disable session backup',async()=>{stopBackupSchedule();return 'Automatic backup disabled.';});
       addTool('Backup to Google Drive',async()=>{requireClean();if(!window.confirm('Upload an encrypted ledger-only QA backup to the connected test Google account? Receipts, phone fields and settings are excluded. Keep the passphrase safe.'))return;const pass=await askBackupPassphrase(true);if(pass===null)return;await uploadEncryptedDriveBackup(pass);return 'Encrypted backup uploaded.';});
       const restoreProtected=async(raw:string,hash:string)=>{
         requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
@@ -701,8 +704,8 @@ async function start() {
           if(action==='save'){stop(event);saveNativeSettingsDialog();return;}
           if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
           if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}});else feedback('No category selected.','warning');return;}
-          if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup');return;}
-          if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore local backup');return;}
+          if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup',b);return;}
+          if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore local backup',b);return;}
           if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||action.startsWith('wallet:smart-')||['go:wallets','go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
           unavailable(event);return;
         }
@@ -710,10 +713,11 @@ async function start() {
           if(readOnlySettingsAction('integrations',action,b.dataset.version,b.dataset.filter)==='navigate')return;
           unavailable(event);return;
         }
+        if(window.__spendDeskIntegrationsC1?.snapshot().page==='schedule'&&['Manual','Daily','Weekly','Monthly'].includes(b.dataset.mode||''))return;
         const actions:Record<string,string>={
           'connect:sheets':'Connect Google Sheets','connect:drive':'Connect Google Sheets','connect:telegram':'Connect Telegram',
           'createSheet':'Create QA spreadsheet','sync':'Sync Sheets now','backup':'Backup to Google Drive','restore':'Restore Drive backup',
-          'sessionBackupEnable':'Enable session backup','sessionBackupDisable':'Disable session backup',
+          'saveSchedule':'Save backup schedule',
           'testMessage':'Test Telegram','openBot':'Connect Telegram','authorizeTelegram':'Connect Telegram',
           'openSheet':'Integration status',
         };
