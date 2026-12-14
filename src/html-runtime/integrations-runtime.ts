@@ -7,7 +7,8 @@ import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboar
 import { installContextualAddMenu, transactionAddItems } from './shared-contextual-add';
 import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
 
-type VerifiedStatus = { google:boolean; telegram:boolean; sheetReady:boolean; sheetAuto:boolean; sheetSynced:boolean; backup:boolean; telegramAuto:boolean };
+type SessionBackupStatus = {enabled:boolean;next:string;time:string};
+type VerifiedStatus = { sessionBackup?:SessionBackupStatus; google:boolean; telegram:boolean; sheetReady:boolean; sheetAuto:boolean; sheetSynced:boolean; backup:boolean; telegramAuto:boolean };
 const disconnectedStatus:VerifiedStatus={google:false,telegram:false,sheetReady:false,sheetAuto:false,sheetSynced:false,backup:false,telegramAuto:false};
 type IntegrationBridge = {
   root: HTMLElement;
@@ -34,7 +35,7 @@ export type IntegrationsRuntimeOptions = {
   stageMode?: boolean;
   onContextualAdd?: (action: 'cash-in' | 'expense' | 'bank-sms') => void;
 };
-export type IntegrationsRuntimeHandle = { dispose(): void; update(): void; setVerifiedStatus(status:VerifiedStatus):void };
+export type IntegrationsRuntimeHandle = { dispose(): void; update(): void; setVerifiedStatus(status:VerifiedStatus):void; setSessionBackup(status:SessionBackupStatus):void };
 
 export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptions = {}): Promise<IntegrationsRuntimeHandle> {
   const bridge = window.__spendDeskIntegrationsC1;
@@ -96,6 +97,6 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
   const dispose = () => { abort.abort(); observer.disconnect(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
-  return { dispose, update: () => { project(); syncChrome(); }, setVerifiedStatus:status=>{verifiedStatus=status;project();syncChrome();} };
+  return { dispose, update: () => { project(); syncChrome(); }, setVerifiedStatus:status=>{verifiedStatus={...status,sessionBackup:verifiedStatus.sessionBackup};project();syncChrome();}, setSessionBackup:status=>{verifiedStatus={...verifiedStatus,sessionBackup:status};project();syncChrome();} };
 }
 if (!document.documentElement.dataset.nativeShellPreview) void mountIntegrationsRuntime();
