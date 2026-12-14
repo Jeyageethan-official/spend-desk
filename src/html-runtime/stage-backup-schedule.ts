@@ -11,7 +11,7 @@ export function backupTick(now:number,due:number,eligible:boolean,busy:boolean):
   return Number.isFinite(now)&&Number.isFinite(due)&&now>=due&&eligible&&!busy?'run':'wait';
 }
 
-export type SessionSchedule={mode:'Daily'|'Weekly'|'Monthly';time:string;zone:string;day:string;monthday:string};
+export type SessionSchedule={mode:'Daily'|'Weekly'|'Monthly';time:string;zone:string;day:string;monthday:string;network?:'any'|'wifi'};
 const weekdays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 /** Calendar-based next occurrence in the selected IANA zone. A nonexistent
  * local time (DST spring gap) skips that occurrence; a repeated time uses the
@@ -35,3 +35,8 @@ export function nextScheduledBackupAt(now:number,plan:SessionSchedule):number{
   }
   throw Error('Next backup time unavailable');
 }
+
+/** Fail closed: unknown connection type never qualifies as Wi-Fi. */
+export function backupNetworkEligible(preference:'any'|'wifi'|undefined,connectionType:unknown):boolean{return preference!=='wifi'||connectionType==='wifi';}
+export function reportedBackupNetwork():unknown{return (typeof navigator==='undefined'?undefined:(navigator as Navigator & {connection?:{type?:string}}).connection?.type);}
+export function backupNetworkSupported(type:unknown):boolean{return typeof type==='string'&&['wifi','cellular','ethernet','bluetooth','wimax','other','none'].includes(type);}
