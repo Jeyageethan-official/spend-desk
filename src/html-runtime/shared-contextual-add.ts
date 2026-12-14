@@ -29,10 +29,11 @@ export const lendingAddItems: AddItem[] = [
   { action: 'borrow', label: 'Borrow money', tone: 'borrow', icon: 'borrow' },
 ];
 
-/** One B2 Soft Tile menu for every native page. It deliberately owns only
+/** P2.2 transaction menu and existing lending chooser. This owns only
  * presentation and focus; each page supplies its already-approved workflow. */
 export function installContextualAddMenu(options: AddOptions): void {
   const { root, trigger, items, onAction } = options;
+  const signature = items === transactionAddItems;
   let layer: HTMLElement | null = null;
   let opener: HTMLElement | null = null;
   let closing = false;
@@ -43,13 +44,14 @@ export function installContextualAddMenu(options: AddOptions): void {
     closing = true;
     const current = layer;
     current.classList.remove('open');
+    if (signature) current.querySelector<HTMLElement>('.sd-b2-stack')?.setAttribute('inert','');
     opener?.setAttribute('aria-expanded', 'false');
     window.setTimeout(() => {
       if (layer !== current) return;
       current.remove(); opener?.classList.remove('sd-b2-open'); layer = null; closing = false;
       if (restoreFocus) opener?.focus({ preventScroll: true });
       opener = null;
-    }, reducedMotion() ? 0 : 280);
+    }, reducedMotion() ? 0 : signature ? 200 : 280);
   };
 
   const open = (button: HTMLElement) => {
@@ -60,9 +62,9 @@ export function installContextualAddMenu(options: AddOptions): void {
     const node = document.createElement('section');
     // Open at insertion so delegated source-page renders cannot interrupt the
     // B2 tile stagger before it begins.
-    node.className = 'sd-b2-add-layer open';
+    node.className = 'sd-b2-add-layer open' + (signature ? ' sd-p22-add' : '');
     node.setAttribute('aria-label', 'Add actions');
-    node.innerHTML = `<button type="button" class="sd-b2-backdrop" aria-label="Close add actions" tabindex="-1"></button><div class="sd-b2-stack" role="menu">${items.map((item, index) => `<button type="button" class="sd-b2-action ${item.tone}" data-sd-b2-action="${item.action}" role="menuitem" style="--sd-b2-order:${items.length - 1 - index}"><span class="sd-b2-icon"> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[item.icon]}</svg></span><span>${item.label}</span></button>`).join('')}</div>`;
+    node.innerHTML = `<button type="button" class="sd-b2-backdrop" aria-label="Close add actions" tabindex="-1"></button><div class="sd-b2-stack" role="menu">${items.map((item, index) => `${signature && item.action === 'bank-sms' ? '<div class="sd-p22-divider" role="separator"></div>' : ''}<button type="button" class="sd-b2-action ${item.tone}" data-sd-b2-action="${item.action}" role="menuitem" style="--sd-b2-order:${items.length - 1 - index}"><span class="sd-b2-icon"> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[item.icon]}</svg></span><span>${item.label}</span></button>`).join('')}</div>`;
     app.append(node); layer = node;
     node.querySelector<HTMLElement>('[data-sd-b2-action]')?.focus({ preventScroll: true });
   };
@@ -78,6 +80,7 @@ export function installContextualAddMenu(options: AddOptions): void {
     const action = target.closest<HTMLElement>('[data-sd-b2-action]');
     if (action) {
       event.preventDefault(); event.stopImmediatePropagation();
+      if (closing) return;
       const selected = action.dataset.sdB2Action as ContextualAddAction;
       close(false);
       window.setTimeout(() => { if (!root.closest('.ns-route') || root.closest('.ns-route.is-active')) onAction(selected); }, reducedMotion() ? 0 : 150);
