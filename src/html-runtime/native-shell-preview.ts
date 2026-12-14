@@ -512,7 +512,8 @@ async function start() {
       });
       if(showDiagnostics)bar.append(sheetsStatus,sheetsConnect);
       let qaToolsBusy=false;
-      const clean=()=>!stageInvalidated&&!journal?.hasDraft&&!journal?.conflict&&!remoteChanged&&!saveConflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine&&!!stageBaseHash&&!!stageRemoteBase?.remote;
+      const canWriteVerifiedBase = () => !stageInvalidated && !journal?.hasDraft && !journal?.conflict && !remoteChanged && !saveConflict && !saveBusy && !saveUncertain && !signOutBusy && stageRemote === 'current' && navigator.onLine && !!stageBaseHash && !!stageRemoteBase;
+      const clean = () => canWriteVerifiedBase() && !!stageRemoteBase?.remote;
       const requireClean=()=>{if(!clean())throw Error('Save pending records or reload verified cloud data first.');};
       const buttons:HTMLButtonElement[]=[];
       const toolActions=new Map<string, HTMLButtonElement>();
@@ -603,7 +604,10 @@ async function start() {
         },{once:true});input.click();
       });
       const saveSettings=async(patch:Record<string,unknown>)=>{
-        requireClean();const hash=stageBaseHash!;
+        if (workspaceAccess === 'candidate') {
+          if (!canWriteVerifiedBase()) throw Error('Settings require a verified cloud workspace.');
+        } else requireClean();
+        const hash = stageBaseHash!;
         if(!window.confirm('Save these settings to the verified cloud workspace?'))return;
         saveBusy=true;renderStageNotice();
         try{

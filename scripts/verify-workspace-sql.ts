@@ -98,5 +98,15 @@ try{
   check('unenrollment restores legacy writes without record reset',(await rows())[0].workspace.updatedAt===2&&(await q('update public.user_workspaces set workspace=$1::jsonb where user_id=$2::uuid returning user_id',[JSON.stringify(a2),A])).length===1);
   await db.exec('reset role');
   check('both accounts survive rollout and rollback',(await rows()).length===2&&JSON.stringify((await rows())[1].workspace)===JSON.stringify(before[1].workspace));
+  const newAccount = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const newEmail = 'settings-first@example.invalid';
+  const settingsOnly = ws(newEmail, 1, { currency: 'USD', dailyRefresh: false });
+  await q('insert into public.spenddesk_validated_accounts(user_id) values($1::uuid)',[newAccount]);
+  await db.exec('set role service_role');
+  check('server CAS can create an enrolled workspace from settings', await serviceSave(newAccount,newEmail,null,settingsOnly)==='saved');
+  check('server CAS rejects a concurrent stale initialization', await serviceSave(newAccount,newEmail,null,ws(newEmail,2,{currency:'LKR'}))==='conflict');
+  await role(newAccount,newEmail);
+  const newRows = await rows();
+  check('settings-first workspace is isolated and its ledger starts empty',newRows.length===1&&newRows[0].workspace.currency==='USD'&&newRows[0].workspace.transactions.length===0);
   console.log('All '+checks+' isolated PostgreSQL migration checks passed. Synthetic database only.');
 }finally{if(db)await db.close();rmSync(dir,{recursive:true,force:true});}

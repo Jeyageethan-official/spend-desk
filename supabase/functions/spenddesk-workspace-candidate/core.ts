@@ -35,6 +35,24 @@ function validateNext(before:any,next:any,email:string){
   if(new Set(next.transactions.map((x:any)=>x.id)).size!==next.transactions.length||new Set(next.lendItems.map((x:any)=>x.id)).size!==next.lendItems.length)throw Error('duplicate_records');
 }
 
+function emptyWorkspace(email: string) {
+  return {
+    version: 1,
+    profile: { name: email.split('@')[0].slice(0, 80), email, avatar: null },
+    currency: 'LKR',
+    dailyRefresh: true,
+    categories: [],
+    budgetConfig: { monthlyBudget: 0, lowCashThreshold: 1000, dailySpendLimit: 0, notifyOnLimit: true, smsAlertNumber: '' },
+    alertPhone: '',
+    telegramAlertConfig: { enabled: false, chatId: '' },
+    activeSheet: null,
+    transactions: [],
+    lendItems: [],
+    deletedTxIds: [],
+    deletedLendIds: [],
+  };
+}
+
 export type VerifiedOwner={id:string;email:string};
 export type WorkspaceStore={read(ownerId:string):Promise<unknown>;compareAndSave(ownerId:string,expected:unknown,next:unknown):Promise<'saved'|'already_saved'|'conflict'>};
 export type WorkspaceReply={status:number;body:Obj};
@@ -56,14 +74,15 @@ export async function handleWorkspace(owner:VerifiedOwner|null,body:unknown,stor
       try{validateNext(current,body.next,email);}catch{return reply(422,{error:'ledger_validation_failed'});}
       return reply(200,{result:await store.compareAndSave(owner.id,current,body.next)});
     }
-    if(!isObj(current)||typeof body.expectedHash!=='string'||await hash(current)!==body.expectedHash)return reply(200,{result:'conflict'});
+    if(typeof body.expectedHash!=='string'||await hash(current)!==body.expectedHash)return reply(200,{result:'conflict'});
     const patch=body.patch;
     if(!isObj(patch)||!Object.keys(patch).length||Object.keys(patch).some(k=>!['name','currency','dailyRefresh','category'].includes(k)))return reply(400,{error:'invalid_settings'});
-    const next={...current,owner:email,updatedAt:now};
-    if('name'in patch){if(typeof patch.name!=='string'||!patch.name.trim()||patch.name.trim().length>80||/[<>\x00-\x1f]/.test(patch.name))return reply(400,{error:'invalid_name'});next.profile={...current.profile,name:patch.name.trim()};}
+    const base = current === null ? emptyWorkspace(email) : current as Obj;
+    const next={...base,owner:email,updatedAt:now};
+    if('name'in patch){if(typeof patch.name!=='string'||!patch.name.trim()||patch.name.trim().length>80||/[<>\x00-\x1f]/.test(patch.name))return reply(400,{error:'invalid_name'});next.profile={...base.profile,name:patch.name.trim()};}
     if('currency'in patch){if(typeof patch.currency!=='string'||!/^[A-Z]{3}$/.test(patch.currency))return reply(400,{error:'invalid_currency'});next.currency=patch.currency;}
     if('dailyRefresh'in patch){if(typeof patch.dailyRefresh!=='boolean')return reply(400,{error:'invalid_daily_refresh'});next.dailyRefresh=patch.dailyRefresh;}
-    if('category'in patch){try{next.categories=applyCategoryChange(current,patch.category);}catch{return reply(422,{error:'category_change_rejected'});}}
+    if('category'in patch){try{next.categories=applyCategoryChange({categories:base.categories,transactions:base.transactions},patch.category);}catch{return reply(422,{error:'category_change_rejected'});}}
     if(new TextEncoder().encode(JSON.stringify(next)).length>2_000_000)return reply(413,{error:'workspace_too_large'});
     return reply(200,{result:await store.compareAndSave(owner.id,current,next)});
   }catch{return reply(409,{error:'workspace_review_required'});}

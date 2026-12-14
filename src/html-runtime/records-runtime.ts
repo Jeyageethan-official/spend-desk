@@ -7,6 +7,7 @@ import { finishModalExit } from './interaction-motion';
 import { commitRecordsM15, patchM15Rows } from './records-dom';
 import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
 import type { Transaction } from '../types/finance';
+import { getLocalDateString, getPresetRange } from '../lib/calculations';
 import { SpendDeskApplicationEngine } from './application-engine';
 import { completedPageFor, decorateCompletedNavigation, navigateCompletedPreview, navigateToAuthentication, openContextualTransactionAdd } from './cumulative-preview';
 import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboard-header';
@@ -17,7 +18,7 @@ type SourceRow = [number, string, 'Cash' | 'Card', number, string, string, strin
 type RecordsBridge = {
   root: HTMLElement;
   getRows(): SourceRow[];
-  replaceRows(rows: SourceRow[]): void;
+  replaceRows(rows: SourceRow[], resolvePeriod?: (period: string) => [string, string] | undefined): void;
   getDateRange(): { start: string; end: string };
   setDateRange(range: { start: string; end: string }): void;
   getSelected(): number[];
@@ -115,8 +116,15 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
       const signed = transaction.type === 'cash_added' ? transaction.amount : -transaction.amount;
       return [id, transaction.notes.trim() || transaction.category, transaction.paymentMethod === 'Card' ? 'Card' : 'Cash', signed, transaction.date, toSourceTime(transaction.time), transaction.category, iconFor(transaction), isInternalMovement(transaction), salaryEnabled(engine)?fundingLabel(transaction,ledger):undefined] as SourceRow;
     });
-    const signature = JSON.stringify(rows);
-    if (signature !== projectionSignature) { bridge.replaceRows(rows); projectionSignature = signature; }
+    const stage = engine.workspace.isStageWorkspace();
+    const signature = JSON.stringify([stage ? getLocalDateString() : null, rows]);
+    if (signature !== projectionSignature) {
+      bridge.replaceRows(rows, stage ? period => {
+        const range = getPresetRange(period.toLowerCase());
+        return range ? [range.startDate, range.endDate] : undefined;
+      } : undefined);
+      projectionSignature = signature;
+    }
     const main=root.querySelector<HTMLElement>('.workspace-inner');if(main)sourceFilter(main,engine,salaryFilter,v=>{salaryFilter=v;sync();});
   };
   const setDevice = () => bridge.setDevice(innerWidth <= 620 ? 'mobile' : innerWidth < 900 ? 'tablet' : 'desktop');

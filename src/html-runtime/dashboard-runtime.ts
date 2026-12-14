@@ -108,16 +108,16 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   };
   decorateShell();
 
-  // The approved dashboard is a data-backed local fixture, not a static
-  // screenshot. Project its period from the latest stored transaction: the
-  // untouched approved fixture therefore remains at 26 Nov 2026 (and matches
-  // its End-Money reference), while a newly recorded transaction advances the
-  // dashboard to that real record date.
   const projectionDate = () => {
+    const selected = workspaceDate();
+    if (selected) return selected;
+    if (engine.workspace.isStageWorkspace()) return getLocalDateString();
+
+    // Keep the approved local fixture anchored to its stored transaction dates.
     const dates = (engine.store.getState().workspace?.transactions || [])
       .map(transaction => transaction.date)
       .filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date));
-    return workspaceDate() || dates.sort().at(-1) || getLocalDateString();
+    return dates.sort().at(-1) || getLocalDateString();
   };
   const projectionMeta = (today: string) => {
     const now = new Date(today+'T12:00:00');
@@ -202,7 +202,11 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       if(income||salaryEnabled(engine))attachSource(form,mode.closest('.c1x-setting')!,income?'Add to':'Spend from',rec?.salarySource||'General');if(income)attachSalarySplit(form,amount,rec);
       if(!income&&salaryEnabled(engine)){const sr=form.querySelector<HTMLElement>('.sd-salary-source');if(sr)sr.hidden=rec?.salaryMovement==='external';}
     }
-    const date=form.querySelector<HTMLInputElement>('input[type=date]')!;if(!editing&&workspaceDate())date.value=workspaceDate()!;date.hidden=true;date.id='sd5date';date.insertAdjacentHTML('afterend',`<button type="button" class="sd5-date-trigger" data-form-date aria-label="Choose transaction date"><span>${prettyDate(date.value)}</span>${bridge.icon('Calendar')}</button>`);renderReceipt();amountState();
+    const date=form.querySelector<HTMLInputElement>('input[type=date]')!;if (!editing) {
+      const selected = workspaceDate();
+      if (selected || engine.workspace.isStageWorkspace()) date.value = selected || getLocalDateString();
+    }
+    date.hidden=true;date.id='sd5date';date.insertAdjacentHTML('afterend',`<button type="button" class="sd5-date-trigger" data-form-date aria-label="Choose transaction date"><span>${prettyDate(date.value)}</span>${bridge.icon('Calendar')}</button>`);renderReceipt();amountState();
   }
   function activeModal(){return $('.sd5-photo-card')||$('.sd5-calendar-layer .calendar')||$('.sd5-delete-dialog')||$('.c1x-sheet')||$('.sd5-record-sheet')||$('.overlay .dialog');}
   function enhance(){decorateShell();bridge.enhanceRecords();decorateDashboardBulk();enhanceForm();void chips();const modal=activeModal();

@@ -119,8 +119,27 @@ const nativeDashboardRuntime = {
  * immutable approved file at runtime, then exposes only the source closure's
  * data boundary to a TypeScript adapter. The approved source remains untouched.
  */
-const recordsBridge = `window.__spendDeskRecordsM15={root:r,getRows:()=>data.map(x=>[...x]),replaceRows:next=>{data=next.map(x=>[...x]);original=data.map(x=>[...x]);const latest=data.map(x=>x[4]).filter(Boolean).sort().at(-1);if(latest&&!customStart){today=latest;if(quick==='Today'){start=latest;end=latest}}render()},getDateRange:()=>({start:customStart,end:customEnd}),setDateRange:next=>{customStart=next.start;customEnd=next.end;start=next.start;end=next.end;quick='Custom';clearSelection();render()},getSelected:()=>selectedRows().map(x=>x[0]),startSelection:()=>{selecting=true;menu='';chosen.clear();updateSelection()},getDetail:()=>detail,getEditing:()=>editing,closeTransient:()=>{modal='';detail=null;editing=false;menu='';clearSelection();render()},toast,setDevice:next=>{device=next;collapsed=false;render()},setTheme:next=>{dark=next==='dark';render()}};`;
-const nativeSelectionRecordsBridge = `window.__spendDeskRecordsM15={root:r,getRows:()=>data.map(x=>[...x]),replaceRows:next=>{data=next.map(x=>[...x]);original=data.map(x=>[...x]);const latest=data.map(x=>x[4]).filter(Boolean).sort().at(-1);if(latest&&!customStart){today=latest;if(quick==='Today'){start=latest;end=latest}}render()},getDateRange:()=>({start:customStart,end:customEnd}),setDateRange:next=>{customStart=next.start;customEnd=next.end;start=next.start;end=next.end;quick='Custom';clearSelection();render()},getSelected:()=>selectedRows().map(x=>x[0]),startSelection:id=>{stopHold();suppress=false;if(id!=null){if(selecting)toggle(id);else enter(id)}else{selecting=true;menu='';chosen.clear();updateSelection()}},getDetail:()=>detail,getEditing:()=>editing,closeTransient:()=>{stopHold();clearTimeout(closeTimer);suppress=false;modal='';detail=null;editing=false;menu='';clearSelection();app().classList.remove('open');app().querySelector('.modal')?.remove();r.querySelector('.main').inert=false;sheet().inert=true;render()},toast,setDevice:next=>{device=next;collapsed=false;render()},setTheme:next=>{dark=next==='dark';render()}};`;
+const recordsProjection = `(next, resolvePeriod) => {
+  data = next.map(row => [...row]);
+  original = data.map(row => [...row]);
+  runtimePeriodRange = resolvePeriod;
+  if (resolvePeriod) {
+    [today] = periodRange('Today');
+    if (quick !== 'Custom') [start, end] = periodRange(quick);
+  } else {
+    const latest = data.map(row => row[4]).filter(Boolean).sort().at(-1);
+    if (latest && !customStart) {
+      today = latest;
+      if (quick === 'Today') start = end = latest;
+    }
+  }
+  render();
+}`;
+const recordsPeriodSource = /const periodRange=p=>([^;]*);/;
+const recordsPeriodReplacement = 'let runtimePeriodRange; const periodRange=p=>runtimePeriodRange?.(p) ?? ($1);';
+
+const recordsBridge = `window.__spendDeskRecordsM15={root:r,getRows:()=>data.map(x=>[...x]),replaceRows:${recordsProjection},getDateRange:()=>({start:customStart,end:customEnd}),setDateRange:next=>{customStart=next.start;customEnd=next.end;start=next.start;end=next.end;quick='Custom';clearSelection();render()},getSelected:()=>selectedRows().map(x=>x[0]),startSelection:()=>{selecting=true;menu='';chosen.clear();updateSelection()},getDetail:()=>detail,getEditing:()=>editing,closeTransient:()=>{modal='';detail=null;editing=false;menu='';clearSelection();render()},toast,setDevice:next=>{device=next;collapsed=false;render()},setTheme:next=>{dark=next==='dark';render()}};`;
+const nativeSelectionRecordsBridge = `window.__spendDeskRecordsM15={root:r,getRows:()=>data.map(x=>[...x]),replaceRows:${recordsProjection},getDateRange:()=>({start:customStart,end:customEnd}),setDateRange:next=>{customStart=next.start;customEnd=next.end;start=next.start;end=next.end;quick='Custom';clearSelection();render()},getSelected:()=>selectedRows().map(x=>x[0]),startSelection:id=>{stopHold();suppress=false;if(id!=null){if(selecting)toggle(id);else enter(id)}else{selecting=true;menu='';chosen.clear();updateSelection()}},getDetail:()=>detail,getEditing:()=>editing,closeTransient:()=>{stopHold();clearTimeout(closeTimer);suppress=false;modal='';detail=null;editing=false;menu='';clearSelection();app().classList.remove('open');app().querySelector('.modal')?.remove();r.querySelector('.main').inert=false;sheet().inert=true;render()},toast,setDevice:next=>{device=next;collapsed=false;render()},setTheme:next=>{dark=next==='dark';render()}};`;
 
 const sourceBody = (html: string) => html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] || '';
 const sourceStyles = (html: string) => [...html.matchAll(/<style[^>]*>[\s\S]*?<\/style>/gi)].map(match => match[0]).join('\n');
@@ -160,6 +179,7 @@ function transformRecordsSource(html: string): string {
     .replace("class=\"money ${x[3]>0?'green':'expense'}\"", "class=\"money sd-semantic-amount\" data-tone=\"${x[8]?'neutral':x[3]>0?'income':x[2]==='Card'?'digital':'expense'}\"")
     .replace('const original=[[1,', 'let original=[[1,')
     .replace("const today='2026-11-15'", "let today='2026-11-15'")
+    .replace(recordsPeriodSource, recordsPeriodReplacement)
     .replace('r.innerHTML=`<div class="switches">', 'const runtimeHtml=`<div class="switches">')
     .replace(";r.querySelector('.workspace').scrollTop=scroll;", ";if(window.__m15Commit)window.__m15Commit(r,runtimeHtml);else r.innerHTML=runtimeHtml;r.querySelector('.workspace').scrollTop=scroll;")
     .replaceAll("r.querySelector('.records').innerHTML=list()", "window.__m15List?window.__m15List(list()):r.querySelector('.records').innerHTML=list()")
@@ -244,7 +264,8 @@ const nativeRecordsRuntime = {
     html = fs.readFileSync(recordsReference, 'utf8');
     const liveCompatible = html
       .replace('const original=[[1,', 'let original=[[1,')
-      .replace("const today='2026-11-15'", "let today='2026-11-15'");
+      .replace("const today='2026-11-15'", "let today='2026-11-15'")
+      .replace(recordsPeriodSource, recordsPeriodReplacement);
     if (liveCompatible === html) throw new Error('Records live-data bridge anchors were not found in the approved source.');
     const patchable = liveCompatible
       .replace('r.innerHTML=`<div class="switches">', 'const runtimeHtml=`<div class="switches">')

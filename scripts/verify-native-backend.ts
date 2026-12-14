@@ -115,6 +115,21 @@ const nextHash=await snapshotHash(candidateSave.next);
 check('release candidate refuses settings owner or integration injection',(await handleWorkspace(accountA,{action:'settings',expectedHash:nextHash,patch:{owner:accountB.email,activeSheet:'foreign'}},workspaceStore)).status===400&&candidateWrites===1);
 check('release candidate refuses invalid monetary amount',(await handleWorkspace(accountA,{action:'save',expected:candidateSave.next,next:{...candidateSave.next,transactions:[{...tx,amount:-10}]}},workspaceStore)).status===422);
 check('release candidate settings preserves ledger and other account',(await handleWorkspace(accountA,{action:'settings',expectedHash:nextHash,patch:{name:'Synthetic User',currency:'LKR'}},workspaceStore,4)).body.result==='saved'&&sameSnapshot((accountRows.get(accountA.id) as any).transactions,candidateSave.next.transactions)&&sameSnapshot(accountRows.get(accountB.id),workspaceB));
+const newOwner = { ...owner, id: 'synthetic-new-owner', email: 'settings-first@example.invalid' };
+const emptyHash = await snapshotHash(null);
+const firstSettings = {
+  action: 'settings',
+  expectedHash: emptyHash,
+  patch: { name: 'New workspace', currency: 'USD', dailyRefresh: false, category: { op: 'add', id: 'cat-general', name: 'General', type: 'Income' } },
+};
+const firstSettingsResult = await handleWorkspace(newOwner, firstSettings, workspaceStore, 5);
+const settingsOnly = accountRows.get(newOwner.id) as typeof committed;
+check('candidate saves settings before the first transaction', firstSettingsResult.body.result === 'saved' && settingsOnly.profile.name === 'New workspace' && settingsOnly.profile.email === newOwner.email && settingsOnly.currency === 'USD' && settingsOnly.dailyRefresh === false && settingsOnly.categories[0]?.name === 'General');
+check('settings-first workspace uses normal empty ledger defaults', settingsOnly.transactions.length === 0 && settingsOnly.lendItems.length === 0 && sameSnapshot(settingsOnly.budgetConfig, initial.budget) && settingsOnly.activeSheet === null);
+check('settings for a stale empty workspace cannot overwrite the stored row', (await handleWorkspace(newOwner, firstSettings, workspaceStore, 6)).body.result === 'conflict' && sameSnapshot(accountRows.get(newOwner.id), settingsOnly));
+const settingsFirstDraft = { ...projectStageWorkspace(newOwner, settingsOnly), transactions: [tx] };
+const firstTransaction = buildStageCandidate(newOwner, settingsOnly, settingsFirstDraft, 7);
+check('first ledger save retains settings and leaves the other account unchanged', (await handleWorkspace(newOwner, { action: 'save', expected: settingsOnly, next: firstTransaction }, workspaceStore)).body.result === 'saved' && sameSnapshot(accountRows.get(newOwner.id), firstTransaction) && firstTransaction.currency === 'USD' && sameSnapshot(accountRows.get(accountB.id), workspaceB));
 check('release candidate declares external integration writes unavailable',(await handleWorkspace(accountA,{action:'capabilities'},workspaceStore)).body.integrations===false&&(await handleWorkspace(accountA,{action:'drive_upload'},workspaceStore)).status===400);
 const accessUser={id:'synthetic-a',email:'a@example.invalid'},accessOther={id:'synthetic-b',email:'b@example.invalid'};
 const caps={protocol:'workspace-v1',ownerId:accessUser.id,workspaceSave:true,settings:true,integrations:false};
