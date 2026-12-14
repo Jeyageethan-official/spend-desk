@@ -1,4 +1,5 @@
-import { adminClient, getConfig, googleAccessToken, withSecureDatabase } from '../_shared/googleSheetsSecure.ts';
+import { adminClient, getConfig, getQAGoogleConfig, googleAccessToken, withSecureDatabase } from './shared/googleSheetsSecure.ts';
+import { QA_ORIGIN } from './shared/qaGoogleOAuth.ts';
 import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
 import { validateStageLedger } from './validation.ts';
 import { applyCategoryChange } from './category-settings.ts';
@@ -8,7 +9,7 @@ const QA_ID='936f0933-b7af-4824-a12e-c2f8bfac7d79';
 const QA_EMAIL='spenddesk.qa@example.com';
 const origins=new Set(['https://spenddesk-staging-git-development-jeyageethan.vercel.app','https://spenddesk-staging.vercel.app','https://spenddesk-staging-l4akdy9f3-jeyageethan.vercel.app','https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app','https://spenddesk-staging-jeyageethan.vercel.app','http://localhost:3000']);
 type Kind='sheets'|'drive'|'telegram';
-type State={kind:Kind;resource_id:string|null;revision:string|null;state:'ready'|'busy'|'review';auto_enabled:boolean};
+type State={kind:Kind;resource_id:string|null;revision:string|null;state:'ready'|'busy'|'review';auto_enabled:boolean;confirmed_at?:Date|string|null};
 type Rows={transactions:Transaction[];lendItems:LendItem[]};
 type Obj=Record<string,any>;
 const canon=(v:any):string=>Array.isArray(v)?'['+v.map(canon).join(',')+']':v!==null&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v)??'null';
@@ -91,17 +92,17 @@ Deno.serve(async(req:Request)=>{
       if('category'in patch){try{next.categories=applyCategoryChange(current,patch.category);}catch{return reply({error:'category_change_rejected'},422);}}
       return reply({result:await cas(current,next)});
     }
-    const config=getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
+    const config=origin===QA_ORIGIN?getQAGoogleConfig(true):getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
     const db=adminClient(config);
-    const get=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`select kind,resource_id,revision,state,auto_enabled from private.spenddesk_qa_delivery where user_id=${QA_ID} and kind=${kind}`).rows[0]);
+    const get=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`select kind,resource_id,revision,state,auto_enabled,confirmed_at from private.spenddesk_qa_delivery where user_id=${QA_ID} and kind=${kind}`).rows[0]);
     const claim=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${QA_ID},${kind},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0]);
-    const finish=async(kind:Kind,state:'ready'|'review',resource:string|null,revision:string|null)=>withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state=${state},resource_id=${resource},revision=${revision},updated_at=now() where user_id=${QA_ID} and kind=${kind} and state='busy'`;});
+    const finish=async(kind:Kind,state:'ready'|'review',resource:string|null,revision:string|null,confirmed=false)=>withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state=${state},resource_id=${resource},revision=${revision},confirmed_at=case when ${confirmed} then now() else confirmed_at end,updated_at=now() where user_id=${QA_ID} and kind=${kind} and state='busy'`;});
     const setAuto=async(kind:Kind,enabled:boolean,revision:string|null)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,auto_enabled,revision) values(${QA_ID},${kind},${enabled},${revision}) on conflict(user_id,kind) do update set auto_enabled=excluded.auto_enabled,revision=case when excluded.kind='telegram' and excluded.auto_enabled then excluded.revision else private.spenddesk_qa_delivery.revision end,updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0]);
     const token=async()=>{const t=await googleAccessToken(db,QA_ID,config);if('error'in t)throw Error('google_reconnect_required');return t.token;};
     const link=async()=>{const r=await fetch(base+'/rest/v1/telegram_links?select=chat_id,alerts_enabled&user_id=eq.'+QA_ID,{headers:ah,redirect:'error'});if(!r.ok)throw Error('telegram_unavailable');const j=await r.json();return j[0]??null;};
     const status=async()=>{
       const [s,d,t,conn,l]=await Promise.all([get('sheets'),get('drive'),get('telegram'),withSecureDatabase(config,async c=>(await c.queryObject<{status:string}>`select status from private.google_sheets_connections where user_id=${QA_ID}`).rows[0]),link()]);
-      return {google:conn?.status??'disconnected',sheets:{state:s?.state??'ready',configured:!!s?.resource_id,auto:!!s?.auto_enabled,revision:s?.revision??null,url:s?.resource_id?'https://docs.google.com/spreadsheets/d/'+s.resource_id+'/edit':null},drive:{state:d?.state??'ready',available:!!d?.resource_id},telegram:{state:t?.state??'ready',linked:!!l,enabled:!!l?.alerts_enabled,auto:!!t?.auto_enabled}};
+      return {google:conn?.status??'disconnected',sheets:{state:s?.state??'ready',configured:!!s?.resource_id,auto:!!s?.auto_enabled,revision:s?.revision??null,confirmedAt:s?.confirmed_at??null,url:s?.resource_id?'https://docs.google.com/spreadsheets/d/'+s.resource_id+'/edit':null},drive:{state:d?.state??'ready',available:!!d?.resource_id,revision:d?.revision??null,confirmedAt:d?.confirmed_at??null},telegram:{state:t?.state??'ready',linked:!!l,enabled:!!l?.alerts_enabled,auto:!!t?.auto_enabled,confirmedAt:t?.confirmed_at??null}};
     };
     if(body.action==='status')return reply(await status());
     if(body.action==='sheets_setup'){
@@ -150,7 +151,7 @@ Deno.serve(async(req:Request)=>{
         }
         if(new TextEncoder().encode(JSON.stringify({requests})).length>900000)throw Error('mirror_too_large');
         await googleJson(endpoint+':batchUpdate',access,'POST',{requests});
-        await finish('sheets','ready',id,revision);return 'synced';
+        await finish('sheets','ready',id,revision,true);return 'synced';
       }catch{await finish('sheets','ready',id,locked.revision);return 'retry_required';}
     };
     const notify=async(current:any,revision:string)=>{
@@ -166,7 +167,7 @@ Deno.serve(async(req:Request)=>{
         const msg='[SpendDesk QA] Cloud records saved\nCash wallet: '+currency+' '+summary['Cash wallet']+'\nRemaining salary: '+currency+' '+summary['Total remaining salary']+'\nTransactions: '+rows(current).transactions.length+'\nLoan records: '+rows(current).lendItems.length;
         const res=await fetch('https://api.telegram.org/bot'+bot+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:String(l.chat_id),text:msg}),redirect:'error',signal:AbortSignal.timeout(20000)});
         const j=await res.json();if(!res.ok||j.ok!==true)throw Error('telegram_send_unconfirmed');
-        await finish('telegram','ready',null,revision);return 'sent';
+        await finish('telegram','ready',null,revision,true);return 'sent';
       }catch{await finish('telegram','review',null,revision);return 'review';}
     };
     if(body.action==='sheets_sync'||body.action==='after_save'){
@@ -188,7 +189,7 @@ Deno.serve(async(req:Request)=>{
         const boundary='sdqa-'+crypto.randomUUID();const metadata=JSON.stringify({name:'SpendDesk-QA-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',mimeType:'application/json'});
         const r=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'multipart/related; boundary='+boundary},body:'--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+metadata+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+data+'\r\n--'+boundary+'--',redirect:'error',signal:AbortSignal.timeout(30000)});
         const j=await r.json();if(!r.ok||typeof j.id!=='string'||!/^[A-Za-z0-9_-]{10,}$/.test(j.id))throw Error('drive_upload_unconfirmed');resource=j.id;
-        await finish('drive','ready',resource,body.expectedHash);return reply({uploaded:true});
+        await finish('drive','ready',resource,body.expectedHash,true);return reply({uploaded:true});
       }catch{await finish('drive','review',resource,locked.revision);return reply({error:'drive_upload_unconfirmed'},409);}
     }
     if(body.action==='drive_download'){
