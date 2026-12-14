@@ -1017,3 +1017,13 @@ html.sd-shell-modal-active #native-shell > .sd-auth-stage-bar{pointer-events:non
 #native-shell [data-pop="sync"][data-stage-sync="syncing"] svg,#native-shell [data-pop="sync"][data-stage-sync="checking"] svg{animation:sd-stage-spin .85s linear infinite}
 @keyframes sd-stage-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#ns-route-host button[data-sd-inline-busy="true"]::before,#native-shell [data-pop="sync"] svg{animation:none!important}}
+
+/* S4: compact, quiet status. Recovery buttons are shown only when needed. */
+#native-shell > .sd-auth-stage-bar{width:min(242px,calc(100vw - 24px));grid-template-columns:1fr;gap:9px;padding:13px;border-radius:17px;box-shadow:0 8px 28px #10251a18;transform-origin:top right;animation:sd-s4-enter 180ms cubic-bezier(.2,.7,.3,1)}
+#native-shell > .sd-auth-stage-bar > span{font-size:11px;padding:0;border:0;margin:0}
+.sd-s4-summary{display:flex;gap:10px;align-items:center;min-width:0;padding:2px 0 10px;border-bottom:1px solid var(--line)}
+.sd-s4-copy{display:grid;gap:3px;min-width:0}.sd-s4-copy strong{font-size:13px;font-weight:650;color:var(--ink)}.sd-s4-copy>span{font-size:11px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.sd-s4-mark{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%;color:var(--muted);background:var(--soft)}.sd-s4-mark svg{width:19px;height:19px}.sd-s4-mark[data-kind="success"]{color:var(--green,var(--accent));background:color-mix(in srgb,var(--green,var(--accent)) 12%,transparent)}.sd-s4-mark[data-kind="success"] svg{animation:sd-s4-check 200ms ease-out}.sd-s4-mark[data-kind="progress"] svg{animation:sd-stage-spin 1s linear infinite}.sd-s4-mark[data-kind="warning"]{color:var(--red,#a64d46)}
+#native-shell > .sd-auth-stage-bar>button{font-size:12px;border-radius:9px;min-height:35px;padding:7px 10px;transition:background 150ms,transform 100ms}#native-shell > .sd-auth-stage-bar>button:active:not(:disabled){transform:scale(.98)}
+@keyframes sd-s4-enter{from{opacity:0;transform:scale(.97) translateY(-3px)}to{opacity:1;transform:none}}@keyframes sd-s4-check{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#native-shell > .sd-auth-stage-bar,.sd-s4-mark svg{animation:none!important}#native-shell > .sd-auth-stage-bar>button{transition:none;transform:none!important}}
