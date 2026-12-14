@@ -3,7 +3,7 @@ export type ToastKind = 'success' | 'info' | 'warning' | 'error';
 /** Legacy callers provide an outcome flag, not a severity inferred from the word delete. */
 export function signatureKind(message: string, positive: boolean): ToastKind {
   const text=message.toLowerCase();
-  if (/fail|error|unable|could not|not found|invalid|cannot|can't|enter a valid|choose a valid|check the date range/.test(text)) return 'error';
+  if (/fail|error|unable|could not|not found|invalid|cannot|can't|not confirmed|enter a valid|choose a valid|check the date range/.test(text)) return 'error';
   if (/offline|disconnect|not connected|unavailable|insufficient|warning|interrupt|disabled|no remote service/.test(text)) return 'warning';
   if (!positive) return /isolated preview|local workspace|available when|preserved/.test(text)?'info':'error';
   return /sync|date selected|up to date/.test(text)?'info':'success';
@@ -19,7 +19,7 @@ export function showSignatureToast(root:HTMLElement,message:string,positive=true
   const timed=kind==='success'||kind==='info';
   if(current){
     if(!action&&(current.message===message||pending.some(x=>x.message===message)))return;
-    if(timed&&!action){pending.push({root,message,positive,kind});return;}
+    if(timed&&!action){if(!current.timed)return;pending.splice(0,pending.length,{root,message,positive,kind});return;}
     current.dispose();current=undefined;
   }
   const path=kind==='error'?paths.error:kind==='warning'?paths.warning:/delet|removed|cleared/.test(text)?paths.trash:/sync/.test(text)?paths.sync:/re-open/.test(text)?paths.undo:/export|backup/.test(text)?paths.download:/connected/.test(text)?paths.link:paths.check;
@@ -32,7 +32,7 @@ export function showSignatureToast(root:HTMLElement,message:string,positive=true
   if(document.documentElement.classList.contains('sd-shell-native-toplayer')&&typeof node.showPopover==='function'){
     node.setAttribute('popover','manual');try{node.showPopover();}catch{node.removeAttribute('popover');}
   }
-  const duration=action?.duration??4000;
+  const duration=action?.duration??2500;
   let frame=0,timeout=0,last=performance.now(),remaining=duration,hover=false,focus=false,closing=false;
   const ring=node.querySelector<SVGCircleElement>('.sd109-timer-ring');
   const dispose=()=>{cancelAnimationFrame(frame);clearTimeout(timeout);if(typeof node.hidePopover==='function'&&node.matches(':popover-open'))node.hidePopover();node.remove();};
