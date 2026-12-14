@@ -190,11 +190,11 @@ check('L3 unchanged manual mode and discarded inactive edits remain clean',!l3Di
 check('L3 enabling or disabling automatic backup requires explicit save',l3Dirty(l3Weekly,l3Saved)&&l3Dirty(l3Saved,l3Weekly));
 check('L3 compares active schedule fields and ignores irrelevant day',!l3Dirty(l3Weekly,l3Weekly)&&l3Dirty({...l3Weekly,time:'03:00'},l3Weekly)&&l3Dirty({...l3Weekly,day:'Friday'},l3Weekly)&&l3Dirty({...l3Weekly,network:'wifi'},l3Weekly)&&!l3Dirty({...l3Weekly,monthday:'15'},l3Weekly));
 check('L3 cancel restores saved draft and manual action is contextual',l3Source.includes('Manual backup only')&&l3Source.includes('l3Dirty(d,S.schedule)?')&&l3Source.includes("on?'Save schedule':'Save changes'")&&i6Source.includes("if(a==='cancelSchedule'&&page==='schedule'){draft=l3Draft();refresh();return}"));
-check('H5 uses rounded inset hover with no full-row blanket overlay',a44Css.includes('inset:3px 4px;z-index:-1;border-radius:8px')&&a44Css.includes('--sd-h5-hover')&&!a44Css.includes('inset 0 0 0 999px var(--sd-hover)'));
+check('H5 uses rounded hover with one geometry-token inset',a44Css.includes('inset:var(--sd-h5-block,3px) var(--sd-h5-inline,4px);z-index:-1;border-radius:var(--sd-h5-radius,8px)')&&a44Css.includes('--sd-h5-hover')&&!a44Css.includes('inset 0 0 0 999px var(--sd-hover)'));
 const h51Premium=await import('node:fs/promises').then(fs=>fs.readFile('src/html-runtime/premium-design-system.css','utf8'));
 check('H5.1 page hover targets sibling route host and actual Settings entries',!a44Css.includes('#native-shell #ns-route-host')&&a44Css.includes('#sc1 .group>button.entry')&&a44Css.includes(':root{--sd-h5-hover:'));
 check('H5.1 removes legacy rectangular integration hover override',!h51Premium.includes('background-color:var(--sd-hover)!important;')&&a44Css.includes('background-color:transparent!important;box-shadow:none!important;filter:none!important'));
-check('H5.2 grouped hover covers existing 14px and 16px horizontal gutters',a44Css.includes('--sd-h5-group-gutter:14px')&&a44Css.includes('--sd-h5-group-gutter:16px')&&a44Css.includes('inset-inline:calc(0px - var(--sd-h5-group-gutter,14px))'));
+check('H5.3 full card hover geometry is consumed by the original high-specificity selector',a44Css.includes('--sd-h5-group-gutter:14px')&&a44Css.includes('--sd-h5-group-gutter:16px')&&a44Css.includes('--sd-h5-inline:calc(0px - var(--sd-h5-group-gutter))')&&a44Css.includes('--sd-h5-block:0px')&&!a44Css.includes('inset-inline:calc(0px - var(--sd-h5-group-gutter,14px))'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
