@@ -10,3 +10,8 @@ html.dark .sd109-toast{--sd109-notice:#8DD3B9;--sd109-notice-bg:#19191C;--sd109-
 .sd109-toast[popover]{inset:auto;left:50%;bottom:24px;margin:0;overflow:visible}.sd109-toast[popover]::backdrop{background:transparent;pointer-events:none}@media(min-width:900px){.sd109-toast[popover]{left:calc(50% + 110px)}}@media(max-width:899px){.sd109-toast[popover]{bottom:calc(86px + env(safe-area-inset-bottom,0px))}}
 
 html:not([data-native-shell-preview]) .sd109-toast{left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px))}.sd109-toast-action{font:inherit;color:var(--sd109-notice);background:none;border:0;padding:10px 5px;cursor:pointer;min-height:44px}.sd109-toast-action:focus-visible{outline:2px solid var(--sd109-notice);border-radius:6px}.sd109-toast-action:disabled{opacity:.5}
+
+/* P2: quiet typography and movement; no spinning success icon or progress ring. */
+.sd109-toast{gap:9px;min-height:52px;min-width:min(240px,calc(100vw - 32px));border-radius:14px;padding:5px 6px 5px 12px;box-shadow:0 5px 18px #14251c15;font-weight:500;animation-duration:220ms}
+.sd109-toast .sd109-mark,.sd109-toast .sd109-mark svg{width:20px;height:20px}.sd109-toast .sd109-mark{flex-basis:20px}
+.sd109-toast .sd109-mark-draw{animation-duration:200ms;animation-delay:0ms}.sd109-toast .sd109-mark-spin,.sd109-toast .sd109-mark-lid{animation:none}.sd109-toast .sd109-timer-track,.sd109-toast .sd109-timer-ring{display:none}
