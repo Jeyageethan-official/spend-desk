@@ -543,6 +543,19 @@ async function start() {
         if(!button||button.disabled||qaToolsBusy){feedback('Action unavailable or already running.','warning');return;}
         button.click();
       };
+      const saveNativeSettingsDialog=()=>{
+        const source=window.__spendDeskSettingsC1?.snapshot();
+        const name=roots.settings.querySelector<HTMLInputElement>('#scname')?.value.trim();
+        if(!source||!name){feedback('Enter a name.','warning');return;}
+        if(source.page==='account'&&source.dialog==='profile'){saveSettingsFromPage({name});return;}
+        if(source.page==='categories'&&source.dialog==='addcat'&&(source.filter==='Income'||source.filter==='Expense')){
+          saveSettingsFromPage({category:{op:'add',id:'cat-'+crypto.randomUUID(),name,type:source.filter}});return;
+        }
+        if(source.page==='category'&&source.dialog==='rename'&&source.selected!==undefined){
+          saveSettingsFromPage({category:{op:'rename',id:String(source.selected),name}});return;
+        }
+        feedback('This setting is not connected yet.','warning');
+      };
       const stop=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
       const unavailable=(event:Event)=>{stop(event);feedback('This operation is not connected yet. No data was changed.','warning');};
       document.addEventListener('click',event=>{
@@ -557,7 +570,9 @@ async function start() {
           if(action==='go:integrations'){stop(event);setActive('integrations',true,true);return;}
           if(action==='signout'){stop(event);void signOut();return;}
           if(action==='profile'||action==='close')return;
-          if(action==='save'&&window.__spendDeskSettingsC1?.snapshot().page==='account'){stop(event);const field=roots.settings.querySelector<HTMLInputElement>('#scname');const name=field?.value.trim();if(name)saveSettingsFromPage({name});return;}
+          if(action==='save'){stop(event);saveNativeSettingsDialog();return;}
+          if(action==='addcat'||action==='rename'||action==='remove'){const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='categories'||source?.page==='category')return;unavailable(event);return;}
+          if(action==='confirmremove'){stop(event);const source=window.__spendDeskSettingsC1?.snapshot();if(source?.page==='category'&&source.dialog==='remove'&&source.selected!==undefined)saveSettingsFromPage({category:{op:'remove',id:String(source.selected)}});else feedback('No category selected.','warning');return;}
           if(action==='download'||action==='export'){stop(event);openTool('Encrypted backup');return;}
           if(action==='pick'||action==='restore'||action==='confirmrestore'){stop(event);openTool('Restore preview');return;}
           if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||['go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
@@ -581,7 +596,7 @@ async function start() {
         if(el.closest('#ns-settings')&&el.id==='sccurrency'&&el instanceof HTMLSelectElement){stop(event);const currency=el.value;el.value=engine.store.getState().settings.currency;saveSettingsFromPage({currency});}
         else if(el.closest('#ns-settings,#ns-integrations')&&el instanceof HTMLInputElement&&el.type==='file')unavailable(event);
       },true);
-      document.addEventListener('keydown',event=>{const el=event.target as HTMLElement;if(el.closest('#ns-settings')&&el.id==='scname'&&event.key==='Enter'){stop(event);if(el instanceof HTMLInputElement&&el.value.trim())saveSettingsFromPage({name:el.value.trim()});}},true);
+      document.addEventListener('keydown',event=>{const el=event.target as HTMLElement;if(el.closest('#ns-settings')&&el.id==='scname'&&event.key==='Enter'){stop(event);saveNativeSettingsDialog();}},true);
     }
     if(showDiagnostics)bar.append(sheetsPreview,backup,restore,telegram,alerts);
     shell.append(bar);
