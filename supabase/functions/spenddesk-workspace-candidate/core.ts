@@ -27,7 +27,10 @@ function validateNext(before:any,next:any,email:string){
   const mutable=new Set(['owner','updatedAt','transactions','lendItems','deletedTxIds','deletedLendIds']);
   const metadata=(x:Obj)=>Object.fromEntries(Object.entries(x).filter(([k])=>!mutable.has(k)));
   if(before&&!same(metadata(before),metadata(next)))throw Error('unrelated_settings_change');
-  if(!before&&(!isObj(next.profile)||next.profile.email!==email||next.activeSheet!==null||next.telegramAlertConfig?.enabled!==false))throw Error('invalid_new_workspace');
+  if(!before){
+    const keys=new Set(['version','owner','updatedAt','transactions','lendItems','deletedTxIds','deletedLendIds','profile','currency','dailyRefresh','categories','budgetConfig','alertPhone','telegramAlertConfig','activeSheet']);
+    if(Object.keys(next).some(k=>!keys.has(k))||!isObj(next.profile)||next.profile.email!==email||typeof next.profile.name!=='string'||next.profile.name.length>100||next.activeSheet!==null||next.alertPhone!==''||!same(next.telegramAlertConfig,{enabled:false,chatId:''})||next.currency!=='LKR'||next.dailyRefresh!==true)throw Error('invalid_new_workspace');
+  }
   validateStageLedger(rows(before,email),rows(next,email));
   if(new Set(next.transactions.map((x:any)=>x.id)).size!==next.transactions.length||new Set(next.lendItems.map((x:any)=>x.id)).size!==next.lendItems.length)throw Error('duplicate_records');
 }
@@ -56,7 +59,7 @@ export async function handleWorkspace(owner:VerifiedOwner|null,body:unknown,stor
     if(!isObj(current)||typeof body.expectedHash!=='string'||await hash(current)!==body.expectedHash)return reply(200,{result:'conflict'});
     const patch=body.patch;
     if(!isObj(patch)||!Object.keys(patch).length||Object.keys(patch).some(k=>!['name','currency','dailyRefresh','category'].includes(k)))return reply(400,{error:'invalid_settings'});
-    const next={...current,updatedAt:now};
+    const next={...current,owner:email,updatedAt:now};
     if('name'in patch){if(typeof patch.name!=='string'||!patch.name.trim()||patch.name.trim().length>80||/[<>\x00-\x1f]/.test(patch.name))return reply(400,{error:'invalid_name'});next.profile={...current.profile,name:patch.name.trim()};}
     if('currency'in patch){if(typeof patch.currency!=='string'||!/^[A-Z]{3}$/.test(patch.currency))return reply(400,{error:'invalid_currency'});next.currency=patch.currency;}
     if('dailyRefresh'in patch){if(typeof patch.dailyRefresh!=='boolean')return reply(400,{error:'invalid_daily_refresh'});next.dailyRefresh=patch.dailyRefresh;}
