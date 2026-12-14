@@ -745,6 +745,7 @@ async function start() {
           unavailable(event);return;
         }
         if(window.__spendDeskIntegrationsC1?.snapshot().page==='schedule'&&['Manual','Daily','Weekly','Monthly'].includes(b.dataset.mode||''))return;
+        if(window.__spendDeskIntegrationsC1?.snapshot().page==='schedule'&&b.dataset.sdSchedulePicker==='true')return;
         const actions:Record<string,string>={
           'connect:sheets':'Connect Google Sheets','connect:drive':'Connect Google Sheets','connect:telegram':'Connect Telegram',
           'disconnect:sheets':'Disconnect Google account','disconnect:drive':'Disconnect Google account',
