@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { handleWorkspace, type WorkspaceStore } from '../supabase/functions/spenddesk-workspace-candidate/core';
 import { readOnlySettingsAction } from '../src/html-runtime/stage-settings-access';
 import { nextDailyBackupAt, backupTick } from '../src/html-runtime/stage-backup-schedule';
 import { smartWalletOverview } from '../src/lib/smartWallets';
@@ -95,4 +96,23 @@ check('cross-route settings navigation and real sign-out remain available',readO
 check('read-only settings reject cloud writes and demo mutations',['save','addcat','rename','remove','confirmremove','pick','restore','reset','download','date:YYYY-MM-DD'].every(action=>readOnlySettingsAction('settings',action)==='deny'));
 check('read-only integrations reject connect, delivery, restore and schedule writes',['connect:sheets','backup','sync','restore','sessionBackupEnable','saveSchedule','reset','testMessage','disconnect:drive'].every(action=>readOnlySettingsAction('integrations',action)==='deny'));
 check('read-only supports local appearance and derived wallet navigation',readOnlySettingsAction('settings','appearance:Dark')==='navigate'&&readOnlySettingsAction('settings','wallet:smart-general')==='navigate'&&readOnlySettingsAction('settings','wallet:1')==='deny');
+const accountA={id:owner.id,email:owner.email},accountB={id:other.id,email:other.email};
+const workspaceB=buildStageCandidate(other,null,{...projectStageWorkspace(other,null),transactions:[{...tx,id:'other-income',amount:750}]},1);
+const accountRows=new Map<string,unknown>([[accountA.id,committed],[accountB.id,workspaceB]]);
+let candidateWrites=0,candidateReads=0;
+const workspaceStore:WorkspaceStore={read:async id=>{candidateReads++;return accountRows.get(id)??null;},compareAndSave:async(id,expected,next)=>{
+  candidateWrites++;const actual=accountRows.get(id)??null;if(sameSnapshot(actual,next))return 'already_saved';if(!sameSnapshot(actual,expected))return 'conflict';accountRows.set(id,JSON.parse(JSON.stringify(next)));return 'saved';
+}};
+const candidateSave={action:'save',expected:committed,next:buildStageCandidate(owner,committed,edited,2)};
+check('release candidate rejects unauthenticated request before database read',(await handleWorkspace(null,candidateSave,workspaceStore)).status===401&&candidateReads===0);
+check('release candidate rejects request-supplied account identifier',(await handleWorkspace(accountA,{...candidateSave,userId:accountB.id},workspaceStore)).status===400&&candidateReads===0);
+check('release candidate rejects foreign workspace payload',(await handleWorkspace(accountA,{...candidateSave,next:workspaceB},workspaceStore)).status===422&&candidateWrites===0);
+check('release candidate validates and saves verified owner ledger',(await handleWorkspace(accountA,candidateSave,workspaceStore)).body.result==='saved'&&sameSnapshot(accountRows.get(accountB.id),workspaceB));
+check('release candidate retry is idempotent',(await handleWorkspace(accountA,candidateSave,workspaceStore)).body.result==='already_saved'&&candidateWrites===1);
+check('release candidate refuses stale revision',(await handleWorkspace(accountA,{...candidateSave,next:{...candidateSave.next,updatedAt:3}},workspaceStore)).body.result==='conflict'&&candidateWrites===1);
+const nextHash=await snapshotHash(candidateSave.next);
+check('release candidate refuses settings owner or integration injection',(await handleWorkspace(accountA,{action:'settings',expectedHash:nextHash,patch:{owner:accountB.email,activeSheet:'foreign'}},workspaceStore)).status===400&&candidateWrites===1);
+check('release candidate refuses invalid monetary amount',(await handleWorkspace(accountA,{action:'save',expected:candidateSave.next,next:{...candidateSave.next,transactions:[{...tx,amount:-10}]}},workspaceStore)).status===422);
+check('release candidate settings preserves ledger and other account',(await handleWorkspace(accountA,{action:'settings',expectedHash:nextHash,patch:{name:'Synthetic User',currency:'LKR'}},workspaceStore,4)).body.result==='saved'&&sameSnapshot((accountRows.get(accountA.id) as any).transactions,candidateSave.next.transactions)&&sameSnapshot(accountRows.get(accountB.id),workspaceB));
+check('release candidate declares external integration writes unavailable',(await handleWorkspace(accountA,{action:'capabilities'},workspaceStore)).body.integrations===false&&(await handleWorkspace(accountA,{action:'drive_upload'},workspaceStore)).status===400);
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
