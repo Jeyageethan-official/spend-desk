@@ -372,6 +372,7 @@ async function start() {
     document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!bar.hidden){closeStageSyncPopover?.();syncTrigger.focus({preventScroll:true});}},true);
     const exit=document.createElement('button');exit.type='button';exit.textContent='Sign out';
     const renderStageNotice=()=>{
+      syncTrigger.dataset.stageSync=stageSyncLabel().toLowerCase();syncTrigger.setAttribute('aria-busy',String(saveBusy));
       if(!draft){notice.textContent=draftLockUnavailable?'Read only · Editing is available in another tab, or browser locking is unavailable. Close the editing tab and retry. Unsynced drafts remain protected.':'Read-only cloud preview';return;}
       const pending=journal?.hasDraft;
       const conflict=journal?.conflict||remoteChanged||saveConflict;
@@ -416,7 +417,8 @@ async function start() {
     };
     cloudSave.addEventListener('click',()=>void commitQA(true));
     const checkSync=document.createElement('button');checkSync.type='button';checkSync.textContent='Check sync status';
-    checkSync.addEventListener('click',async()=>{if(checkSync.disabled||stageInvalidated)return;checkSync.disabled=true;const done=beginProgress('Checking cloud status…');try{if(!navigator.onLine){feedback('Offline. Your local draft is retained.','warning');return;}if(draft){startRemoteWatch();}if(refreshIntegrationStatus)await refreshIntegrationStatus();feedback(journal?.hasDraft?'Pending changes · use Save to cloud when available.':'Cloud status checked.','info');}catch{feedback('Status not confirmed. Try again when online.','warning');}finally{done();checkSync.disabled=false;}});
+    let resolveRemoteCheck:((status:RemoteNotice)=>void)|undefined;
+    checkSync.addEventListener('click',async()=>{if(checkSync.disabled||stageInvalidated)return;checkSync.disabled=true;const done=beginProgress('Checking cloud status…');try{if(!navigator.onLine){feedback('Offline. Your local draft is retained.','warning');return;}if(!draft){feedback('Read-only session. Open an editing tab to sync.','warning');return;}if(saveBusy||signOutBusy){feedback('Cloud action already running.','info');return;}const status=await new Promise<RemoteNotice>(resolve=>{const timer=window.setTimeout(()=>{resolveRemoteCheck=undefined;resolve('unavailable');},15000);resolveRemoteCheck=value=>{window.clearTimeout(timer);resolveRemoteCheck=undefined;resolve(value);};startRemoteWatch();});if(stageInvalidated)return;if(refreshIntegrationStatus)await refreshIntegrationStatus();feedback(status==='current'?(journal?.hasDraft?'Pending changes · use Save to cloud when available.':'Cloud revision verified.'):status==='changed'?'Cloud changed. Review before editing.':'Cloud status not confirmed.',status==='current'?'info':'warning');}catch{feedback('Status not confirmed. Try again when online.','warning');}finally{done();checkSync.disabled=false;}});
     if(workspaceSave)autoSync=new StageAutoSync(()=>void commitQA(false));
     const exportButton=document.createElement('button');exportButton.type='button';exportButton.textContent='Export draft';exportButton.hidden=true;
     const discard=document.createElement('button');discard.type='button';discard.textContent='Discard draft';discard.hidden=true;
@@ -462,7 +464,7 @@ async function start() {
     }
     bar.append(heading,notice,checkSync);
     if(canUseQAIntegrations(workspaceAccess))bar.append(deliveryNotice);
-    const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,status=>{stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current')remoteChanged=false;renderStageNotice();});};
+    const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,status=>{stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current')remoteChanged=false;renderStageNotice();if(status!=='checking')resolveRemoteCheck?.(status);});};
     if(draft){bar.append(cloudSave,exportButton,discard,reload);engine.store.subscribe(renderStageNotice);
       startRemoteWatch();
       window.addEventListener('pagehide',()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();},{once:true});
@@ -644,8 +646,8 @@ async function start() {
       };
       const saveSettingsFromPage=(patch:Record<string,unknown>)=>{
         if(qaToolsBusy||stageInvalidated||saveBusy||signOutBusy)return;
-        qaToolsBusy=true;
-        void saveSettings(patch).catch(()=>{if(!stageInvalidated){deliveryNotice.textContent='Settings not confirmed. Save pending records or reload verified cloud data first.';feedback(deliveryNotice.textContent,'warning');}}).finally(()=>{qaToolsBusy=false;});
+        qaToolsBusy=true;const done=beginProgress('Saving settings…');
+        void saveSettings(patch).catch(()=>{if(!stageInvalidated){deliveryNotice.textContent='Settings not confirmed. Save pending records or reload verified cloud data first.';feedback(deliveryNotice.textContent,'warning');}}).finally(()=>{done();qaToolsBusy=false;});
       };
       addTool('QA profile settings',async()=>{
         requireClean();const w=current();const name=window.prompt('Profile display name',w.profile.name||'');if(name===null)return;
