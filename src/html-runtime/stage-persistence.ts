@@ -44,12 +44,14 @@ export function validatedQAStageTransport():StageTransport {
   };
 }
 /** Candidate transport only after the verified capability probe. Never calls QA delivery APIs. */
-export function validatedWorkspaceCandidateTransport():StageTransport{
+export function validatedWorkspaceCandidateTransport(
+  endpoint: 'spenddesk-workspace-candidate' | 'spenddesk-workspace-qa-canary' = 'spenddesk-workspace-candidate',
+):StageTransport{
   const c=stageClient();
   const currentOwner=async()=>{const {data,error}=await c.auth.getUser();if(error)throw error;return data.user?.id||null;};
   return {currentOwner,compareAndSave:async(owner,base,next)=>{
     if(await currentOwner()!==owner)throw Error('Account changed.');
-    const {data,error}=await c.functions.invoke('spenddesk-workspace-candidate',{body:{action:'save',expected:base,next}});
+    const {data,error}=await c.functions.invoke(endpoint,{body:{action:'save',expected:base,next}});
     if(error||!['saved','already_saved','conflict'].includes(data?.result))throw Error('Save not confirmed.');
     if(await currentOwner()!==owner)throw Error('Account changed.');
     return data.result as CommitResult;

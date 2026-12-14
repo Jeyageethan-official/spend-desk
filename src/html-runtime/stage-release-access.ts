@@ -7,8 +7,8 @@ export function candidateCapabilitiesMatch(ownerId:string,value:unknown):boolean
   const v=value as Record<string,unknown>;
   return v.protocol==='workspace-v1'&&v.ownerId===ownerId&&v.workspaceSave===true&&v.settings===true&&v.integrations===false;
 }
-export async function resolveWorkspaceAccess(user:VerifiedIdentity,enabled:boolean,probe:()=>Promise<unknown>,currentOwner:()=>Promise<string|null>):Promise<WorkspaceAccess>{
-  if(isQAIdentity(user))return 'qa';
+export async function resolveWorkspaceAccess(user:VerifiedIdentity,enabled:boolean,probe:()=>Promise<unknown>,currentOwner:()=>Promise<string|null>,preferQACandidate=false):Promise<WorkspaceAccess>{
+  if(isQAIdentity(user)&&!preferQACandidate)return 'qa';
   if(!enabled||!user.email?.trim())return 'local';
   try{
     if(await currentOwner()!==user.id)return 'local';

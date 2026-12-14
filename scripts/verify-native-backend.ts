@@ -146,3 +146,11 @@ check('candidate rejects session change during capability negotiation',await res
 check('external integrations remain strictly QA-only',!canUseQAIntegrations('candidate')&&!canUseQAIntegrations('local')&&canUseQAIntegrations('qa'));
 check('candidate capability response binds verified owner',(await handleWorkspace(accountA,{action:'capabilities'},workspaceStore)).body.ownerId===accountA.id);
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
+
+const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
+const qaOwner = async () => qaAccessOwner.id;
+const qaCapabilities = async () => ({...caps,ownerId:qaAccessOwner.id});
+assert.equal(await resolveWorkspaceAccess(qaAccessOwner,true,qaCapabilities,qaOwner),'qa');
+assert.equal(await resolveWorkspaceAccess(qaAccessOwner,true,qaCapabilities,qaOwner,true),'candidate');
+assert.equal(await resolveWorkspaceAccess(qaAccessOwner,true,async()=>{throw Error('not enrolled');},qaOwner,true),'local');
+console.log('3 scoped QA candidate access assertions passed.');

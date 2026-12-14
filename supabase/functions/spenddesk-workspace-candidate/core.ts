@@ -77,8 +77,8 @@ export async function handleWorkspace(owner:VerifiedOwner|null,body:unknown,stor
     if(typeof body.expectedHash!=='string'||await hash(current)!==body.expectedHash)return reply(200,{result:'conflict'});
     const patch=body.patch;
     if(!isObj(patch)||!Object.keys(patch).length||Object.keys(patch).some(k=>!['name','currency','dailyRefresh','category'].includes(k)))return reply(400,{error:'invalid_settings'});
-    const base = current === null ? emptyWorkspace(email) : current as Obj;
-    const next={...base,owner:email,updatedAt:now};
+    const base: Obj = current === null ? emptyWorkspace(email) : current as Obj;
+    const next: Obj = {...base,owner:email,updatedAt:now};
     if('name'in patch){if(typeof patch.name!=='string'||!patch.name.trim()||patch.name.trim().length>80||/[<>\x00-\x1f]/.test(patch.name))return reply(400,{error:'invalid_name'});next.profile={...base.profile,name:patch.name.trim()};}
     if('currency'in patch){if(typeof patch.currency!=='string'||!/^[A-Z]{3}$/.test(patch.currency))return reply(400,{error:'invalid_currency'});next.currency=patch.currency;}
     if('dailyRefresh'in patch){if(typeof patch.dailyRefresh!=='boolean')return reply(400,{error:'invalid_daily_refresh'});next.dailyRefresh=patch.dailyRefresh;}

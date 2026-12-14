@@ -1,4 +1,4 @@
-import { resolveWorkspaceAccess, canUseQAIntegrations, type WorkspaceAccess } from './stage-release-access';
+import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type WorkspaceAccess } from './stage-release-access';
 import { readOnlySettingsAction } from './stage-settings-access';
 import { nextDailyBackupAt, backupTick } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
@@ -218,6 +218,7 @@ async function start() {
   let stageInvalidated=false;
   let workspaceSave:StagePersistence|undefined;
   let workspaceAccess:WorkspaceAccess='local';
+  let candidateEndpoint: 'spenddesk-workspace-candidate' | 'spenddesk-workspace-qa-canary' = 'spenddesk-workspace-candidate';
   let saveBusy=false, saveUncertain=false, saveConflict=false, signOutBusy=false;
   let autoSync:StageAutoSync|undefined;
   const stageSyncLabel=()=>journal?.conflict||remoteChanged||saveConflict||saveUncertain?'Review':saveBusy?'Syncing':stageRemote==='offline'?'Offline':workspaceSave?(journal?.hasDraft?'Pending':stageRemote==='current'?'Synced':'Checking'):'Local only';
@@ -236,11 +237,15 @@ async function start() {
       try{
         stageOwner=loaded.user;stageBaseHash=await snapshotHash(loaded.remote);
         journal=new StageOfflineJournal(loaded.user,loaded.remote,stageBaseHash,localStorage);
-        workspaceAccess=await resolveWorkspaceAccess(loaded.user,import.meta.env.VITE_WORKSPACE_CANDIDATE==='true',async()=>{
-          const {data,error}=await stageClient().functions.invoke('spenddesk-workspace-candidate',{body:{action:'capabilities'}});
+        const qaCandidate = isQAIdentity(loaded.user)
+          && location.origin === 'https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app'
+          && new URLSearchParams(location.search).get('qaCandidate') === '1';
+        if (qaCandidate) candidateEndpoint = 'spenddesk-workspace-qa-canary';
+        workspaceAccess=await resolveWorkspaceAccess(loaded.user,qaCandidate || import.meta.env.VITE_WORKSPACE_CANDIDATE==='true',async()=>{
+          const {data,error}=await stageClient().functions.invoke(candidateEndpoint,{body:{action:'capabilities'}});
           if(error)throw error;return data;
-        },async()=>{const {data,error}=await stageClient().auth.getUser();if(error)throw error;return data.user?.id||null;});
-        if(workspaceAccess!=='local')workspaceSave=new StagePersistence(loaded.user,loaded.remote,workspaceAccess==='qa'?validatedQAStageTransport():validatedWorkspaceCandidateTransport());
+        },async()=>{const {data,error}=await stageClient().auth.getUser();if(error)throw error;return data.user?.id||null;},qaCandidate);
+        if(workspaceAccess!=='local')workspaceSave=new StagePersistence(loaded.user,loaded.remote,workspaceAccess==='qa'?validatedQAStageTransport():validatedWorkspaceCandidateTransport(candidateEndpoint));
         if(stageInvalidated){releaseLock?.();return;}
         engine.workspace.initializeDraft(loaded.user,journal.restore(loaded.workspace),loaded.remote);
         engine.workspace.setStageJournal(w=>journal!.save(w));
@@ -617,7 +622,7 @@ async function start() {
             if(workspaceAccess!=='candidate'||stageInvalidated)throw Error('Workspace unavailable');
             const {data:before,error:beforeError}=await stageClient().auth.getUser();
             if(beforeError||before.user?.id!==stageOwner?.id||stageInvalidated)throw Error('Account changed');
-            const {data,error}=await stageClient().functions.invoke('spenddesk-workspace-candidate',{body:{action:'settings',expectedHash:hash,patch}});
+            const {data,error}=await stageClient().functions.invoke(candidateEndpoint,{body:{action:'settings',expectedHash:hash,patch}});
             const {data:after,error:afterError}=await stageClient().auth.getUser();
             if(error||afterError||after.user?.id!==stageOwner?.id||stageInvalidated)throw Error('Settings not confirmed');
             v=data;
