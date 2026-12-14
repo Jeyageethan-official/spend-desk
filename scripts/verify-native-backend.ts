@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readOnlySettingsAction } from '../src/html-runtime/stage-settings-access';
 import { nextDailyBackupAt, backupTick } from '../src/html-runtime/stage-backup-schedule';
 import { smartWalletOverview } from '../src/lib/smartWallets';
 import { applyCategoryChange } from '../supabase/functions/spenddesk-qa-integrations/category-settings';
@@ -88,4 +89,10 @@ check('passed backup time schedules next day',nextDailyBackupAt(scheduleNow,'09:
 assert.throws(()=>nextDailyBackupAt(scheduleNow,'25:90'));check('invalid backup time rejected',true);
 check('backup waits before due time or without verified clean cloud state',backupTick(scheduleNow,scheduleDue,true,false)==='wait'&&backupTick(scheduleDue,scheduleDue,false,false)==='wait');
 check('due backup runs only when eligible and no competing operation',backupTick(scheduleDue,scheduleDue,true,false)==='run'&&backupTick(scheduleDue,scheduleDue,true,true)==='wait');
+check('read-only settings navigation remains available',['go:account','go:appearance','go:formats','go:categories','go:wallets','go:data','go:import','go:privacy','back'].every(action=>readOnlySettingsAction('settings',action)==='navigate'));
+check('read-only integrations navigation remains available',['go:sheets','go:drive','go:telegram','go:schedule','go:history','back'].every(action=>readOnlySettingsAction('integrations',action)==='navigate'));
+check('cross-route settings navigation and real sign-out remain available',readOnlySettingsAction('settings','go:integrations')==='integrations'&&readOnlySettingsAction('settings','signout')==='signout');
+check('read-only settings reject cloud writes and demo mutations',['save','addcat','rename','remove','confirmremove','pick','restore','reset','download','date:YYYY-MM-DD'].every(action=>readOnlySettingsAction('settings',action)==='deny'));
+check('read-only integrations reject connect, delivery, restore and schedule writes',['connect:sheets','backup','sync','restore','sessionBackupEnable','saveSchedule','reset','testMessage','disconnect:drive'].every(action=>readOnlySettingsAction('integrations',action)==='deny'));
+check('read-only supports local appearance and derived wallet navigation',readOnlySettingsAction('settings','appearance:Dark')==='navigate'&&readOnlySettingsAction('settings','wallet:smart-general')==='navigate'&&readOnlySettingsAction('settings','wallet:1')==='deny');
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
