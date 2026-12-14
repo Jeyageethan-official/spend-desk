@@ -164,8 +164,8 @@ check('S4 read-only and local-only state never assert a confirmed cloud save',sy
 const i6Source=await import('node:fs/promises').then(fs=>fs.readFile('vite.config.ts','utf8'));
 check('I6 preserves active spreadsheet actions and distinct sync button',i6Source.includes('i6-sheet-actions')&&i6Source.includes('Open spreadsheet')&&i6Source.includes('Spreadsheet settings')&&i6Source.includes('Change sheet')&&i6Source.includes('i6-primary-action'));
 check('I6 preserves Drive backup history and schedule',i6Source.includes('i6-backup-summary')&&i6Source.includes('Backup history & restore')&&i6Source.includes('Backup schedule'));
-check('A4.3 retains manual mode, repeat choices, day and time controls',i6Source.includes('a43-segments')&&i6Source.includes("['Daily','Weekly','Monthly']")&&i6Source.includes('data-sd-schedule-next')&&i6Source.includes("timefield('Backup time','time')")&&i6Source.includes("select('Day of month','monthday'"));
-check('I7 honestly labels session-only scheduling and retention',i6Source.includes('Scheduled backups run while SpendDesk is open and unlocked')&&i6Source.includes('Only the latest backup is listed here.'));
+check('A4.11 retains manual mode, repeat, day and time fields',i6Source.includes("select('Repeat','mode',['Daily','Weekly','Monthly'])")&&i6Source.includes("select('Day of month','monthday'")&&i6Source.includes("timefield('Time','time')")&&i6Source.includes("d.mode!=='Manual'"));
+check('A4.11 retains session-only backup warning',i6Source.includes('Backups run while SpendDesk is open and unlocked. Unlock again after reload or sign-out.'));
 const {backupNetworkEligible,backupNetworkSupported}=await import('../src/html-runtime/stage-backup-schedule');
 check('A4.3 Wi-Fi preference fails closed on unknown or non-Wi-Fi networks',!backupNetworkEligible('wifi',undefined)&&!backupNetworkEligible('wifi','cellular')&&!backupNetworkEligible('wifi','ethernet')&&backupNetworkEligible('wifi','wifi'));
 check('A4.3 unsupported browser cannot assert Wi-Fi-only capability',!backupNetworkSupported(undefined)&&!backupNetworkSupported('unknown')&&backupNetworkSupported('wifi')&&backupNetworkEligible('any',undefined));
@@ -177,6 +177,10 @@ const a44Drive=i6Source.split('\n').find(x=>x.includes('.replace(i6Drive,'))||''
 check('A4.4 auto backup uses a full row with separate visual switch',a44Schedule.includes('a43-switch')&&!a44Schedule.includes('role=\\"switch\\"')&&a44Css.includes('button.a43-auto{display:flex!important')&&a44Css.includes('width:100%!important'));
 check('A4.4 removes only Drive backup details row and retains history and restore',!a44Drive.includes("link('Backup details','go:contents'")&&a44Drive.includes('Backup history & restore'));
 check('A4.4 disconnect copy preserves shared-account impact and data safety',a44Runtime.includes('Sheets sync and Drive backups will stop. Existing records and Google files stay safe.'));
+const a411Picker=await import('node:fs/promises').then(fs=>fs.readFile('src/html-runtime/schedule-controls.ts','utf8'));
+check('A4.11 schedule editor removes duplicate next backup and retains Drive summary',!a44Schedule.includes('Next backup')&&a44Drive.includes("fact('Next backup',nextBackup())"));
+check('A4.11 time picker commits only through Done',a411Picker.includes("done.addEventListener('click',()=>commit(")&&a411Picker.includes('a411-time-columns')&&a411Picker.includes('draft[spec.key]=v'));
+check('A4.11 selection menus retain unavailable network options and focus handling',a411Picker.includes('b.disabled=opt.disabled')&&a411Picker.includes('dialog.showModal()')&&a411Picker.includes('pagehide'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
