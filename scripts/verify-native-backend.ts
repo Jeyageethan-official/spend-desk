@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { smartWalletOverview } from '../src/lib/smartWallets';
 import { applyCategoryChange } from '../supabase/functions/spenddesk-qa-integrations/category-settings';
 import { webcrypto } from 'node:crypto';
 import { projectStageWorkspace } from '../src/html-runtime/auth-stage';
@@ -62,4 +63,13 @@ check('unused category can be removed',applyCategoryChange(categoryFixture,{op:'
 for(const [label,patch] of [['used category removal blocked',{op:'remove',id:'cat-used'}],['used category rename blocked',{op:'rename',id:'cat-used',name:'Meals'}],['duplicate category blocked',{op:'add',id:'cat-new',name:' food ',type:'Expense'}],['invalid category type blocked',{op:'add',id:'cat-new',name:'Books',type:'unknown'}]] as const){
   assert.throws(()=>applyCategoryChange(categoryFixture,patch));check(label,true);
 }
+const generalWallets=smartWalletOverview([tx]);
+check('legacy cash wallet remains equal to existing cash balance',generalWallets[0].balance===1000&&generalWallets[1].balance===0&&generalWallets[2].balance===0);
+const salaryTx:Transaction={...tx,id:'salary',amount:10000,salarySource:'Salary',salaryCashAmount:3000,createdAt:2};
+const withdrawTx:Transaction={...tx,id:'withdraw',amount:2000,salarySource:'Salary',salaryMovement:'withdraw',createdAt:3};
+const digitalTx:Transaction={...tx,id:'card',amount:500,type:'card_expense',paymentMethod:'Card',salarySource:'Salary',createdAt:4};
+const wallets=smartWalletOverview([tx,salaryTx,withdrawTx,digitalTx]);
+check('salary bank withdrawal conserves funds across wallet balances',wallets[0].balance===1000&&wallets[1].balance===5000&&wallets[2].balance===4500);
+check('card spending is a metric not an additional available balance',wallets[3].balance===500&&wallets[3].metric==='spending');
+check('all smart wallets are read-only and empty ledger has zero amounts',smartWalletOverview([]).every(w=>w.readOnly&&w.balance===0));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
