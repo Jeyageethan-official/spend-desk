@@ -930,3 +930,13 @@ html.dark #ns-route-host [data-sd-clear-confirm],
   transform: rotate(180deg) !important;
   color: var(--sd-accent) !important;
 }
+
+/* P2 shared validation and confirmation surfaces. Only semantic markers are styled. */
+#ns-route-host .sd-native-confirm-card{border-radius:20px!important;animation-duration:220ms!important;background:var(--sd-surface)!important;color:var(--sd-ink)!important}
+#ns-route-host .sd-native-confirm-card h3{font-weight:650;letter-spacing:-.3px}
+#ns-route-host .sd-native-confirm-card p{color:var(--sd-ink-muted)}
+#ns-route-host .sd-native-confirm-actions button{min-height:44px;border-radius:11px}
+#ns-route-host :is(input,select,textarea)[aria-invalid="true"]{border-color:var(--sd-negative)!important}
+#ns-route-host .sd-inline-action-status{color:var(--sd-ink-muted);font-size:12px}
+#ns-route-host .sd-inline-action-status[data-tone="success"]{color:var(--sd-positive)}
+#ns-route-host .sd-inline-action-status[data-tone="error"]{color:var(--sd-negative)}
