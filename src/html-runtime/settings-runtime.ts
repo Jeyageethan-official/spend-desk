@@ -9,9 +9,10 @@ import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboar
 import { installContextualAddMenu, transactionAddItems } from './shared-contextual-add';
 import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
 import type { CategoryDef } from '../lib/storage';
+import { smartWalletOverview, type SmartWallet } from '../lib/smartWallets';
 
 type SourceCategory = { id: string | number; name: string; type?: string; used?: number; icon?: string };
-type SourceSnapshot = { profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; page: string; dialog?: string; filter?: string; selected?: string | number };
+type SourceSnapshot = { profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; wallets?: SmartWallet[]; page: string; dialog?: string; filter?: string; selected?: string | number };
 type SettingsBridge = {
   root: HTMLElement;
   snapshot: () => SourceSnapshot;
@@ -142,6 +143,7 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       profile: state.workspace?.profile || { name: 'My Wallet', email: '', avatar: null },
       appearance: sourceAppearance(preference),
       currency: state.settings.currency || 'LKR',
+      wallets: smartWalletOverview(state.workspace?.transactions || []),
       categories: toSourceCategories(state.workspace?.categories || []).map(category=>({...category,used:state.workspace?.transactions.filter(tx=>tx.category.trim().toLowerCase()===category.name.trim().toLowerCase()).length||0})),
     });
     bridge.setTheme(resolveTheme(preference) === 'dark' ? 'Dark' : 'Light');
