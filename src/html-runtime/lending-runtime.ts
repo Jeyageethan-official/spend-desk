@@ -433,7 +433,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     if(list.dataset.groupSignature===key&&list.querySelector('.sd-record-date'))return;list.dataset.groupSignature=key;
     const groups=new Map<string,HTMLButtonElement[]>();for(const entry of entries){const row=data.get(Number(entry.dataset.record));if(!row)continue;const k=(row.name.trim().toLocaleLowerCase()||'record-'+row.id)+'|'+row.type+'|'+row.phone.trim();const items=groups.get(k)||[];items.push(entry);groups.set(k,items);}
     const dateOf=(item:HTMLButtonElement)=>data.get(Number(item.dataset.record))!.date;for(const entry of entries){const r=data.get(Number(entry.dataset.record));if(r)entry.dataset.loanTone=r.type==='Lent'?'lent':'borrowed';}
-    const dateHead=(day:string)=>{const h=document.createElement('div');h.className='sd-record-date';h.textContent=new Date(day+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});return h;};
+    const dateHead=(day:string)=>{const h=document.createElement('div');h.className='sd-record-date';h.textContent=window.__sdFormatDate?window.__sdFormatDate(day):new Date(day+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});return h;};
     const previousOpen=new Set([...list.querySelectorAll<HTMLDetailsElement>('.sd-person-group[open]')].map(x=>x.dataset.person));
     const sorted=[...groups.entries()].map(([k,items])=>[k,items.sort((a,b)=>dateOf(b).localeCompare(dateOf(a)))] as const).sort((a,b)=>dateOf(b[1][0]).localeCompare(dateOf(a[1][0])));
     const frag=document.createDocumentFragment();let day='';let card:HTMLElement|null=null;
