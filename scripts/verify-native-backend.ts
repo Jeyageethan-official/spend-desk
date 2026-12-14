@@ -2,7 +2,7 @@ import { syncPresentation } from '../src/html-runtime/stage-sync-presentation';
 import assert from 'node:assert/strict';
 import { resolveWorkspaceAccess, candidateCapabilitiesMatch, canUseQAIntegrations } from '../src/html-runtime/stage-release-access';
 import { handleWorkspace, type WorkspaceStore } from '../supabase/functions/spenddesk-workspace-candidate/core';
-import { readOnlySettingsAction } from '../src/html-runtime/stage-settings-access';
+import { readOnlySettingsAction, verifiedSignInMethod } from '../src/html-runtime/stage-settings-access';
 import { nextDailyBackupAt, nextScheduledBackupAt, backupTick } from '../src/html-runtime/stage-backup-schedule';
 import { smartWalletOverview } from '../src/lib/smartWallets';
 import { applyCategoryChange } from '../supabase/functions/spenddesk-qa-integrations/category-settings';
@@ -200,6 +200,10 @@ const p22Runtime=await import('node:fs/promises').then(fs=>fs.readFile('src/html
 check('P2.2 transaction chooser only uses the unified surface and SMS separator',p22Runtime.includes('const signature = items === transactionAddItems')&&p22Runtime.includes('sd-p22-add')&&p22Runtime.includes("item.action === 'bank-sms'")&&p22Runtime.includes('role="separator"')&&p22CSS.includes('width:min(220px,calc(100% - 28px))'));
 check('P2.2 uses semantic matte tri-tone colors and matching icon tiles in both themes',p22CSS.includes('var(--sd-income,var(--p22-cash))')&&p22CSS.includes('var(--sd-expense,var(--p22-expense))')&&p22CSS.includes('var(--sd-digital,var(--p22-reader))')&&p22CSS.includes('--p22-reader-soft:#e1e8ed')&&p22CSS.includes('--p22-reader-soft:#253442')&&p22CSS.includes('.sd-b2-action:is(.cash,.expense,.reader) .sd-b2-icon'));
 check('P2.2 retains precise unfold and reverse close with reduced-motion and duplicate-click protection',p22CSS.includes('sd-p22-unfold 330ms')&&p22CSS.includes('sd-p22-fold 200ms')&&p22CSS.includes('prefers-reduced-motion:reduce')&&p22Runtime.includes('signature ? 200 : 280')&&p22Runtime.includes('if (closing) return;'));
+check('Settings displays the verified email or Google authentication provider',verifiedSignInMethod({provider:'email'})==='Email'&&verifiedSignInMethod({provider:'google'})==='Google');
+check('Settings fails closed for absent, unsupported or ambiguous provider metadata',[null,undefined,{},'Google',{provider:'github'},{providers:['google','email']}].every(value=>verifiedSignInMethod(value)==='Unknown'));
+check('Settings email recovery requires confirmation, verified owner and verified email provider',a44Runtime.includes("title:'Send password reset link?'")&&a44Runtime.includes("user.id!==stageOwner?.id||verifiedSignInMethod(user.app_metadata)!=='Email'")&&a44Runtime.includes("resetPasswordForEmail(user.email,{redirectTo:stageUrl('auth',true).href})")&&a44Runtime.includes("if(!canUseQAIntegrations(workspaceAccess)){feedback('Password recovery"));
+check('Settings account access uses the verified provider and separate Google security destination',i6Source.includes('if(next.method)S.method=next.method')&&a44Runtime.includes("signInMethod:verifiedSignInMethod(stageRemoteBase?.user.app_metadata)")&&a44Runtime.includes("window.open('https://myaccount.google.com/security','_blank','noopener,noreferrer')"));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
