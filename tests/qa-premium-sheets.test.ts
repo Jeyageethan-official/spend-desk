@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {MIRROR_TABS} from '../supabase/functions/spenddesk-qa-integrations/mirror.ts';
+import {planOwnedPremiumInstallation,PREMIUM_CATEGORY_CAPACITY} from '../supabase/functions/spenddesk-qa-integrations/premium-install.ts';
+import {planFullPremiumRefresh} from '../supabase/functions/spenddesk-qa-integrations/premium-full-refresh.ts';
+import {assertPremiumOwnership} from '../supabase/functions/spenddesk-qa-integrations/premium-ownership.ts';
+import {salaryMonthProjection} from '../supabase/functions/spenddesk-qa-integrations/premium-salary.ts';
+import {lendingProjection} from '../supabase/functions/spenddesk-qa-integrations/premium-lending.ts';
+import {literalCell} from '../supabase/functions/spenddesk-qa-integrations/premium-format.ts';
+import type {Transaction,LendItem} from '../supabase/functions/spenddesk-qa-integrations/finance.ts';
+const today='2026-12-15',stamp=today+'T00:00:00Z',resource='fixture-spreadsheet-id',identity='a'.repeat(32);
+const tx:Transaction={id:'income',date:'2026-12-01',type:'cash_added',category:'Income / Top-up',amount:85000,paymentMethod:'Cash',notes:'',createdAt:1,salarySource:'Salary',salaryCashAmount:85000};
+const expense:Transaction={id:'food',date:'2026-12-02',type:'cash_expense',category:'Food',amount:25000,paymentMethod:'Cash',notes:'=1+1',createdAt:2,salarySource:'Salary'};
+const w={transactions:[tx,expense],lendItems:[] as LendItem[]};
+function book():any{return {spreadsheetId:resource,sheets:[...MIRROR_TABS.map((title,i)=>({properties:{title,sheetId:100+i,gridProperties:{rowCount:1000,columnCount:30}}})),{properties:{title:'Personal notes',sheetId:77,gridProperties:{rowCount:10,columnCount:10}}}]};}
+function installed():any{
+ const b=book(),plan=planOwnedPremiumInstallation(w,b,resource,identity,today,stamp);
+ for(const r of plan.requests as any[]){
+  if(r.addSheet)b.sheets.push({properties:r.addSheet.properties});
+  if(r.createDeveloperMetadata){const m=r.createDeveloperMetadata.developerMetadata,target=m.location.spreadsheet?b:b.sheets.find((s:any)=>s.properties.sheetId===m.location.sheetId);(target.developerMetadata??=[]).push(m);}
+ }
+ return b;
+}
+test('salary usage reconciles and does not double count cash balance',()=>{
+ const p=salaryMonthProjection(w.transactions,'2026-12',today);
+ assert.equal(p.earned,85000);assert.equal(p.used,25000);assert.equal(p.remaining,60000);assert.equal(p.cash+p.bank,p.remaining);
+});
+test('untrusted formula-like text stays literal',()=>assert.deepEqual(literalCell('=1+1'),{userEnteredValue:{stringValue:'=1+1'}}));
+test('empty workspace can install with four visible reports and hidden helper',()=>{
+ const plan=planOwnedPremiumInstallation({transactions:[],lendItems:[]},book(),resource,identity,today,stamp);
+ const adds=(plan.requests as any[]).filter(r=>r.addSheet).map(r=>r.addSheet.properties);
+ assert.equal(adds.length,5);assert.equal(adds.filter(p=>p.hidden).length,1);
+ assert.equal(plan.categoryCapacity,PREMIUM_CATEGORY_CAPACITY);
+});
+test('install refuses existing reserved name and ID',()=>{
+ for(const properties of [{sheetId:99,title:'dashboard'},{sheetId:204,title:'Personal'}]){
+  const b=book();b.sheets.push({properties:{...properties,gridProperties:{rowCount:10,columnCount:10}}});
+  assert.throws(()=>planOwnedPremiumInstallation(w,b,resource,identity,today,stamp));
+ }
+});
+test('refresh checks metadata and never writes user sheet or selector values',()=>{
+ const b=installed();
+ assertPremiumOwnership(b,resource,identity);
+ const plan=planFullPremiumRefresh(w,b,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY);
+ for(const r of plan.requests as any[]){
+  const op=Object.values(r)[0] as any;
+  assert.notEqual(op.range?.sheetId??op.properties?.sheetId,77);
+  if(r.updateCells&&[200,202].includes(op.range.sheetId))assert.equal(op.range.startRowIndex,2);
+ }
+ b.sheets.find((s:any)=>s.properties.sheetId===204).developerMetadata=[];
+ assert.throws(()=>planFullPremiumRefresh(w,b,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY));
+});
+test('partial and overdue loan values reconcile',()=>{
+ const l:LendItem={id:'loan',personName:'Fixture',thingsOrReason:'Test',amount:10000,settledAmount:3000,type:'lent',status:'pending',date:'2026-12-01',dueDate:'2026-12-10',createdAt:1};
+ const p=lendingProjection({transactions:[],lendItems:[l]},today);
+ assert.equal(p.lent.total,10000);assert.equal(p.lent.paid,3000);assert.equal(p.lent.remaining,7000);assert.equal(p.lent.records[0].displayStatus,'Overdue');
+});
