@@ -13,6 +13,7 @@ import {planCalculationRefresh} from './premium-refresh.ts';
 import {dashboardFilterRequests,salaryFilterRequests} from './premium-filters.ts';
 import {salaryKpiBindings,salaryHistoryBindings,dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
 import {assertPremiumInstallAvailable,ownershipRequests} from './premium-ownership.ts';
+export const PREMIUM_CATEGORY_CAPACITY=64;
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type Sheet={properties:{sheetId:number;title:string;hidden?:boolean;gridProperties?:{rowCount:number;columnCount:number}}};
 export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,syncedAt:string){
@@ -47,8 +48,8 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  requests.push({addSheet:{properties:{...CALC_TAB,hidden:true,gridProperties:{rowCount:refresh.rowCount,columnCount:34}}}});
  for(const p of plans)requests.push(...p.requests);
  // Replace only the initial category regions, preserving all neighbouring panels.
- const slots=Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size);
- if(slots>500)throw Error('category_slot_limit');
+ const slots=PREMIUM_CATEGORY_CAPACITY;
+ if(new Set(w.transactions.map(t=>t.category||'Other')).size>slots)throw Error('category_capacity_upgrade_required');
  for(const [id,start,cols] of [[200,25,[1,5,7,9]],[202,56,[10,15,19]]] as const){
   const count=slots;
   const range=grid(id,start,start+count,cols[0],cols[cols.length-1]);
@@ -75,5 +76,5 @@ export function planOwnedPremiumInstallation(w:Workspace,book:Parameters<typeof 
  const plan=planPremiumInstallation(w,book.sheets,today,syncedAt);
  const requests=[...plan.requests,...ownershipRequests(resourceId,installationId)];
  checkRequestBudget(requests);
- return {...plan,requests,categoryCapacity:Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size)};
+ return {...plan,requests,categoryCapacity:PREMIUM_CATEGORY_CAPACITY};
 }
