@@ -6,7 +6,7 @@ import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRe
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
-import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus } from './stage-backup-alerts';
+import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl } from './auth-stage';
@@ -576,35 +576,40 @@ async function start() {
       const dialog=document.createElement('dialog');dialog.className='sd-stage-password-dialog';
       const form=document.createElement('form');form.method='dialog';
       const heading=document.createElement('strong');heading.textContent=creating?'Create encrypted backup':'Unlock backup';
-      const label=document.createElement('label');label.textContent='Backup password';const input=document.createElement('input');input.type='password';input.required=true;input.minLength=12;input.maxLength=1024;input.autocomplete='off';label.append(input);
       form.append(heading);
       if(uploadToDrive){
         const description=document.createElement('small');
         description.textContent='Save an encrypted copy to Google Drive.';
         form.append(description);
       }
-      form.append(label);
-      const passwordTools=document.createElement('div');
-      const visibility=document.createElement('button');visibility.type='button';visibility.textContent='Show password';
-      const showPassword=(visible:boolean)=>{input.type=visible?'text':'password';visibility.textContent=visible?'Hide password':'Show password';};
+      const label=document.createElement('label');label.htmlFor='sd-backup-password';label.textContent='Backup password';
+      const field=document.createElement('div');field.className='sd-backup-password-field';
+      const input=document.createElement('input');input.id=label.htmlFor;input.type='password';input.required=true;
+      input.minLength=minimumBackupPasswordLength;input.maxLength=1024;input.autocomplete='off';input.spellcheck=false;
+      const visibility=document.createElement('button');visibility.className='sd-backup-password-visibility';visibility.type='button';
+      const showPassword=(visible:boolean)=>{
+        input.type=visible?'text':'password';
+        visibility.setAttribute('aria-label',visible?'Hide password':'Show password');
+        visibility.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>${visible?'<path d="m3 3 18 18"/>':''}</svg>`;
+      };
+      showPassword(false);
       visibility.onclick=()=>showPassword(input.type==='password');
+      field.append(input,visibility);form.append(label,field);
       if(creating){
         const hint=document.createElement('small');
-        hint.textContent='Use 12+ characters or generate a password. Save it for restore.';
+        hint.id='sd-backup-password-hint';hint.textContent='Use four digits or a longer password. Longer is safer.';
+        input.setAttribute('aria-describedby',hint.id);
         form.append(hint);
-        const generate=document.createElement('button');generate.type='button';generate.textContent='Generate password';
-        generate.onclick=()=>{
-          const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-          input.value=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>alphabet[byte%alphabet.length]).join('');
-          showPassword(true);input.focus();input.select();
-        };
-        passwordTools.append(generate);
       }
-      passwordTools.append(visibility);form.append(passwordTools);
-      const controls=document.createElement('div');const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';const ok=document.createElement('button');ok.type='submit';ok.textContent=uploadToDrive?'Back up':creating?'Export':'Preview';controls.append(cancel,ok);form.append(controls);dialog.append(form);document.body.append(dialog);
+      const controls=document.createElement('div');const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';const ok=document.createElement('button');ok.type='submit';ok.textContent=creating?'Continue':'Preview';controls.append(cancel,ok);form.append(controls);dialog.append(form);document.body.append(dialog);
       let result:string|null=null;
       cancel.onclick=()=>dialog.close();
-      form.onsubmit=event=>{event.preventDefault();if(input.value.length<12)return;result=input.value;dialog.close();};
+      input.oninput=()=>input.setCustomValidity('');
+      form.onsubmit=event=>{
+        event.preventDefault();
+        if(!validBackupPassword(input.value)){input.setCustomValidity('Use four digits or a longer backup password.');input.reportValidity();return;}
+        result=input.value;dialog.close();
+      };
       dialog.addEventListener('close',()=>{input.value='';dialog.remove();resolve(stageInvalidated?null:result);},{once:true});try{dialog.showModal();}catch{dialog.remove();resolve(null);}
     });
     backup.addEventListener('click',async()=>{if(stageInvalidated||backup.disabled)return;

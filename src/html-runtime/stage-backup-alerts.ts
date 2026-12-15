@@ -25,8 +25,12 @@ function validateRows(user:Owner,base:CloudWorkspace|null,rows:Rows){
 const b64=(a:Uint8Array)=>{let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s);};
 const unb64=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const aad=enc.encode('SpendDesk ledger backup v1 / PBKDF2-SHA256 / AES-256-GCM');
+export const minimumBackupPasswordLength=4;
+export function validBackupPassword(password:string):boolean{
+  return password.length>minimumBackupPasswordLength&&password.length<=1024||/^[0-9]{4}$/.test(password);
+}
 async function key(password:string,salt:Uint8Array<ArrayBuffer>,usage:KeyUsage){
-  if(password.length<12||password.length>1024)throw Error('Use a backup passphrase of 12–1024 characters.');
+  if(!validBackupPassword(password))throw Error('Use four digits or a longer backup password.');
   const material=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:310000},material,{name:'AES-GCM',length:256},false,[usage]);
 }
