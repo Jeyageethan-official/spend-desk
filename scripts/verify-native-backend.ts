@@ -215,6 +215,16 @@ check('B1 subsequent ledger save preserves profile photo and date preference',bu
 check('B1 profile draft remains local until explicit Save and date changes are QA origin gated',a44Runtime.includes('source.profileDraft?.busy')&&a44Runtime.includes('patch.avatar=photo')&&a44Runtime.includes('saveSettingsFromPage({dateFormat:format},b)')&&a44Runtime.includes('const extendedQASettings=()=>canUseQAIntegrations(workspaceAccess)&&location.origin===')&&i6Source.includes("profileDraft:dialog==='profile'"));
 check('B1 protected category validation and unchanged currency guard are connected',a44Runtime.includes('This category is protected or used by existing records.')&&a44Runtime.includes('This category name already exists.')&&a44Runtime.includes('if(currency===previous)return;'));
 check('B1 backup uses encrypted ledger scope and protected restore confirmation',a44Runtime.includes("title:'Export encrypted ledger backup?'")&&a44Runtime.includes("title:'Review restore'")&&a44Runtime.includes("title:'Replace current records?'")&&i6Source.includes('Download an encrypted ledger backup'));
+const tgPrefs=await import('../supabase/functions/spenddesk-qa-integrations/telegram-preferences');
+const tgCounts={transactions:3,loans:2},tgAmounts={currency:'LKR',cash:98765,salary:12345};
+for(const language of ['English','தமிழ்'] as const){
+ const hidden=tgPrefs.telegramSummary({amounts:false,language},tgCounts,tgAmounts);
+ const visible=tgPrefs.telegramSummary({amounts:true,language},tgCounts,tgAmounts);
+ check('B2.1 Telegram '+language+' hidden amounts contain no financial amounts or currency',!hidden.includes('98765')&&!hidden.includes('12345')&&!hidden.includes('LKR'));
+ check('B2.1 Telegram '+language+' explicitly enabled amounts are present',visible.includes('LKR 98765')&&visible.includes('LKR 12345'));
+}
+check('B2.1 Telegram preference validation only accepts one allowed typed field',[{amounts:true},{amounts:false},{language:'English'},{language:'தமிழ்'}].every(tgPrefs.validTelegramPreference)&&[null,{},[],{amounts:'true'},{language:'Other'},{amounts:false,language:'English'},{chatId:'other'}].every(x=>!tgPrefs.validTelegramPreference(x)));
+check('B2.1 Telegram UI confirms enabling amounts and verifies saved preferences',a44Runtime.includes("title:'Include financial amounts?'")&&a44Runtime.includes("qaInvoke('telegram_preferences',{patch})")&&a44Runtime.includes('verified.telegram.amounts!==patch.amounts'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
