@@ -66,6 +66,38 @@ export function salaryCategoryBindings(slots:number){
  for(let i=0;i<slots;i++){
   requests.push(formula(202,56+i,10,'=IFNA(INDEX('+query+','+(i+1)+',1),"")'));
   requests.push(formula(202,56+i,15,'=IFNA(INDEX('+query+','+(i+1)+',2),"")'));
+  requests.push(formula(202,56+i,17,'=IFERROR(IF(P'+(57+i)+'="","",SPARKLINE(P'+(57+i)+',{"charttype","bar";"max",MAX(1,SUM($P$57:$P
+ }
+ checkRequestBudget(requests);return requests;
+}
+/** Dashboard category source uses numeric dates and already classified ordinary spending. */
+export function dashboardCategorySnapshot(w:Workspace){
+ const p=buildSheetsPreview(w);if(p.warnings.length)throw Error('ledger_review');
+ const byDay=new Map<string,Map<string,number>>();
+ for(const r of p.tabs[0].rows.slice(1)){const n=Number(r[15])+Number(r[16]);if(!n)continue;const d=String(r[1]),name=String(r[4]||'Other');serial(d);const cats=byDay.get(d)||new Map<string,number>();cats.set(name,round((cats.get(name)||0)+n));byDay.set(d,cats);}
+ const rows:ReportCell[][]=[['Date','Category','Spending']];
+ for(const [d,cats] of byDay)for(const [name,n] of cats)rows.push([serial(d),name,n]);
+ return rows;
+}
+export function dashboardCategorySnapshotRequests(w:Workspace,previousHeight=0){
+ const rows=dashboardCategorySnapshot(w),height=Math.max(rows.length,previousHeight,2);
+ if(!Number.isSafeInteger(height)||height>99997)throw Error('snapshot_grid_limit');
+ const requests=[{updateCells:{range:grid(204,3,3+height,31,34),rows:[],fields:'userEnteredValue'}},reportRows(204,3,31,rows)];
+ checkRequestBudget(requests);return {requests,rowCount:3+height,columnCount:34};
+}
+export function dashboardCategoryBindings(slots:number){
+ if(!Number.isSafeInteger(slots)||slots<1||slots>500)throw Error('category_slot_limit');
+ const requests:unknown[]=[],date=col('AF'),name=col('AG'),amount=col('AH'),start=h+'$A$2',end=h+'$B$2',valid=h+'$C$2';
+ // QUERY is a fixed literal; no category or date value is interpolated into its text.
+ const q='QUERY(FILTER({'+name+','+amount+'},'+date+'>='+start+','+date+'<='+end+','+name+'<>""),"select Col1,sum(Col2) group by Col1 order by sum(Col2) desc,Col1 asc label sum(Col2) \'\'",0)';
+ for(let i=0;i<slots;i++){
+  const r=25+i;
+  for(const [c,n] of [[1,1],[5,2]] as const)requests.push(formula(200,r,c,'=IF('+valid+',IFNA(INDEX('+q+','+(i+1)+','+n+'),""),NA())'));
+  requests.push(formula(200,r,7,'=IFERROR(IF(F'+(r+1)+'="","",SPARKLINE(F'+(r+1)+',{"charttype","bar";"max",MAX(1,$N$9);"color1","#28634e"})),"")'));
+ }
+ checkRequestBudget(requests);return requests;
+}
++(56+slots)+'));"color1","#28634e"})),"")'));
  }
  checkRequestBudget(requests);return requests;
 }
