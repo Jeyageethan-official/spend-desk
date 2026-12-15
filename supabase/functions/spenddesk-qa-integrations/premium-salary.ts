@@ -46,7 +46,7 @@ export function salaryInitialRequests(w:{transactions:Transaction[];lendItems:Le
  for(const [i,k] of ([['Available Salary',s.available,PALETTE.green],['Salary Used',s.used,PALETTE.red],['Remaining Salary',s.remaining,PALETTE.green]] as const).entries()){
  const c=1+i*6;requests.push(formatRange(grid(id,6,9,c,c+5),{backgroundColor:PALETTE.surface,borders:{top:{style:'SOLID_MEDIUM',color:k[2]}}}));block(6,c,5,k[0]);amount(7,c,5,k[1],k[2],22);}
  heading(10,1,18,'Remaining Salary Breakdown');
- for(const [i,a] of ([['Salary Cash',s.cash],['Salary in Bank',s.bank]] as const).entries()){const c=1+i*9;requests.push(formatRange(grid(id,12,14,c,c+9),{backgroundColor:PALETTE.surface}));block(12,c,9,a[0],{horizontalAlignment:'CENTER'});amount(13,c,9,a[1],PALETTE.green,18);}
+ for(const [i,a] of ([['Salary Cash',s.cash],['Salary in Bank',s.bank]] as const).entries()){const c=1+i*9;requests.push(formatRange(grid(id,12,14,c,c+9),{backgroundColor:PALETTE.surface}));block(12,c,9,a[0],{horizontalAlignment:'CENTER'});amount(13,c,9,a[1],PALETTE.green,18);requests.push(formatRange(grid(id,13,14,c,c+9),{horizontalAlignment:'CENTER'}));}
  heading(16,1,15,'Monthly Salary History');block(16,16,3,String(year),{horizontalAlignment:'RIGHT'});
  // A repayment column is conditional, so the statement reconciles without treating returned principal as salary earned.
  const showReceived=true; // Stable coordinates for interactive year switching.
@@ -55,10 +55,11 @@ export function salaryInitialRequests(w:{transactions:Transaction[];lendItems:Le
  const labels=showReceived?['Month','Received dates','Previous balance','Salary received','Loan returned','Salary used','Remaining salary']:['Month','Received dates','Previous balance','Salary received','Salary used','Remaining salary'];
  labels.forEach((label,i)=>block(18,cols[i],widths[i],label));requests.push(tableHeader(grid(id,18,19,1,19)));
  const history=Array.from({length:12},(_,i)=>p.history.find(m=>Number(m.month.slice(5))===12-i));
- history.forEach((m,i)=>{const r=19+i;if(m?.month===month)requests.push(formatRange(grid(id,r,r+1,1,19),{backgroundColor:PALETTE.group}));
+ history.forEach((m,i)=>{const r=19+i;
  block(r,cols[0],widths[0],m?names[Number(m.month.slice(5))-1]:'');block(r,cols[1],widths[1],m?(m.dates.join(', ')||'—'):'',{wrapStrategy:'WRAP'});
  const values=m?[m.opening,m.earned,m.received,m.used,m.remaining]:[0,0,0,0,0];
  values.forEach((n,j)=>amount(r,cols[j+2],widths[j+2],n,j===values.length-1?PALETTE.green:PALETTE.text));});
+ requests.push({addConditionalFormatRule:{index:0,rule:{ranges:[grid(id,19,31,1,19)],booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=AND($B20<>"",TO_TEXT($E$5)=TEXT(DATE(VALUE($Q$17),32-ROW(),1),"yyyy-mm"))'}]},format:{backgroundColor:PALETTE.group}}}}});
  heading(33,1,18,'Annual Salary Summary');
  ([['Total salary received',p.total],['Average monthly salary',p.average],['Highest monthly salary',p.highest]] as const).forEach(([label,n],i)=>{const c=1+i*6;requests.push(formatRange(grid(id,35,37,c,c+6),{backgroundColor:PALETTE.surface}));block(35,c,6,label);amount(36,c,6,n,PALETTE.green,18);});
  block(37,1,18,'Average based on months with salary received.');
