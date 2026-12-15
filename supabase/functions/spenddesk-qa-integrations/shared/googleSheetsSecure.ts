@@ -102,7 +102,7 @@ export const decryptSecret = async (ciphertext: string, iv: string, encodedKey: 
 export const sha256 = async (value: string) => base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))));
 export const randomUrlToken = (bytes = 32) => base64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 
-export const googleAccessToken = async (_db: SupabaseClient, userId: string, config: NonNullable<ReturnType<typeof getConfig>>) => {
+export const googleAccessToken = async (_db: SupabaseClient, userId: string, config: NonNullable<ReturnType<typeof getConfig>>, options?: {readOnly?: boolean; signal?: AbortSignal}) => {
   let connection: { refresh_token_ciphertext: string; refresh_token_iv: string; status: string } | undefined;
   try {
     connection = (await withSecureDatabase(config, async (database) => {
@@ -116,10 +116,10 @@ export const googleAccessToken = async (_db: SupabaseClient, userId: string, con
   try {
     refreshToken = await decryptSecret(connection.refresh_token_ciphertext, connection.refresh_token_iv, config.tokenKey);
     const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: config.clientId, client_secret: config.clientSecret, refresh_token: refreshToken });
-    const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: options?.signal });
     const tokens = await response.json().catch(() => ({}));
     if (!response.ok || typeof tokens.access_token !== 'string') {
-      await withSecureDatabase(config, async (database) => {
+      if(!options?.readOnly)await withSecureDatabase(config, async (database) => {
         await database.queryObject`update private.google_sheets_connections set status = 'reconnect_required', updated_at = now() where user_id = ${userId}`;
       });
       return { error: 'reconnect_required' as const };

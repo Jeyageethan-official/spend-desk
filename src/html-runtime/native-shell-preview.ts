@@ -293,8 +293,23 @@ async function start() {
       dashboard.openAddAction(action);
     },
   });
+  let googleAccountRevision:string|null=null;
+  let googleAccountEmail:string|undefined;
   const projectVerifiedIntegrations = (state: any, verifiedHash=stageBaseHash) => {
-    integrations.setVerifiedStatus({sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===verifiedHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
+    const revision=state.google==='connected'&&typeof state.googleRevision==='string'?state.googleRevision:null;
+    if(revision!==googleAccountRevision){
+      googleAccountRevision=revision;
+      googleAccountEmail=undefined;
+      if(revision){
+        void stageClient().functions.invoke('spenddesk-qa-integrations',{body:{action:'google_account',revision}})
+          .then(({data,error})=>{
+            if(error||stageInvalidated||googleAccountRevision!==revision||typeof data?.email!=='string')return;
+            googleAccountEmail=data.email;
+            integrations.setGoogleAccountEmail(googleAccountEmail);
+          }).catch(()=>undefined);
+      }
+    }
+    integrations.setVerifiedStatus({googleAccountEmail,sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===verifiedHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
   };
   // Viewing an authenticated QA workspace must not imply a disconnected
   // provider merely because a different tab holds its exclusive draft lock.

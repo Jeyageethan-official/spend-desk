@@ -102,6 +102,27 @@ Deno.serve(async(req:Request)=>{
     }
     const config=origin===QA_ORIGIN?getQAGoogleConfig(true):getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
     const db=adminClient(config);
+    const googleConnection=()=>withSecureDatabase(config,async c=>(await c.queryObject<{status:string;revision:string}>`
+      select status,updated_at::text as revision from private.google_sheets_connections where user_id=${QA_ID}`).rows[0]);
+    if(body.action==='google_account'){
+      if(origin!==QA_ORIGIN)return reply({error:'qa_origin_required'},403);
+      const connection=await googleConnection();
+      if(connection?.status!=='connected'||connection.revision!==body.revision)return reply({email:null});
+      try{
+        const signal=AbortSignal.timeout(5000);
+        const access=await googleAccessToken(db,QA_ID,config,{readOnly:true,signal});
+        if('error'in access)return reply({email:null});
+        const response=await fetch('https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29',{
+          headers:{Authorization:'Bearer '+access.token},redirect:'error',signal,
+        });
+        if(!response.ok)return reply({email:null});
+        const result=await response.json();
+        const email=result?.user?.emailAddress;
+        const current=await googleConnection();
+        if(current?.status!=='connected'||current.revision!==connection.revision)return reply({email:null});
+        return reply({email:typeof email==='string'&&email.length<=254&&/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(email)?email:null});
+      }catch{return reply({email:null});}
+    }
     const get=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`select kind,resource_id,revision,state,auto_enabled,confirmed_at,telegram_amounts,telegram_language,sheet_title,sheet_attached,reminder_enabled,reminder_time,reminder_zone,backup_success,backup_failure from private.spenddesk_qa_delivery where user_id=${QA_ID} and kind=${kind}`).rows[0]);
     const lockedGoogle=async<T>(work:(c:Parameters<Parameters<typeof withSecureDatabase>[1]>[0])=>Promise<T>)=>withSecureDatabase(config,async c=>{await c.queryObject`begin`;try{await c.queryObject`select pg_advisory_xact_lock(hashtext(${QA_ID}),hashtext('spenddesk-qa-google-delivery'))`;const result=await work(c);await c.queryObject`commit`;return result;}catch(e){await c.queryObject`rollback`;throw e;}});
     const claim=async(kind:Kind)=>lockedGoogle(async c=>{if(kind!=='telegram'){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${QA_ID} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${QA_ID},${kind},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled,telegram_amounts,telegram_language,sheet_attached`).rows[0];});
@@ -154,11 +175,11 @@ Deno.serve(async(req:Request)=>{
       return reply({delivery:count?await notifyPhase2('reminder',slot.day,count):'nothing_due'});
     }
     const status=async()=>{
-      const [s,d,t,conn,l]=await Promise.all([get('sheets'),get('drive'),get('telegram'),withSecureDatabase(config,async c=>(await c.queryObject<{status:string}>`select status from private.google_sheets_connections where user_id=${QA_ID}`).rows[0]),link()]);
+      const [s,d,t,conn,l]=await Promise.all([get('sheets'),get('drive'),get('telegram'),googleConnection(),link()]);
       const [versions,sheetHistory]=await Promise.all([history(),withSecureDatabase(config,async c=>(await c.queryObject<{created_at:string}>`
         select created_at from private.spenddesk_qa_delivery_events where user_id=${QA_ID} and kind='sheet_sync' and status='confirmed'
         order by created_at desc limit 30`).rows.map(row=>row.created_at))]);
-      return {google:conn?.status??'disconnected',sheets:{title:s?.sheet_title??'SpendDesk QA — managed mirror',history:sheetHistory,state:s?.state??'ready',configured:!!s?.resource_id&&s.sheet_attached!==false,available:!!s?.resource_id,auto:!!s?.auto_enabled,revision:s?.revision??null,confirmedAt:s?.confirmed_at??null,url:s?.resource_id?'https://docs.google.com/spreadsheets/d/'+s.resource_id+'/edit':null},drive:{versions:versions.map(({id,created_at,automatic,byte_count})=>({id,createdAt:created_at,automatic,bytes:byte_count})),state:d?.state??'ready',available:!!d?.resource_id,revision:d?.revision??null,confirmedAt:d?.confirmed_at??null},telegram:{reminders:t?.reminder_enabled??false,time:t?.reminder_time??'09:00',zone:t?.reminder_zone??'Asia/Colombo',backupSuccess:t?.backup_success??false,backupFailure:t?.backup_failure??false,state:t?.state??'ready',linked:!!l,enabled:!!l?.alerts_enabled,auto:!!t?.auto_enabled,confirmedAt:t?.confirmed_at??null,amounts:t?.telegram_amounts===true,language:t?.telegram_language==='தமிழ்'?'தமிழ்':'English'}};
+      return {google:conn?.status??'disconnected',googleRevision:origin===QA_ORIGIN&&conn?.status==='connected'?conn.revision:null,sheets:{title:s?.sheet_title??'SpendDesk QA — managed mirror',history:sheetHistory,state:s?.state??'ready',configured:!!s?.resource_id&&s.sheet_attached!==false,available:!!s?.resource_id,auto:!!s?.auto_enabled,revision:s?.revision??null,confirmedAt:s?.confirmed_at??null,url:s?.resource_id?'https://docs.google.com/spreadsheets/d/'+s.resource_id+'/edit':null},drive:{versions:versions.map(({id,created_at,automatic,byte_count})=>({id,createdAt:created_at,automatic,bytes:byte_count})),state:d?.state??'ready',available:!!d?.resource_id,revision:d?.revision??null,confirmedAt:d?.confirmed_at??null},telegram:{reminders:t?.reminder_enabled??false,time:t?.reminder_time??'09:00',zone:t?.reminder_zone??'Asia/Colombo',backupSuccess:t?.backup_success??false,backupFailure:t?.backup_failure??false,state:t?.state??'ready',linked:!!l,enabled:!!l?.alerts_enabled,auto:!!t?.auto_enabled,confirmedAt:t?.confirmed_at??null,amounts:t?.telegram_amounts===true,language:t?.telegram_language==='தமிழ்'?'தமிழ்':'English'}};
     };
     if(body.action==='status')return reply(await status());
     if(body.action==='telegram_preferences'){

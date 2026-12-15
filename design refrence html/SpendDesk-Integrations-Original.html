@@ -53,8 +53,8 @@ function history(){let rows=S.versions.filter(v=>filter==='All'||v.type===filter
 function detail(){let v=version();if(!v)return history();return `<h1>Backup details</h1><div style="margin-top:22px">${group(`<div class="entry" style="padding:18px 0"><span class="muted">${ic('file',30)}</span><div class="grow"><h3 style="font-size:16px">${v.full}</h3><div class="muted">${v.time}</div></div></div>${fact('Backup type',v.type)}${fact('File size',v.size+' KB')}`)}</div>${v.recovery?note('Created automatically before your previous restore.'):''}<div style="margin-top:22px">${btn(v.valid?ic('history')+' Restore backup':'Restore unavailable','restore','primary full',!v.valid)}</div>${note(v.valid?'Your current data will be backed up before restoring.':'This backup could not be verified.')}<div style="margin-top:24px">${group(`<button class="entry ${protectedV(v)?'':'danger'}" data-act="trashBackup" ${protectedV(v)?'disabled':''}>${ic('trash')}<span class="grow">Move to trash</span>${ic('chev',14)}</button>`)}</div>${protectedV(v)?note(v.recovery?'This recovery copy is currently protected.':'Your last valid backup cannot be removed.'):''}`}
 function telegram(){
   const p=S.prefs, healthy=S.tgHealth;
-  const header=head('telegram','Telegram',S.telegram,healthy);
-  if(!S.telegram)return header+group(link('Connect Telegram','connect:telegram','link'));
+  const header='<section class="i6-service i6-telegram">'+head('telegram','Telegram',S.telegram,healthy);
+  if(!S.telegram)return header+group(link('Connect Telegram','connect:telegram','link'))+'</section>';
   const account=healthy?(busy?'<div class="entry" role="status">Sending test message…</div>':link('Send test message','testMessage','send')):link('Reconnect Telegram','connect:telegram','link');
   const reminders=toggle('lending','Lending & borrowing reminders',p.lending,'',!healthy,true)
     +(p.lending?link('Reminder settings','go:reminders','clock','Daily at '+fmt(p.time)):'');
@@ -62,7 +62,7 @@ function telegram(){
     +label('Notifications')+group(toggle('transactions','Transaction alerts',p.transactions,'',!healthy,true)+reminders)
     +label('Backup alerts')+group(toggle('backupSuccess','Backup successful',p.backupSuccess,'',!healthy,true)+toggle('backupFailure','Backup failed',p.backupFailure,'',!healthy,true))
     +label('Message preferences')+group(link('Language','go:language','globe',p.language)+toggle('amounts','Show financial amounts in alerts',p.amounts,'',!healthy,true))
-    +label('Telegram account')+group(account+link('Disconnect Telegram','disconnect:telegram','logout','','danger'));
+    +label('Telegram account')+group(account+link('Disconnect Telegram','disconnect:telegram','logout','','danger'))+'</section>';
 }
 function reminders(){return `<h1>Reminder settings</h1>${label('Delivery schedule')}${group(timefield('Reminder time','time')+select('Time zone','zone',zones()))}${note('One daily reminder for due and overdue items.')}<div class="actions">${btn('Cancel','back')}${btn('Save settings','saveReminders','primary')}</div>`}
 function language(){return `<h1>Message language</h1><div style="margin-top:22px">${group(['English','தமிழ்'].map(l=>`<button class="entry" data-lang="${l}"><span class="grow">${l}</span><span class="radio ${S.prefs.language===l?'on':''}"></span></button>`).join(''))}</div>`}

@@ -32,7 +32,7 @@ for(const patch of [{dateFormat:'MM/DD/YYYY'},{avatar:null}]){
 const tgPrefUnauthorized=await fetch(root+'spenddesk-qa-integrations',{method:'POST',headers:{Origin:good[1],'Content-Type':'application/json'},body:JSON.stringify({action:'telegram_preferences',patch:{amounts:true}}),signal:AbortSignal.timeout(15000)});
 if(![401,403].includes(tgPrefUnauthorized.status))throw Error('Unauthenticated Telegram preference accepted');
 console.log('PASS QA Telegram preferences reject unauthenticated amount opt-in');passed++;
-for(const action of ['telegram_phase2_preferences','sheets_attachment','sheets_rename','sheets_retry','drive_download']){
+for(const action of ['telegram_phase2_preferences','sheets_attachment','sheets_rename','sheets_retry','drive_download','google_account']){
   const res=await fetch(root+'spenddesk-qa-integrations',{method:'POST',headers:{Origin:good[1],'Content-Type':'application/json'},body:JSON.stringify({action}),signal:AbortSignal.timeout(15000)});
   if(![401,403].includes(res.status))throw Error('QA Phase 2 action accepted without authentication: '+action);
   console.log('PASS QA Phase 2 requires authentication for '+action);passed++;
