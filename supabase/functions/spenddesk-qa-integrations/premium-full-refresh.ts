@@ -1,0 +1,41 @@
+/** Refresh existing premium reports only after server-side ownership verification. */
+import type {Transaction,LendItem} from './finance.ts';
+import {assertPremiumOwnership} from './premium-ownership.ts';
+import {planCalculationRefresh} from './premium-refresh.ts';
+import {transactionsInitialRequests} from './premium-transactions.ts';
+import {lendingInitialRequests} from './premium-lending.ts';
+import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
+import {grid,checkRequestBudget,reportRows} from './premium-format.ts';
+type Workspace={transactions:Transaction[];lendItems:LendItem[]};
+type Book=Parameters<typeof assertPremiumOwnership>[0]&{sheets:Array<{properties:{sheetId:number;title:string;hidden?:boolean;gridProperties:{rowCount:number;columnCount:number}};merges?:ReturnType<typeof grid>[]}>};
+export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,installationId:string,today:string,syncedAt:string,categoryCapacity:number){
+ assertPremiumOwnership(book,resourceId,installationId);
+ const slots=Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size);
+ if(!Number.isSafeInteger(categoryCapacity)||categoryCapacity<slots||categoryCapacity>500)throw Error('category_capacity_upgrade_required');
+ const get=(id:number)=>{const s=book.sheets.find(s=>s.properties.sheetId===id);const g=s?.properties.gridProperties;if(!s||!g||!Number.isSafeInteger(g.rowCount)||!Number.isSafeInteger(g.columnCount)||g.rowCount<1||g.columnCount<1||g.rowCount*g.columnCount>2000000)throw Error('managed_grid_invalid');return s;};
+ const requests:unknown[]=[];
+ let cells=book.sheets.reduce((n,s)=>{const g=s.properties.gridProperties;if(!g||!Number.isSafeInteger(g.rowCount)||!Number.isSafeInteger(g.columnCount)||g.rowCount<1||g.columnCount<1)throw Error('invalid_grid');return n+g.rowCount*g.columnCount;},0);
+ const grow=(id:number,r:number,c:number)=>{const g=get(id).properties.gridProperties;const nr=Math.max(r,g.rowCount),nc=Math.max(c,g.columnCount);if(nr>100000||nc>100||nr*nc>2000000)throw Error('grid_limit');cells+=nr*nc-g.rowCount*g.columnCount;if(nr!==g.rowCount||nc!==g.columnCount)requests.push({updateSheetProperties:{properties:{sheetId:id,gridProperties:{rowCount:nr,columnCount:nc}},fields:'gridProperties(rowCount,columnCount)'}});return {nr,nc};};
+ const preview=buildSheetsPreview(w);if(preview.warnings.length)throw Error('ledger_review');
+ for(const [i,t] of preview.tabs.entries()){
+  const id=100+i;if(get(id).properties.title!==MIRROR_TABS[i])throw Error('mirror_tab_mismatch');
+  const {nr,nc}=grow(id,t.rows.length,t.rows[0].length);
+  const data=reportRows(id,0,0,t.rows).updateCells;
+  requests.push({updateCells:{...data,range:grid(id,0,nr,0,nc)}});
+ }
+ const helper=get(204).properties,calc=planCalculationRefresh(w,helper,today);
+ grow(204,calc.rowCount,calc.columnCount);
+ requests.push(...calc.requests.filter((r:any)=>!r.updateSheetProperties));
+ for(const [id,p,width] of [[201,transactionsInitialRequests(w,syncedAt),13],[203,lendingInitialRequests(w,today,syncedAt),11]] as const){
+  const s=get(id),g=s.properties.gridProperties;
+  if(g.columnCount!==width)throw Error('report_grid_changed');
+  const {nr}=grow(id,p.rowCount,width);
+  // Never delete sheets or rows; clear only the verified managed report grid.
+  requests.push({unmergeCells:{range:grid(id,0,g.rowCount,0,width)}},{updateCells:{range:grid(id,0,nr,0,width),rows:[],fields:'userEnteredValue,userEnteredFormat'}},...p.requests);
+ }
+ // Update header timestamps without touching user selectors or existing formulas.
+ requests.push(reportRows(200,2,16,[[syncedAt]]),reportRows(202,2,16,[[syncedAt]]));
+ if(cells>10000000)throw Error('spreadsheet_grid_limit');
+ checkRequestBudget(requests);
+ return {requests,mode:'premium_full_refresh' as const,firstMonth:calc.firstMonth};
+}
