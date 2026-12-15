@@ -1,7 +1,7 @@
 /** GS6.5: L1.3 unified lending statement. Pure report projection. */
 import type {Transaction,LendItem} from './finance.ts';
 import {buildSheetsPreview} from './mirror.ts';
-import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,tableHeader,numericRange,checkRequestBudget,type ReportCell} from './premium-format.ts';
+import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
 const round=(n:number)=>Math.round(n*100)/100;
 function validDay(s:string){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
 export function lendingProjection(w:{transactions:Transaction[];lendItems:LendItem[]},today:string){
@@ -31,6 +31,7 @@ export function lendingInitialRequests(w:{transactions:Transaction[];lendItems:L
   const labels=i?['Total borrowed','Repaid','Money to repay']:['Total lent','Received','Money to receive'];
   block(r,1,9,i?'Money Borrowed':'Money Lent',{textFormat:{fontFamily:'Arial',fontSize:16,bold:true,foregroundColor:PALETTE.text},borders:{top:{style:'SOLID_MEDIUM',color}}});
   requests.push(formatRange(grid(id,r+1,r+3,1,10),{backgroundColor:PALETTE.surface}));
+  requests.push(rowHeight(id,r+2,r+3,38));
   [s.total,s.paid,s.remaining].forEach((n,j)=>{const c=1+j*3;block(r+1,c,3,labels[j]);block(r+2,c,3,n,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT',textFormat:{fontFamily:'Arial',fontSize:j===2?22:18,bold:true,foregroundColor:j===2?color:PALETTE.text}});});
   const header=r+4;
   requests.push(reportRows(id,header,1,[['Person','Date','Reason','Source','Amount',i?'Repaid':'Received','Remaining','Due date','Status']]),tableHeader(grid(id,header,header+1,1,10)));
