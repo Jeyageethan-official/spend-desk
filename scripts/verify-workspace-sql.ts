@@ -108,5 +108,20 @@ try{
   await role(newAccount,newEmail);
   const newRows = await rows();
   check('settings-first workspace is isolated and its ledger starts empty',newRows.length===1&&newRows[0].workspace.currency==='USD'&&newRows[0].workspace.transactions.length===0);
+  await db.exec('reset role; create schema if not exists private; create table auth.users(id uuid primary key); create table private.spenddesk_qa_delivery(user_id uuid, kind text, resource_id text, confirmed_at timestamptz, updated_at timestamptz default now(), primary key(user_id,kind));');
+  const qaDelivery='936f0933-b7af-4824-a12e-c2f8bfac7d79';
+  await q('insert into auth.users values ($1)',[qaDelivery]);
+  await q("insert into private.spenddesk_qa_delivery(user_id,kind,resource_id,confirmed_at) values($1,'drive','synthetic-existing-file',now())",[qaDelivery]);
+  const phase2=readFileSync('docs/release-candidates/qa-phase-2-delivery.sql','utf8');
+  await db.exec(phase2);
+  await db.exec(phase2);
+  const backups=await q('select resource_id from private.spenddesk_qa_backup_versions');
+  check('Phase 2 migration preserves the prior confirmed QA backup on repeat',backups.length===1&&backups[0].resource_id==='synthetic-existing-file');
+  const access=(await q("select has_table_privilege('authenticated','private.spenddesk_qa_backup_versions','select') as read,has_table_privilege('anon','private.spenddesk_qa_delivery_events','insert') as write"))[0];
+  check('Phase 2 history remains private from browser roles',!access.read&&!access.write);
+  const event="insert into private.spenddesk_qa_delivery_events(user_id,kind,event_key,status) values($1,'reminder','2026-12-15','reserved') on conflict do nothing returning event_key";
+  check('reminder reservation is unique per QA account and local day',(await q(event,[qaDelivery])).length===1&&(await q(event,[qaDelivery])).length===0);
+  const options=(await q('select reminder_enabled,backup_success,backup_failure,sheet_attached from private.spenddesk_qa_delivery'))[0];
+  check('migration keeps the sheet attached and all new notifications opted out',options.sheet_attached&&!options.reminder_enabled&&!options.backup_success&&!options.backup_failure);
   console.log('All '+checks+' isolated PostgreSQL migration checks passed. Synthetic database only.');
 }finally{if(db)await db.close();rmSync(dir,{recursive:true,force:true});}

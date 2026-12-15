@@ -14,7 +14,8 @@
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
     "test:native": "tsx scripts/verify-native-backend.ts",
-    "prebuild": "npm test && npm run test:native && npm run test:qa-endpoints && npm run test:workspace-sql && npm run audit:qa",
+    "test:phase2": "node --import tsx --test tests/qa-phase-2.test.ts",
+    "prebuild": "npm test && npm run test:native && npm run test:phase2 && npm run test:qa-endpoints && npm run test:workspace-sql && npm run audit:qa",
     "test:qa-endpoints": "tsx scripts/verify-qa-endpoints.ts",
     "audit:qa": "tsx scripts/qa-security-report.ts",
     "test:workspace-sql": "tsx scripts/verify-workspace-sql.ts"

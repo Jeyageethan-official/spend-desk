@@ -594,7 +594,7 @@ async function start() {
       const refreshDelivery=async()=>{
         const state=await qaInvoke('status');
         deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
-        integrations.setVerifiedStatus({google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===stageBaseHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
+        integrations.setVerifiedStatus({sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===stageBaseHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
         if(state.google==='connected'&&state.sheets.url)showSheetLink(state.sheets.url);else sheetLink.hidden=true;
         return state;
       };
@@ -625,24 +625,68 @@ async function start() {
       addTool('Toggle Telegram amounts',async()=>{const state=await refreshDelivery();return saveTelegramPreference({amounts:state.telegram.amounts!==true});});
       addTool('Telegram English',async()=>saveTelegramPreference({language:'English'}));
       addTool('Telegram Tamil',async()=>saveTelegramPreference({language:'தமிழ்'}));
+      const savePhase2Preference=async(patch:Record<string,unknown>)=>{
+        const result=await qaInvoke('telegram_phase2_preferences',{patch});
+        if(result.saved!==true)throw Error('Telegram preferences not confirmed');
+        await refreshDelivery();
+        return 'Telegram preferences saved.';
+      };
+      for(const [key,label] of [['reminders','Toggle reminders'],['backupSuccess','Toggle backup success'],['backupFailure','Toggle backup failure']]){
+        addTool(label,async()=>{const state=await refreshDelivery();return savePhase2Preference({[key]:state.telegram[key]!==true});});
+      }
+      addTool('Save reminder schedule',async()=>{
+        const draft=window.__spendDeskIntegrationsC1?.snapshot().reminderDraft;
+        if(!draft)throw Error('Reminder schedule is unavailable');
+        return savePhase2Preference({time:draft.time,zone:draft.zone});
+      });
+      let reminderInFlight=false;
+      const tickReminder=()=>{
+        if(stageInvalidated||reminderInFlight||!navigator.onLine||document.visibilityState!=='visible')return;
+        reminderInFlight=true;
+        void qaInvoke('telegram_reminder_tick').catch(()=>undefined).finally(()=>{reminderInFlight=false;});
+      };
+      if(canUseQAIntegrations(workspaceAccess)){
+        const timer=window.setInterval(tickReminder,60_000);
+        window.addEventListener('pagehide',()=>window.clearInterval(timer),{once:true});
+      }
+      const setSheetAttachment=async(attached:boolean)=>{
+        const result=await qaInvoke('sheets_attachment',{attached});
+        if(result.attached!==attached)throw Error('Spreadsheet link not confirmed');
+        await refreshDelivery();
+        return attached?'Managed spreadsheet linked.':'Spreadsheet unlinked. The file remains in Google Drive.';
+      };
+      addTool('Link managed spreadsheet',async()=>setSheetAttachment(true));
+      addTool('Unlink managed spreadsheet',async()=>{
+        if(!await confirmStageAction({title:'Unlink spreadsheet?',message:'Automatic sync will stop. The spreadsheet and its data remain in Drive.',confirmLabel:'Unlink'}))return;
+        return setSheetAttachment(false);
+      });
+      addTool('Save spreadsheet name',async()=>{
+        const name=roots.integrations.querySelector<HTMLInputElement>('#c1name')?.value.trim();
+        if(!name)throw Error('Enter a spreadsheet name');
+        const result=await qaInvoke('sheets_rename',{title:name});
+        if(result.title!==name)throw Error('Spreadsheet rename not confirmed');
+        roots.integrations.querySelector<HTMLElement>('[data-act="cancelDialog"]')?.click();
+        await refreshDelivery();
+        return 'Spreadsheet name saved.';
+      });
       addTool('Toggle Telegram alerts',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.telegram.auto;if(enabled&&!await confirmStageAction({title:'Enable transaction alerts?',message:'Future confirmed cloud saves will send a financial summary to your linked test chat.',confirmLabel:'Enable'}))return;requireClean();const result=await qaInvoke('telegram_auto',{enabled});if(result.enabled!==enabled)throw Error('Preference not confirmed');const verified=await refreshDelivery();if(verified.telegram.auto!==enabled)throw Error('Preference not confirmed');return enabled?'Transaction alerts enabled.':'Transaction alerts disabled.';});
       let backupPassword:string|null=null,backupDue=Infinity,backupTimer:number|undefined;
       let backupPlan:SessionSchedule={mode:'Daily',time:'02:00',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,day:'Monday',monthday:'1'};
       const showBackupSchedule=()=>integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});
       const stopBackupSchedule=(render=true)=>{backupPassword=null;backupDue=Infinity;if(backupTimer!==undefined)window.clearInterval(backupTimer);backupTimer=undefined;if(render&&!stageInvalidated)showBackupSchedule();};
       window.addEventListener('pagehide',()=>stopBackupSchedule(false),{once:true});
-      const uploadEncryptedDriveBackup=async(pass:string,network?:'any'|'wifi')=>{
+      const uploadEncryptedDriveBackup=async(pass:string,network?:'any'|'wifi',automatic=false)=>{
         requireClean();const hash=stageBaseHash!;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);
         requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
         if(!backupNetworkEligible(network,reportedBackupNetwork()))throw Error('Network condition not met');
-        const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data});if(v.uploaded!==true)throw Error('Upload not confirmed');
+        const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data,automatic});if(v.uploaded!==true)throw Error('Upload not confirmed');
         await refreshDelivery();
       };
       const tickBackup=async()=>{
         if(stageInvalidated){stopBackupSchedule(false);return;}
         if(backupPassword===null||backupTick(Date.now(),backupDue,clean()&&backupNetworkEligible(backupPlan.network,reportedBackupNetwork()),qaToolsBusy||!!document.querySelector('dialog[open]'))!=='run')return;
         qaToolsBusy=true;const pass=backupPassword;
-        try{await uploadEncryptedDriveBackup(pass,backupPlan.network);if(backupPassword!==null&&!stageInvalidated){backupDue=nextScheduledBackupAt(Date.now(),backupPlan);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
+        try{await uploadEncryptedDriveBackup(pass,backupPlan.network,true);if(backupPassword!==null&&!stageInvalidated){backupDue=nextScheduledBackupAt(Date.now(),backupPlan);showBackupSchedule();feedback('Scheduled encrypted Drive backup uploaded.','success');}}
         catch{stopBackupSchedule();feedback('Automatic backup paused: upload not confirmed. Check Drive status before enabling again.','warning');}
         finally{qaToolsBusy=false;}
       };
@@ -683,7 +727,7 @@ async function start() {
         engine.workspace.persistStageRows(plan.next.transactions,plan.next.lendItems);engine.workspace.markDraftChanged();
         return 'Restore staged. Cloud save follows normal conflict checks.';
       };
-      addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const d=await qaInvoke('drive_download');if(typeof d.backup!=='string')throw Error('Backup unavailable');return await restoreProtected(d.backup,hash);});
+      addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const version=window.__spendDeskIntegrationsC1?.snapshot().selectedVersion;const d=await qaInvoke('drive_download',version?{version}:{});if(typeof d.backup!=='string')throw Error('Backup unavailable');return await restoreProtected(d.backup,hash);});
       const localRestore=document.createElement('button');localRestore.type='button';
       toolActions.set('Restore local backup',localRestore);
       localRestore.addEventListener('click',()=>{
@@ -802,18 +846,25 @@ async function start() {
         const actions:Record<string,string>={
           'connect:sheets':'Connect Google Sheets','connect:drive':'Connect Google Sheets','connect:telegram':'Connect Telegram',
           'disconnect:sheets':'Disconnect Google account','disconnect:drive':'Disconnect Google account',
-          'createSheet':'Create QA spreadsheet','sync':'Sync Sheets now','backup':'Backup to Google Drive','restore':'Restore Drive backup',
-          'saveSchedule':'Save backup schedule',
+          'unlink':'Unlink managed spreadsheet','createSheet':'Create QA spreadsheet','sync':'Sync Sheets now','backup':'Backup to Google Drive','restore':'Restore Drive backup',
+          'saveSchedule':'Save backup schedule','saveReminders':'Save reminder schedule',
           'testMessage':'Test Telegram','openBot':'Connect Telegram','authorizeTelegram':'Connect Telegram',
           'openSheet':'Integration status',
         };
+        if(b.dataset.file==='1'){stop(event);openTool('Link managed spreadsheet',b);return;}
+        if(action==='renameSheet'||action==='cancelDialog')return;
+        if(action==='confirmDialog'&&window.__spendDeskIntegrationsC1?.snapshot().dialogAction==='rename'){stop(event);openTool('Save spreadsheet name',b);return;}
+        if(b.dataset.toggle==='lending'||b.dataset.toggle==='backupSuccess'||b.dataset.toggle==='backupFailure'){
+          const label=b.dataset.toggle==='lending'?'Toggle reminders':b.dataset.toggle==='backupSuccess'?'Toggle backup success':'Toggle backup failure';
+          stop(event);openTool(label,b);return;
+        }
         if(b.dataset.toggle==='auto'){stop(event);openTool('Toggle Sheets auto-sync',b);return;}
         if(b.dataset.toggle==='transactions'){stop(event);openTool('Toggle Telegram alerts',b);return;}
         if(b.dataset.toggle==='amounts'){stop(event);openTool('Toggle Telegram amounts',b);return;}
         if(b.dataset.lang==='English'||b.dataset.lang==='தமிழ்'){stop(event);openTool(b.dataset.lang==='English'?'Telegram English':'Telegram Tamil',b);return;}
         if(action==='openSheet'&&!sheetLink.hidden){stop(event);window.open(sheetLink.href,'_blank','noopener,noreferrer');return;}
         if(actions[action]){stop(event);openTool(actions[action],b);return;}
-        if(action==='back'||['go:sheets','go:drive','go:telegram','go:history','go:contents','go:syncHistory','go:activity','go:sheetSettings','go:selectSheet','go:schedule','go:reminders','go:language'].includes(action)||b.dataset.version==='1'||Boolean(b.dataset.filter))return;
+        if(action==='back'||['go:sheets','go:drive','go:telegram','go:history','go:contents','go:syncHistory','go:activity','go:sheetSettings','go:selectSheet','go:schedule','go:reminders','go:language'].includes(action)||(!!b.dataset.version&&/^(legacy|[a-f0-9-]{36})$/.test(b.dataset.version))||Boolean(b.dataset.filter))return;
         unavailable(event);
       },true);
       document.addEventListener('change',event=>{
