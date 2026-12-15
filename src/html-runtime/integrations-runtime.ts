@@ -9,7 +9,7 @@ import { installContextualAddMenu, transactionAddItems } from './shared-contextu
 import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
 
 type SessionBackupStatus = {enabled:boolean;next:string;time:string;mode?:'Manual'|'Daily'|'Weekly'|'Monthly';zone?:string;day?:string;monthday?:string;network?:'any'|'wifi'};
-type VerifiedStatus = { sessionBackup?:SessionBackupStatus; google:boolean; telegram:boolean; sheetReady:boolean; sheetAuto:boolean; sheetSynced:boolean; backup:boolean; telegramAuto:boolean;sheetConfirmedAt?:string|null;driveConfirmedAt?:string|null;driveState?:string;sheetState?:string };
+type VerifiedStatus = { sessionBackup?:SessionBackupStatus; google:boolean; telegram:boolean; sheetReady:boolean; sheetAuto:boolean; sheetSynced:boolean; backup:boolean; telegramAuto:boolean;telegramAmounts?:boolean;telegramLanguage?:'English'|'தமிழ்';sheetConfirmedAt?:string|null;driveConfirmedAt?:string|null;driveState?:string;sheetState?:string };
 const disconnectedStatus:VerifiedStatus={google:false,telegram:false,sheetReady:false,sheetAuto:false,sheetSynced:false,backup:false,telegramAuto:false};
 type IntegrationBridge = {
   root: HTMLElement;
