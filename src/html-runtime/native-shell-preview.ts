@@ -656,13 +656,16 @@ async function start() {
         return state;
       };
       if(canUseQAIntegrations(workspaceAccess))refreshIntegrationStatus=refreshDelivery;
-      const addTool=(label:string,work:()=>Promise<string|void>)=>{
+      const addTool=(label:string,work:(enabled?:boolean)=>Promise<string|void>,switchPreference=false)=>{
         const b=document.createElement('button');b.type='button';b.textContent=label;buttons.push(b);toolActions.set(label,b);if(showDiagnostics)bar.append(b);
         b.addEventListener('click',async()=>{
           if(qaToolsBusy||stageInvalidated||saveBusy||signOutBusy)return;
-          qaToolsBusy=true;buttons.forEach(x=>x.disabled=true);const ui=startInline(label+'…');
-          try{const message=await work();if(message){if(ui)ui.finish(message,'success');else feedback(message,'success');}else ui?.cancel();}
-          catch(e){if(!stageInvalidated){const message=e instanceof Error&&e.message==='Save pending records or reload verified cloud data first.'?e.message:'Request not confirmed. Check connection/status before retrying.';if(ui)ui.finish(message,'error');else feedback(message,'warning');}}
+          const checked=switchPreference?inlineTrigger?.getAttribute('aria-checked'):null;
+          const enabled=checked==='true'?false:checked==='false'?true:undefined;
+          const pending=enabled===undefined?label+'…':enabled?'Enabling…':'Disabling…';
+          qaToolsBusy=true;buttons.forEach(x=>x.disabled=true);const ui=startInline(pending);
+          try{const message=await work(enabled);if(message&&!switchPreference){if(ui)ui.finish(message,'success');else feedback(message,'success');}else ui?.cancel();}
+          catch(e){if(!stageInvalidated){const message=e instanceof Error&&e.message==='Save pending records or reload verified cloud data first.'?e.message:switchPreference?'Couldn’t update. Tap the switch to retry.':'Request not confirmed. Check connection/status before retrying.';if(ui)ui.finish(message,'error');else feedback(message,'warning');}}
           finally{qaToolsBusy=false;buttons.forEach(x=>x.disabled=false);}
         });
       };
@@ -687,22 +690,26 @@ async function start() {
         if('amounts'in patch?(result.amounts!==patch.amounts||verified.telegram.amounts!==patch.amounts):(result.language!==patch.language||verified.telegram.language!==patch.language))throw Error('Preference not confirmed');
         return 'Telegram preference saved.';
       };
-      addTool('Toggle Telegram amounts',async()=>{const state=await refreshDelivery();return saveTelegramPreference({amounts:state.telegram.amounts!==true});});
+      addTool('Toggle Telegram amounts',async enabled=>{const state=await refreshDelivery();return saveTelegramPreference({amounts:enabled??(state.telegram.amounts!==true)});},true);
       addTool('Telegram English',async()=>saveTelegramPreference({language:'English'}));
       addTool('Telegram Tamil',async()=>saveTelegramPreference({language:'தமிழ்'}));
       const savePhase2Preference=async(patch:Record<string,unknown>)=>{
         const result=await qaInvoke('telegram_phase2_preferences',{patch});
         if(result.saved!==true)throw Error('Telegram preferences not confirmed');
-        await refreshDelivery();
-        return 'Telegram preferences saved.';
+        return refreshDelivery();
       };
       for(const [key,label] of [['reminders','Toggle reminders'],['backupSuccess','Toggle backup success'],['backupFailure','Toggle backup failure']]){
-        addTool(label,async()=>{const state=await refreshDelivery();return savePhase2Preference({[key]:state.telegram[key]!==true});});
+        addTool(label,async enabled=>{
+          const next=enabled??((await refreshDelivery()).telegram[key]!==true);
+          const verified=await savePhase2Preference({[key]:next});
+          if(verified.telegram[key]!==next)throw Error('Telegram preference not confirmed');
+        },true);
       }
       addTool('Save reminder schedule',async()=>{
         const draft=window.__spendDeskIntegrationsC1?.snapshot().reminderDraft;
         if(!draft)throw Error('Reminder schedule is unavailable');
-        return savePhase2Preference({time:draft.time,zone:draft.zone});
+        await savePhase2Preference({time:draft.time,zone:draft.zone});
+        return 'Reminder schedule updated.';
       });
       let reminderInFlight=false;
       const tickReminder=()=>{
@@ -731,7 +738,16 @@ async function start() {
         await refreshDelivery();
         return 'Spreadsheet name saved.';
       });
-      addTool('Toggle Telegram alerts',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.telegram.auto;if(enabled&&!await confirmStageAction({title:'Enable transaction alerts?',message:'Future confirmed cloud saves will send a financial summary to your linked test chat.',confirmLabel:'Enable'}))return;requireClean();const result=await qaInvoke('telegram_auto',{enabled});if(result.enabled!==enabled)throw Error('Preference not confirmed');const verified=await refreshDelivery();if(verified.telegram.auto!==enabled)throw Error('Preference not confirmed');return enabled?'Transaction alerts enabled.':'Transaction alerts disabled.';});
+      addTool('Toggle Telegram alerts',async requested=>{
+        requireClean();
+        const st=await refreshDelivery(),enabled=requested??!st.telegram.auto;
+        if(enabled&&st.telegram.amounts&&!await confirmStageAction({title:'Enable transaction alerts?',message:'Future alerts may include financial amounts in your linked Telegram chat.',confirmLabel:'Enable'}))return;
+        requireClean();
+        const result=await qaInvoke('telegram_auto',{enabled});
+        if(result.enabled!==enabled)throw Error('Preference not confirmed');
+        const verified=await refreshDelivery();
+        if(verified.telegram.auto!==enabled)throw Error('Preference not confirmed');
+      },true);
       let backupPassword:string|null=null,backupDue=Infinity,backupTimer:number|undefined;
       let backupPlan:SessionSchedule={mode:'Daily',time:'02:00',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,day:'Monday',monthday:'1'};
       const showBackupSchedule=()=>integrations.setSessionBackup({...backupPlan,mode:backupPassword===null?'Manual':backupPlan.mode,enabled:backupPassword!==null,next:backupPassword===null?'Not scheduled':new Intl.DateTimeFormat(undefined,{timeZone:backupPlan.zone,dateStyle:'medium',timeStyle:'short'}).format(backupDue)});
