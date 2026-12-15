@@ -284,11 +284,11 @@ Deno.serve(async(req:Request)=>{
         await finish('telegram','ready',null,revision,true);return 'sent';
       }catch{await finish('telegram','review',null,revision);return 'review';}
     };
-    if(body.action==='sheets_sync'||body.action==='after_save'){
+    if(body.action==='sheets_sync'||body.action==='sheets_retry'||body.action==='after_save'){
       const current=await read();if(!current)return reply({error:'workspace_missing'},409);
       const revision=await hash(current);
       if(body.expectedHash!==revision)return reply({error:'cloud_changed'},409);
-      let sheets='unavailable';try{sheets=await syncSheet(current,revision,body.action==='after_save');}catch{/* independent delivery failure */}
+      let sheets='unavailable';try{sheets=await syncSheet(current,revision,body.action!=='sheets_sync');}catch{/* independent delivery failure */}
       let telegram='not_requested';if(body.action==='after_save'){try{telegram=await notify(current,revision);}catch{telegram='review';}}
       return reply({revision,sheets,telegram});
     }
@@ -327,8 +327,10 @@ Deno.serve(async(req:Request)=>{
       const latest=version?null:await get('drive');
       const id=version?.resource_id??(latest?.state==='ready'?latest?.resource_id:null);
       if(!id||!/^[A-Za-z0-9_-]{10,}$/.test(id))return reply({error:'backup_not_available'},409);
+      const manifest=version??await withSecureDatabase(config,async c=>(await c.queryObject<BackupVersion>`
+        select ciphertext_hash from private.spenddesk_qa_backup_versions where user_id=${QA_ID} and resource_id=${id}`).rows[0]);
       const access=await token();const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media',{headers:{Authorization:'Bearer '+access},redirect:'error',signal:AbortSignal.timeout(25000)});
-      if(!r.ok)return reply({error:'backup_download_failed'},502);const data=await r.text();if(new TextEncoder().encode(data).length>2_000_000)return reply({error:'backup_too_large'},413);if(version?.ciphertext_hash&&await hash(data)!==version.ciphertext_hash)return reply({error:'backup_integrity_failed'},409);return reply({backup:data});
+      if(!r.ok)return reply({error:'backup_download_failed'},502);const data=await r.text();if(new TextEncoder().encode(data).length>2_000_000)return reply({error:'backup_too_large'},413);if(manifest?.ciphertext_hash&&await hash(data)!==manifest.ciphertext_hash)return reply({error:'backup_integrity_failed'},409);return reply({backup:data});
     }
     return reply({error:'invalid_action'},400);
   }catch{return reply({error:'request_unconfirmed'},502);}

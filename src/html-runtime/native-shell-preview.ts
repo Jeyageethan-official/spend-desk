@@ -293,6 +293,16 @@ async function start() {
       dashboard.openAddAction(action);
     },
   });
+  const projectVerifiedIntegrations = (state: any) => {
+    integrations.setVerifiedStatus({sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===stageBaseHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
+  };
+  // Viewing an authenticated QA workspace must not imply a disconnected
+  // provider merely because a different tab holds its exclusive draft lock.
+  if (stage && !draft && stageOwner && isQAIdentity(stageOwner)) {
+    void stageClient().functions.invoke('spenddesk-qa-integrations', { body: { action: 'status' } })
+      .then(({ data, error }) => { if (!error && data && !stageInvalidated) projectVerifiedIntegrations(data); })
+      .catch(() => undefined);
+  }
   const settings = await mountSettingsRuntime({
     engine,
     persistentShell: true,
@@ -395,12 +405,34 @@ async function start() {
       if(!root)return undefined;
       return inlineAction(root,trigger,message,()=>root===roots.integrations?window.__spendDeskIntegrationsC1?.snapshot().page||'':window.__spendDeskSettingsC1?.snapshot().page||'');
     };
+    const canDeliverRevision=(revision:string)=>!stageInvalidated&&!signOutBusy&&navigator.onLine&&stageBaseHash===revision;
+    const retrySheets=(revision:string, telegram:string, attempt=0)=>{
+      const delay=[1500,5000][attempt];
+      if(delay===undefined)return;
+      window.setTimeout(()=>{
+        if(!canDeliverRevision(revision))return;
+        void qaInvoke('sheets_retry',{expectedHash:revision}).then(async result=>{
+          if(!canDeliverRevision(revision))return;
+          if(result.sheets==='retry_required'){retrySheets(revision,telegram,attempt+1);return;}
+          if(['synced','already_synced'].includes(result.sheets)){
+            deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+telegram;
+            await refreshIntegrationStatus?.();
+          }
+        }).catch(()=>{if(canDeliverRevision(revision))retrySheets(revision,telegram,attempt+1);});
+      },delay);
+    };
     const queueDelivery=(revision:string)=>{
       if(!canUseQAIntegrations(workspaceAccess))return;
       deliveryChain=deliveryChain.then(async()=>{
-        if(stageInvalidated||!navigator.onLine||stageBaseHash!==revision)return;
-        try{const result=await qaInvoke('after_save',{expectedHash:revision});if(!stageInvalidated){deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+result.telegram;await refreshIntegrationStatus?.();if(['retry_required','review','unavailable'].includes(result.sheets)||result.telegram==='review')deliveryNotice.textContent='Cloud saved. Integration delivery needs attention.';}}
-        catch{if(!stageInvalidated)deliveryNotice.textContent='Cloud saved · integration delivery not confirmed. Check status separately.';}
+        if(!canDeliverRevision(revision))return;
+        try{
+          const result=await qaInvoke('after_save',{expectedHash:revision});
+          if(!canDeliverRevision(revision))return;
+          deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+result.telegram;
+          if(result.sheets==='retry_required')retrySheets(revision,result.telegram);
+          await refreshIntegrationStatus?.();
+          if(['retry_required','review','unavailable'].includes(result.sheets)||result.telegram==='review')deliveryNotice.textContent='Cloud saved. Integration delivery needs attention.';
+        }catch{if(!stageInvalidated)deliveryNotice.textContent='Cloud saved · integration delivery not confirmed. Check status separately.';}
       });
     };
     const syncTrigger=shell.querySelector<HTMLElement>('.ns-header [data-pop="sync"]')!;
@@ -594,7 +626,7 @@ async function start() {
       const refreshDelivery=async()=>{
         const state=await qaInvoke('status');
         deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
-        integrations.setVerifiedStatus({sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===stageBaseHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
+        projectVerifiedIntegrations(state);
         if(state.google==='connected'&&state.sheets.url)showSheetLink(state.sheets.url);else sheetLink.hidden=true;
         return state;
       };
