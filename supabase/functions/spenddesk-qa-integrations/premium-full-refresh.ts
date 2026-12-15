@@ -5,9 +5,11 @@ import {planCalculationRefresh} from './premium-refresh.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
 import {lendingInitialRequests} from './premium-lending.ts';
 import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
+import {salaryFilterRequests} from './premium-filters.ts';
 import {grid,checkRequestBudget,reportRows} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
-type Book=Parameters<typeof assertPremiumOwnership>[0]&{sheets:Array<{properties:{sheetId:number;title:string;hidden?:boolean;gridProperties:{rowCount:number;columnCount:number}};merges?:ReturnType<typeof grid>[]}>};
+type OwnershipBook=Parameters<typeof assertPremiumOwnership>[0];
+type Book=Omit<OwnershipBook,'sheets'>&{sheets:Array<OwnershipBook['sheets'][number]&{properties:{gridProperties:{rowCount:number;columnCount:number}}}>};
 export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,installationId:string,today:string,syncedAt:string,categoryCapacity:number){
  assertPremiumOwnership(book,resourceId,installationId);
  const slots=Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size);
@@ -26,6 +28,8 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  const helper=get(204).properties,calc=planCalculationRefresh(w,helper,today);
  grow(204,calc.rowCount,calc.columnCount);
  requests.push(...calc.requests.filter((r:any)=>!r.updateSheetProperties));
+ // Refresh validation choices, not the selected month or year.
+ requests.push(...salaryFilterRequests(calc.firstMonth,today).filter(r=>'setDataValidation' in r));
  for(const [id,p,width] of [[201,transactionsInitialRequests(w,syncedAt),13],[203,lendingInitialRequests(w,today,syncedAt),11]] as const){
   const s=get(id),g=s.properties.gridProperties;
   if(g.columnCount!==width)throw Error('report_grid_changed');
