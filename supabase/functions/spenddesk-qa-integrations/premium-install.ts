@@ -12,6 +12,7 @@ import {CALC_TAB,dashboardKpiBindings} from './premium-bindings.ts';
 import {planCalculationRefresh} from './premium-refresh.ts';
 import {dashboardFilterRequests,salaryFilterRequests} from './premium-filters.ts';
 import {salaryKpiBindings,salaryHistoryBindings,dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
+import {assertPremiumInstallAvailable,ownershipRequests} from './premium-ownership.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type Sheet={properties:{sheetId:number;title:string;hidden?:boolean;gridProperties?:{rowCount:number;columnCount:number}}};
 export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,syncedAt:string){
@@ -65,4 +66,14 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  for(const [i] of MIRROR_TABS.entries())requests.push({updateSheetProperties:{properties:{sheetId:100+i,hidden:true},fields:'hidden'}});
  checkRequestBudget(requests);
  return {requests,templateVersion:1,mode:'initial_install_only' as const};
+}
+
+/** Prepare the installation with server-issued identity; caller persists it
+ * independently and verifies the provider response before marking ready. */
+export function planOwnedPremiumInstallation(w:Workspace,book:Parameters<typeof assertPremiumInstallAvailable>[0]&{sheets:Sheet[]},resourceId:string,installationId:string,today:string,syncedAt:string){
+ assertPremiumInstallAvailable(book,resourceId);
+ const plan=planPremiumInstallation(w,book.sheets,today,syncedAt);
+ const requests=[...plan.requests,...ownershipRequests(resourceId,installationId)];
+ checkRequestBudget(requests);
+ return {...plan,requests,categoryCapacity:Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size)};
 }
