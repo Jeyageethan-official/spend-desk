@@ -50,14 +50,14 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  // Replace only the initial category regions, preserving all neighbouring panels.
  const slots=PREMIUM_CATEGORY_CAPACITY;
  if(new Set(w.transactions.map(t=>t.category||'Other')).size>slots)throw Error('category_capacity_upgrade_required');
- for(const [id,start,cols] of [[200,25,[1,5,7,9]],[202,56,[10,15,19]]] as const){
+ for(const [id,start,cols] of [[200,25,[1,5,7,9]],[202,56,[10,15,17,19]]] as const){
   const count=slots;
   const range=grid(id,start,start+count,cols[0],cols[cols.length-1]);
   requests.push({unmergeCells:{range}},{updateCells:{range,rows:[],fields:'userEnteredValue'}});
   for(let i=0;i<count;i++)for(let j=0;j<cols.length-1;j++){
    const cell=grid(id,start+i,start+i+1,cols[j],cols[j+1]);
    requests.push(merge(cell));
-   if(j>0)requests.push(formatRange(cell,{numberFormat:id===200&&j===2?{type:'PERCENT',pattern:'0.0%'}:MONEY_FORMAT,horizontalAlignment:'RIGHT'}));
+   if(j>0)requests.push(formatRange(cell,{numberFormat:j===2?{type:'TEXT',pattern:'@'}:MONEY_FORMAT,horizontalAlignment:'RIGHT'}));
   }
  }
  requests.push(...dashboardCategoryBindings(slots),...salaryCategoryBindings(slots));
