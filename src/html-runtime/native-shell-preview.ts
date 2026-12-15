@@ -688,6 +688,41 @@ async function start() {
       addTool('Integration status',async()=>{await refreshDelivery();return 'Connection status checked.';});
       addTool('Create QA spreadsheet',async()=>{requireClean();const v=await qaInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';});
       addTool('Sync Sheets now',async()=>{requireClean();const v=await qaInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
+      if(showDiagnostics){
+        const result=document.createElement('p');result.setAttribute('role','status');
+        let preflightHash:string|undefined;
+        const premiumAction=async(action:'sheets_premium_preflight'|'sheets_premium_install')=>{
+          requireClean();
+          const expectedHash=stageBaseHash!;
+          if(action==='sheets_premium_install'&&preflightHash!==expectedHash){
+            result.textContent='Run the premium preflight for the current cloud revision first.';
+            return;
+          }
+          preflightHash=undefined;
+          result.textContent=action==='sheets_premium_preflight'?'Checking premium installation…':'Installing premium sheets…';
+          try{
+            const {data,error}=await stageClient().functions.invoke('spenddesk-qa-integrations',{body:{action,expectedHash}});
+            if(stageInvalidated)return;
+            if(error){
+              const context='context'in error?error.context:undefined;
+              const body=context instanceof Response?await context.json().catch(()=>null):null;
+              const code=body?.error;
+              result.textContent=typeof code==='string'&&/^[a-z_]{1,45}$/.test(code)?'Premium request blocked · '+code:'Premium request unconfirmed. Check status before retrying.';
+              return;
+            }
+            if(data?.mode==='read_only_preflight'&&Number.isInteger(data.requestCount)){
+              if(data.operation==='install')preflightHash=expectedHash;
+              result.textContent='Premium preflight passed · '+data.operation+' · '+data.requestCount+' requests';
+            }else if(data?.installed===true&&data.revision===expectedHash){
+              result.textContent='Premium sheets installed · existing spreadsheet retained';
+              await refreshDelivery();
+            }else result.textContent='Premium result unconfirmed. Check status before retrying.';
+          }catch{result.textContent='Premium request unconfirmed. Check status before retrying.';}
+        };
+        addTool('Premium sheets preflight',()=>premiumAction('sheets_premium_preflight'));
+        addTool('Install premium sheets',()=>premiumAction('sheets_premium_install'));
+        bar.append(result);
+      }
       addTool('Toggle Sheets auto-sync',async requested=>{
         requireClean();
         const enabled=requested??!(await refreshDelivery()).sheets.auto;
