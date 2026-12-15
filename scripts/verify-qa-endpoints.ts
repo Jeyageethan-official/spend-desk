@@ -29,6 +29,9 @@ for(const patch of [{dateFormat:'MM/DD/YYYY'},{avatar:null}]){
   if(![401,403].includes(result.status))throw Error('QA settings write accepted without authentication: '+result.status);
   console.log('PASS QA settings rejects unauthenticated '+Object.keys(patch)[0]+' write');passed++;
 }
+const tgPrefUnauthorized=await fetch(root+'spenddesk-qa-integrations',{method:'POST',headers:{Origin:good[1],'Content-Type':'application/json'},body:JSON.stringify({action:'telegram_preferences',patch:{amounts:true}}),signal:AbortSignal.timeout(15000)});
+if(![401,403].includes(tgPrefUnauthorized.status))throw Error('Unauthenticated Telegram preference accepted');
+console.log('PASS QA Telegram preferences reject unauthenticated amount opt-in');passed++;
 console.log('All '+passed+' live QA endpoint security checks passed.');
 
 export {};
