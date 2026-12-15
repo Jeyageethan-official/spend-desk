@@ -61,6 +61,14 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
   }
  }
  requests.push(...dashboardCategoryBindings(slots),...salaryCategoryBindings(slots));
+ // Fixed formulas only: no user content is interpolated in expressions.
+ const bar=(id:number,r:number,c:number,end:number,f:string)=>{
+  requests.push(merge(grid(id,r,r+1,c,end)),{updateCells:{range:grid(id,r,r+1,c,c+1),rows:[{values:[{userEnteredValue:{formulaValue:f}}]}],fields:'userEnteredValue'}});
+ };
+ bar(200,17,10,18,'=IFERROR(IF(SUM(P14:P15,P17)>0,SPARKLINE(P16,{"charttype","bar";"max",SUM(P14:P15,P17);"color1","#719b83"}),""),"")');
+ bar(200,20,10,18,'=IFERROR(IF(K20+O20>0,SPARKLINE({K20,O20},{"charttype","bar";"max",K20+O20;"color1","#356b53";"color2","#9abaaa"}),""),"")');
+ bar(202,9,1,19,'=IFERROR(IF(B8>0,SPARKLINE(H8,{"charttype","bar";"max",B8;"color1","#719b83"}),""),"")');
+ bar(202,14,1,19,'=IFERROR(IF(B14+K14>0,SPARKLINE({B14,K14},{"charttype","bar";"max",B14+K14;"color1","#356b53";"color2","#9abaaa"}),""),"")');
  // Refresh planner assumes its initial grid; creation already allocates final size.
  requests.push(...refresh.requests.filter((r:any)=>!r.updateSheetProperties));
  requests.push(...dashboardFilterRequests(today,CALC_TAB.sheetId),...salaryFilterRequests(refresh.firstMonth,today),...dashboardKpiBindings(),...salaryKpiBindings(),...salaryHistoryBindings());
