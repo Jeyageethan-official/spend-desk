@@ -82,10 +82,17 @@ export function watchStageRemote(user:Owner,baseHash:string,notice:(state:Remote
       const {data,error}=await c.from('user_workspaces').select('workspace').eq('user_id',user.id).maybeSingle();if(error)throw error;
       const last=await c.auth.getUser();if(last.error||last.data.user?.id!==user.id)throw Error('Account changed or unverified');
       const remote=(data?.workspace??null) as CloudWorkspace|null;projectStageWorkspace(user,remote);
-      report(await snapshotHash(remote)===baseHash?'current':'changed');
+      const current=await snapshotHash(remote)===baseHash;
+      report(navigator.onLine?(current?'current':'changed'):'offline');
     }catch{report(navigator.onLine?'unavailable':'offline');}finally{running=false;if(again&&!disposed){again=false;void check();}}
   };
-  const channel=c.channel('stage-v204:'+user.id+':'+(++watchSequence)).on('postgres_changes',{event:'*',schema:'public',table:'user_workspaces',filter:'user_id=eq.'+user.id},()=>void check()).subscribe(status=>{if(status==='SUBSCRIBED')void check();else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED')report('unavailable');});
+  const channel=c.channel('stage-v204:'+user.id+':'+(++watchSequence))
+    .on('postgres_changes',{event:'*',schema:'public',table:'user_workspaces',filter:'user_id=eq.'+user.id},()=>void check())
+    .subscribe(status=>{
+      if(status==='SUBSCRIBED')void check();
+      // If the event stream drops, verify through the authenticated workspace read.
+      if(!running&&(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'))void check();
+    });
   const offline=()=>report('offline');const visible=()=>{if(document.visibilityState==='visible')void check();};
   window.addEventListener('online',check);window.addEventListener('offline',offline);document.addEventListener('visibilitychange',visible);
   // Reconcile missed events (including DELETE filter limitations) while visible.

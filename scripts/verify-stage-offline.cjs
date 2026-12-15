@@ -24,5 +24,24 @@ await test('Web Locks disallows competing writer and releases on close',async()=
 await test('competing tab uses read-only cloud preview and leaves local journal intact',async()=>{journal().save(altered());const before=mem.get(draftKey(a.id));let held=true;navigator.locks={request:async(_k,_opts,cb)=>{if(held)return cb(null);held=true;try{await cb({name:'mock'})}finally{held=false}}};assert.equal(await tryAcquireDraftLock(a.id),null);const store=new HtmlRuntimeStore(createInitialHtmlRuntimeState('dashboard'));const w=new WorkspaceController(store);w.initializeReadOnly(a,projectStageWorkspace(a,base),base);assert.equal(w.isReadOnly(),true);assert.equal(store.getState().workspace.transactions.length,1);assert.throws(()=>w.persistTransactions(altered().transactions));assert.equal(mem.get(draftKey(a.id)),before);held=false;const release=await tryAcquireDraftLock(a.id);assert.equal(typeof release,'function');release();await wait();assert.equal(journal().hasDraft,true);});
 await test('missing or failed Web Locks safely returns read-only fallback',async()=>{delete navigator.locks;assert.equal(await tryAcquireDraftLock(a.id),null);navigator.locks={request:async()=>{throw Error('lock unavailable')}};assert.equal(await tryAcquireDraftLock(a.id),null);});
 await test('realtime refetch, offline/reconnect, wrong account and disposal',async()=>{remote=base;owner='a';const statuses=[];const stop=watchStageRemote(a,hash,s=>statuses.push(s));try{await wait();assert.equal(statuses.at(-1),'current');remote={...base,updatedAt:3};eventHandler({new:{workspace:'untrusted'}});await wait();assert.equal(statuses.at(-1),'changed');navigator.onLine=false;window.dispatchEvent(new Event('offline'));assert.equal(statuses.at(-1),'offline');navigator.onLine=true;window.dispatchEvent(new Event('online'));await wait();assert.equal(statuses.at(-1),'changed');owner='b';const before=reads;eventHandler();await wait();assert.equal(statuses.at(-1),'unavailable');assert.equal(reads,before);}finally{stop();}const count=statuses.length;eventHandler();await wait();assert.equal(statuses.length,count);assert.equal(removed,1);});
+await test('a realtime outage falls back to the authenticated workspace read',async()=>{
+  remote=base;owner='a';
+  const statuses=[];
+  const stop=watchStageRemote(a,hash,status=>statuses.push(status));
+  try{
+    statusHandler('CHANNEL_ERROR');
+    await wait();
+    assert.equal(statuses.at(-1),'current');
+    assert.ok(!statuses.includes('unavailable'));
+    remote={...base,updatedAt:4};
+    statusHandler('TIMED_OUT');
+    await wait();
+    assert.equal(statuses.at(-1),'changed');
+    owner='b';
+    statusHandler('CLOSED');
+    await wait();
+    assert.equal(statuses.at(-1),'unavailable');
+  }finally{stop();}
+});
 console.log(`${n} offline staging checks passed`);
 })().catch(e=>{console.error(e);process.exitCode=1});
