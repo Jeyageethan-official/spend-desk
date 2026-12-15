@@ -3,7 +3,7 @@
  * semantics are implemented and tested. Never delete or replace user tabs. */
 import type {Transaction,LendItem} from './finance.ts';
 import {MIRROR_TABS,buildSheetsPreview} from './mirror.ts';
-import {PREMIUM_TABS,newPremiumTab,checkRequestBudget} from './premium-format.ts';
+import {PREMIUM_TABS,newPremiumTab,checkRequestBudget,grid,merge,formatRange,MONEY_FORMAT} from './premium-format.ts';
 import {dashboardInitialRequests} from './premium-dashboard.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
 import {salaryInitialRequests} from './premium-salary.ts';
@@ -11,7 +11,7 @@ import {lendingInitialRequests} from './premium-lending.ts';
 import {CALC_TAB,dashboardKpiBindings} from './premium-bindings.ts';
 import {planCalculationRefresh} from './premium-refresh.ts';
 import {dashboardFilterRequests,salaryFilterRequests} from './premium-filters.ts';
-import {salaryKpiBindings,salaryHistoryBindings} from './premium-salary-bindings.ts';
+import {salaryKpiBindings,salaryHistoryBindings,dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type Sheet={properties:{sheetId:number;title:string;hidden?:boolean;gridProperties?:{rowCount:number;columnCount:number}}};
 export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,syncedAt:string){
@@ -45,6 +45,20 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  if(cells>10000000)throw Error('spreadsheet_grid_limit');
  requests.push({addSheet:{properties:{...CALC_TAB,hidden:true,gridProperties:{rowCount:refresh.rowCount,columnCount:34}}}});
  for(const p of plans)requests.push(...p.requests);
+ // Replace only the initial category regions, preserving all neighbouring panels.
+ const slots=Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size);
+ if(slots>500)throw Error('category_slot_limit');
+ for(const [id,start,cols] of [[200,25,[1,5,7,9]],[202,56,[10,15,19]]] as const){
+  const count=slots;
+  const range=grid(id,start,start+count,cols[0],cols[cols.length-1]);
+  requests.push({unmergeCells:{range}},{updateCells:{range,rows:[],fields:'userEnteredValue'}});
+  for(let i=0;i<count;i++)for(let j=0;j<cols.length-1;j++){
+   const cell=grid(id,start+i,start+i+1,cols[j],cols[j+1]);
+   requests.push(merge(cell));
+   if(j>0)requests.push(formatRange(cell,{numberFormat:id===200&&j===2?{type:'PERCENT',pattern:'0.0%'}:MONEY_FORMAT,horizontalAlignment:'RIGHT'}));
+  }
+ }
+ requests.push(...dashboardCategoryBindings(slots),...salaryCategoryBindings(slots));
  // Refresh planner assumes its initial grid; creation already allocates final size.
  requests.push(...refresh.requests.filter((r:any)=>!r.updateSheetProperties));
  requests.push(...dashboardFilterRequests(today,CALC_TAB.sheetId),...salaryFilterRequests(refresh.firstMonth,today),...dashboardKpiBindings(),...salaryKpiBindings(),...salaryHistoryBindings());
