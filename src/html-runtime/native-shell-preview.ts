@@ -575,13 +575,9 @@ async function start() {
       if(stageInvalidated){resolve(null);return;}
       const dialog=document.createElement('dialog');dialog.className='sd-stage-password-dialog';
       const form=document.createElement('form');form.method='dialog';
-      const heading=document.createElement('strong');heading.textContent=creating?'Create encrypted backup':'Unlock backup';
-      form.append(heading);
-      if(uploadToDrive){
-        const description=document.createElement('small');
-        description.textContent='Save an encrypted copy to Google Drive.';
-        form.append(description);
-      }
+      const heading=document.createElement('h2');heading.id='sd-backup-password-title';
+      heading.textContent=uploadToDrive?'Back up to Google Drive':creating?'Create encrypted backup':'Unlock backup';
+      dialog.setAttribute('aria-labelledby',heading.id);form.append(heading);
       const label=document.createElement('label');label.htmlFor='sd-backup-password';label.textContent='Backup password';
       const field=document.createElement('div');field.className='sd-backup-password-field';
       const input=document.createElement('input');input.id=label.htmlFor;input.type='password';input.required=true;
@@ -597,7 +593,7 @@ async function start() {
       field.append(input,visibility);form.append(label,field);
       if(creating){
         const hint=document.createElement('small');
-        hint.id='sd-backup-password-hint';hint.textContent='Use four digits or a longer password. Longer is safer.';
+        hint.id='sd-backup-password-hint';hint.textContent='Four digits or a longer password.';
         input.setAttribute('aria-describedby',hint.id);
         form.append(hint);
       }
@@ -677,7 +673,13 @@ async function start() {
       addTool('Integration status',async()=>{await refreshDelivery();return 'Connection status checked.';});
       addTool('Create QA spreadsheet',async()=>{requireClean();const v=await qaInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';});
       addTool('Sync Sheets now',async()=>{requireClean();const v=await qaInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
-      addTool('Toggle Sheets auto-sync',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.sheets.auto;if(enabled&&!await confirmStageAction({title:'Enable automatic sync?',message:'Future confirmed cloud saves will be mirrored into your linked test spreadsheet.',confirmLabel:'Enable'}))return;requireClean();const result=await qaInvoke('sheets_auto',{enabled});if(result.enabled!==enabled)throw Error('Preference not confirmed');const verified=await refreshDelivery();if(verified.sheets.auto!==enabled)throw Error('Preference not confirmed');return enabled?'Automatic sync enabled.':'Automatic sync disabled.';});
+      addTool('Toggle Sheets auto-sync',async requested=>{
+        requireClean();
+        const enabled=requested??!(await refreshDelivery()).sheets.auto;
+        requireClean();
+        const result=await qaInvoke('sheets_auto',{enabled});
+        if(result.enabled!==enabled||(await refreshDelivery()).sheets.auto!==enabled)throw Error('Preference not confirmed');
+      },true);
       addTool('Connect Telegram',async()=>{const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Disconnect Telegram',async()=>{
         if(!await confirmStageAction({title:'Disconnect Telegram?',message:'SpendDesk will stop sending Telegram alerts to this chat.',confirmLabel:'Disconnect',destructive:true}))return;
@@ -689,7 +691,6 @@ async function start() {
       });
       addTool('Test Telegram',async()=>{if(stageInvalidated)return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');return 'Test message delivered.';});
       const saveTelegramPreference=async(patch:{amounts:boolean}|{language:'English'|'தமிழ்'})=>{
-        if('amounts'in patch&&patch.amounts&&!await confirmStageAction({title:'Include financial amounts?',message:'Future automatic transaction summaries may include balances in your linked test Telegram chat. Turn this off at any time.',confirmLabel:'Enable'}))return;
         const result=await qaInvoke('telegram_preferences',{patch});
         const verified=await refreshDelivery();
         if('amounts'in patch?(result.amounts!==patch.amounts||verified.telegram.amounts!==patch.amounts):(result.language!==patch.language||verified.telegram.language!==patch.language))throw Error('Preference not confirmed');
@@ -745,8 +746,7 @@ async function start() {
       });
       addTool('Toggle Telegram alerts',async requested=>{
         requireClean();
-        const st=await refreshDelivery(),enabled=requested??!st.telegram.auto;
-        if(enabled&&st.telegram.amounts&&!await confirmStageAction({title:'Enable transaction alerts?',message:'Future alerts may include financial amounts in your linked Telegram chat.',confirmLabel:'Enable'}))return;
+        const enabled=requested??!(await refreshDelivery()).telegram.auto;
         requireClean();
         const result=await qaInvoke('telegram_auto',{enabled});
         if(result.enabled!==enabled)throw Error('Preference not confirmed');

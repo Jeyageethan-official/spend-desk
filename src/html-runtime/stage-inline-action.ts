@@ -14,7 +14,8 @@ export function inlineAction(root:HTMLElement,trigger:HTMLElement,initial:string
     if(!target)return false;
     const status=target.closest('.entry')?.querySelector<HTMLElement>('[data-sd-switch-status]');
     if(!status)return false;
-    const label=text??(target.getAttribute('aria-checked')==='true'?'On':'Off');
+    const label=text??'';
+    status.hidden=!label;
     if(status.textContent!==label)status.textContent=label;
     return true;
   };

@@ -1008,11 +1008,15 @@ html.sd-shell-modal-active #native-shell > .sd-auth-stage-bar{pointer-events:non
 
 
 /* Asynchronous feedback belongs to the control that initiated the request. */
-.sd-stage-password-dialog form > .sd-backup-password-field{display:block;position:relative;margin-top:-8px}
+.sd-stage-password-dialog{box-sizing:border-box;padding:20px}
+.sd-stage-password-dialog h2{margin:0;font-size:17px;font-weight:650}
+.sd-stage-password-dialog small{font-size:12px}
+.sd-stage-password-dialog form > .sd-backup-password-field{display:block;position:relative;margin-top:-7px}
 .sd-stage-password-dialog .sd-backup-password-field input{padding-inline-end:46px}
 .sd-stage-password-dialog .sd-backup-password-visibility{position:absolute;inset-block:1px;inset-inline-end:1px;display:grid;place-items:center;width:42px;padding:0;border:0;border-radius:6px}
 .sd-stage-password-dialog .sd-backup-password-visibility svg{width:18px;height:18px}
 .sd-stage-password-dialog .sd-backup-password-visibility:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+#ns-route-host .sd-switch-status{font-size:12px}
 #ns-route-host [data-sd-inline-busy="true"]{cursor:progress;pointer-events:none;opacity:.78}
 #ns-route-host button[data-sd-inline-busy="true"]:not(.switch)::before{content:"";display:inline-block;flex:0 0 14px;width:14px;height:14px;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sd-stage-spin .75s linear infinite;margin-inline-end:7px;vertical-align:middle}
 #ns-route-host .switch[data-sd-inline-busy="true"]{outline:2px solid var(--accent,var(--green));outline-offset:3px}

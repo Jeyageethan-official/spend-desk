@@ -228,7 +228,10 @@ for(const language of ['English','தமிழ்'] as const){
  check('B2.1 Telegram '+language+' explicitly enabled amounts are present',visible.includes('LKR 98765')&&visible.includes('LKR 12345'));
 }
 check('B2.1 Telegram preference validation only accepts one allowed typed field',[{amounts:true},{amounts:false},{language:'English'},{language:'தமிழ்'}].every(tgPrefs.validTelegramPreference)&&[null,{},[],{amounts:'true'},{language:'Other'},{amounts:false,language:'English'},{chatId:'other'}].every(x=>!tgPrefs.validTelegramPreference(x)));
-check('B2.1 Telegram UI confirms enabling amounts and verifies saved preferences',a44Runtime.includes("title:'Include financial amounts?'")&&a44Runtime.includes("qaInvoke('telegram_preferences',{patch})")&&a44Runtime.includes('verified.telegram.amounts!==patch.amounts'));
+check('Integration switches verify saved state without opening confirmation dialogs',
+  !["title:'Include financial amounts?'", "title:'Enable transaction alerts?'", "title:'Enable automatic sync?'"].some(text=>a44Runtime.includes(text))&&
+  a44Runtime.includes("qaInvoke('telegram_preferences',{patch})")&&a44Runtime.includes('verified.telegram.amounts!==patch.amounts')&&
+  a44Runtime.includes("qaInvoke('sheets_auto',{enabled})"));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 check('Phase 2 lets read-only QA open verified backup details without granting restore',
