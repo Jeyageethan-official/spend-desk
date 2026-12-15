@@ -571,23 +571,41 @@ async function start() {
     const telegram=document.createElement('button');telegram.type='button';telegram.textContent='Telegram status';
     const alerts=document.createElement('button');alerts.type='button';alerts.textContent='Alert preview';
     const current=()=>{const w=engine.store.getState().workspace;if(stageInvalidated||!stageRemoteBase||!w)throw Error('Workspace unavailable.');return w;};
-    const askBackupPassphrase=(confirm:boolean, uploadToDrive=false):Promise<string|null>=>new Promise(resolve=>{
+    const askBackupPassphrase=(creating:boolean, uploadToDrive=false):Promise<string|null>=>new Promise(resolve=>{
       if(stageInvalidated){resolve(null);return;}
       const dialog=document.createElement('dialog');dialog.className='sd-stage-password-dialog';
       const form=document.createElement('form');form.method='dialog';
-      const heading=document.createElement('strong');heading.textContent=confirm?'Create encrypted backup':'Preview encrypted backup';
-      const label=document.createElement('label');label.textContent='Backup passphrase';const input=document.createElement('input');input.type='password';input.required=true;input.minLength=12;input.maxLength=1024;input.autocomplete='off';label.append(input);
+      const heading=document.createElement('strong');heading.textContent=creating?'Create encrypted backup':'Unlock backup';
+      const label=document.createElement('label');label.textContent='Backup password';const input=document.createElement('input');input.type='password';input.required=true;input.minLength=12;input.maxLength=1024;input.autocomplete='off';label.append(input);
       form.append(heading);
       if(uploadToDrive){
-        const description=document.createElement('p');
-        description.textContent='Upload an encrypted ledger backup to the connected Google Drive. Keep the passphrase for recovery.';
+        const description=document.createElement('small');
+        description.textContent='Save an encrypted copy to Google Drive.';
         form.append(description);
       }
-      form.append(label);let again:HTMLInputElement|undefined;
-      if(confirm){const l=document.createElement('label');l.textContent='Confirm passphrase';again=document.createElement('input');again.type='password';again.required=true;again.autocomplete='off';again.maxLength=1024;l.append(again);form.append(l);}
-      const controls=document.createElement('div');const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';const ok=document.createElement('button');ok.type='submit';ok.textContent=uploadToDrive?'Back up':confirm?'Export':'Preview';controls.append(cancel,ok);form.append(controls);dialog.append(form);document.body.append(dialog);
-      let result:string|null=null;cancel.onclick=()=>dialog.close();form.onsubmit=event=>{event.preventDefault();if(again&&again.value!==input.value){again.setCustomValidity('Passphrases do not match.');again.reportValidity();return;}result=input.value;dialog.close();};if(again)again.oninput=()=>again!.setCustomValidity('');
-      dialog.addEventListener('close',()=>{input.value='';if(again)again.value='';dialog.remove();resolve(stageInvalidated?null:result);},{once:true});try{dialog.showModal();}catch{dialog.remove();resolve(null);}
+      form.append(label);
+      const passwordTools=document.createElement('div');
+      const visibility=document.createElement('button');visibility.type='button';visibility.textContent='Show password';
+      const showPassword=(visible:boolean)=>{input.type=visible?'text':'password';visibility.textContent=visible?'Hide password':'Show password';};
+      visibility.onclick=()=>showPassword(input.type==='password');
+      if(creating){
+        const hint=document.createElement('small');
+        hint.textContent='Use 12+ characters or generate a password. Save it for restore.';
+        form.append(hint);
+        const generate=document.createElement('button');generate.type='button';generate.textContent='Generate password';
+        generate.onclick=()=>{
+          const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+          input.value=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>alphabet[byte%alphabet.length]).join('');
+          showPassword(true);input.focus();input.select();
+        };
+        passwordTools.append(generate);
+      }
+      passwordTools.append(visibility);form.append(passwordTools);
+      const controls=document.createElement('div');const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';const ok=document.createElement('button');ok.type='submit';ok.textContent=uploadToDrive?'Back up':creating?'Export':'Preview';controls.append(cancel,ok);form.append(controls);dialog.append(form);document.body.append(dialog);
+      let result:string|null=null;
+      cancel.onclick=()=>dialog.close();
+      form.onsubmit=event=>{event.preventDefault();if(input.value.length<12)return;result=input.value;dialog.close();};
+      dialog.addEventListener('close',()=>{input.value='';dialog.remove();resolve(stageInvalidated?null:result);},{once:true});try{dialog.showModal();}catch{dialog.remove();resolve(null);}
     });
     backup.addEventListener('click',async()=>{if(stageInvalidated||backup.disabled)return;
       backup.disabled=true;try{if(!await confirmStageAction({title:'Export encrypted ledger backup?',message:'Includes transactions and lending records, including local drafts. Excludes receipts, phone numbers, settings and integration credentials. No Drive upload. Keep your passphrase safe.',confirmLabel:'Continue'}))return;if(stageInvalidated)return;const pass=await askBackupPassphrase(true);if(pass===null)return;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);if(stageInvalidated)return;const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='spenddesk-ledger-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);feedback('Encrypted ledger backup exported.','success');}catch{feedback('Unable to create backup safely.','error');}finally{backup.disabled=false;}});
@@ -653,6 +671,14 @@ async function start() {
       addTool('Sync Sheets now',async()=>{requireClean();const v=await qaInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
       addTool('Toggle Sheets auto-sync',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.sheets.auto;if(enabled&&!await confirmStageAction({title:'Enable automatic sync?',message:'Future confirmed cloud saves will be mirrored into your linked test spreadsheet.',confirmLabel:'Enable'}))return;requireClean();const result=await qaInvoke('sheets_auto',{enabled});if(result.enabled!==enabled)throw Error('Preference not confirmed');const verified=await refreshDelivery();if(verified.sheets.auto!==enabled)throw Error('Preference not confirmed');return enabled?'Automatic sync enabled.':'Automatic sync disabled.';});
       addTool('Connect Telegram',async()=>{const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
+      addTool('Disconnect Telegram',async()=>{
+        if(!await confirmStageAction({title:'Disconnect Telegram?',message:'SpendDesk will stop sending Telegram alerts to this chat.',confirmLabel:'Disconnect',destructive:true}))return;
+        if(stageInvalidated)return;
+        const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'disconnect'}});
+        if(error||data?.disconnected!==true||stageInvalidated)throw Error('Telegram disconnect not confirmed');
+        if((await refreshDelivery()).telegram.linked)throw Error('Telegram disconnect not confirmed');
+        return 'Telegram disconnected.';
+      });
       addTool('Test Telegram',async()=>{if(stageInvalidated)return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');return 'Test message delivered.';});
       const saveTelegramPreference=async(patch:{amounts:boolean}|{language:'English'|'தமிழ்'})=>{
         if('amounts'in patch&&patch.amounts&&!await confirmStageAction({title:'Include financial amounts?',message:'Future automatic transaction summaries may include balances in your linked test Telegram chat. Turn this off at any time.',confirmLabel:'Enable'}))return;
@@ -695,10 +721,7 @@ async function start() {
         return attached?'Managed spreadsheet linked.':'Spreadsheet unlinked. The file remains in Google Drive.';
       };
       addTool('Link managed spreadsheet',async()=>setSheetAttachment(true));
-      addTool('Unlink managed spreadsheet',async()=>{
-        if(!await confirmStageAction({title:'Unlink spreadsheet?',message:'Automatic sync will stop. The spreadsheet and its data remain in Drive.',confirmLabel:'Unlink'}))return;
-        return setSheetAttachment(false);
-      });
+      addTool('Unlink managed spreadsheet',async()=>setSheetAttachment(false));
       addTool('Save spreadsheet name',async()=>{
         const name=roots.integrations.querySelector<HTMLInputElement>('#c1name')?.value.trim();
         if(!name)throw Error('Enter a spreadsheet name');
@@ -884,7 +907,7 @@ async function start() {
         if(window.__spendDeskIntegrationsC1?.snapshot().page==='schedule'&&action==='cancelSchedule')return;
         const actions:Record<string,string>={
           'connect:sheets':'Connect Google Sheets','connect:drive':'Connect Google Sheets','connect:telegram':'Connect Telegram',
-          'disconnect:sheets':'Disconnect Google account','disconnect:drive':'Disconnect Google account',
+          'disconnect:sheets':'Disconnect Google account','disconnect:drive':'Disconnect Google account','disconnect:telegram':'Disconnect Telegram',
           'unlink':'Unlink managed spreadsheet','createSheet':'Create QA spreadsheet','sync':'Sync Sheets now','backup':'Backup to Google Drive','restore':'Restore Drive backup',
           'saveSchedule':'Save backup schedule','saveReminders':'Save reminder schedule',
           'testMessage':'Test Telegram','openBot':'Connect Telegram','authorizeTelegram':'Connect Telegram',

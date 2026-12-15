@@ -33,8 +33,8 @@ export const SetNewPasswordModal: React.FC<SetNewPasswordModalProps> = ({
   const submit = async () => {
     if (busy) return;
     setError(null);
-    if (password.length < 6) {
-      setError('Choose a password of at least 6 characters.');
+    if (Array.from(password).length < 8) {
+      setError('Choose a password of at least 8 characters.');
       return;
     }
     if (password !== confirm) {

@@ -6,7 +6,7 @@ import { showSharedToast } from './shared-native-ui';
 
 type AuthPage = 'welcome' | 'signin' | 'signup' | 'recover' | 'reset';
 
-const POLICY = { min: 15, max: 128 };
+const POLICY = { min: 8, max: 128 };
 const paths: Record<string, string> = {
   wallet: 'M4 5h15a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h11M21 10h-6a2.5 2.5 0 0 0 0 5h6',
   back: 'M15 5l-7 7 7 7',
@@ -59,7 +59,7 @@ const googleSvg = `<svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="
 const fieldMarkup = (page: AuthPage, id: string, type: string, ph: string, ico: string) => {
   const guide = id === 'pass' && (page === 'signup' || page === 'reset');
   const ac = id === 'name' ? 'name' : id === 'email' ? 'email' : page === 'signin' ? 'current-password' : 'new-password';
-  return `<div class="fieldwrap"><div class="field">${icon(ico, 15)}<input id="f-${id}" type="${type}" aria-label="${ph}" placeholder="${ph}" autocomplete="${ac}" ${type === 'email' ? 'inputmode="email" autocapitalize="none" spellcheck="false"' : ''} aria-describedby="err-${id}${guide ? ' password-guide' : ''}" required>${type === 'password' ? `<button class="eye" type="button" data-a="eye" aria-label="Show ${id === 'confirm' ? 'confirmation password' : 'password'}">${icon('eye', 16)}</button>` : ''}</div><div id="err-${id}" class="field-error" aria-live="polite"></div>${guide ? `<div id="password-guide" class="password-guide" hidden><div class="strength-bars" aria-hidden="true"><span></span><span></span><span></span></div><div class="strength-caption"><span>Estimated strength</span><span class="strength-label" role="status" aria-live="polite"></span></div><div class="tip">Use a long, unique password (15–128 characters).</div></div>` : ''}</div>`;
+  return `<div class="fieldwrap"><div class="field">${icon(ico, 15)}<input id="f-${id}" type="${type}" aria-label="${ph}" placeholder="${ph}" autocomplete="${ac}" ${type === 'email' ? 'inputmode="email" autocapitalize="none" spellcheck="false"' : ''} aria-describedby="err-${id}${guide ? ' password-guide' : ''}" required>${type === 'password' ? `<button class="eye" type="button" data-a="eye" aria-label="Show ${id === 'confirm' ? 'confirmation password' : 'password'}">${icon('eye', 16)}</button>` : ''}</div><div id="err-${id}" class="field-error" aria-live="polite"></div>${guide ? `<div id="password-guide" class="password-guide" hidden><div class="strength-bars" aria-hidden="true"><span></span><span></span><span></span></div><div class="strength-caption"><span>Estimated strength</span><span class="strength-label" role="status" aria-live="polite"></span></div><div class="tip">Use at least ${POLICY.min} characters. A longer, unique password is stronger.</div></div>` : ''}</div>`;
 };
 
 const legalMarkup = (consent: boolean) =>
