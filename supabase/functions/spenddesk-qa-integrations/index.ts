@@ -2,7 +2,9 @@ import { dueLoanCount, phase2Message, reminderWindow, validBackupVersion, validM
 import { adminClient, getConfig, getQAGoogleConfig, googleAccessToken, withSecureDatabase } from './shared/googleSheetsSecure.ts';
 import { QA_ORIGIN } from './shared/qaGoogleOAuth.ts';
 import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
-import { planPremiumInstallation } from './premium-install.ts';
+import { planOwnedPremiumInstallation, PREMIUM_CATEGORY_CAPACITY } from './premium-install.ts';
+import { assertPremiumOwnership, assertPremiumInstallAvailable } from './premium-ownership.ts';
+import { planFullPremiumRefresh } from './premium-full-refresh.ts';
 import { validateStageLedger } from './validation.ts';
 import { applyCategoryChange } from './category-settings.ts';
 import { validDateFormat, validProfileAvatar } from './profile-settings.ts';
@@ -20,6 +22,11 @@ type Obj=Record<string,any>;
 const canon=(v:any):string=>Array.isArray(v)?'['+v.map(canon).join(',')+']':v!==null&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v)??'null';
 const hash=async(v:any)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canon(v)))),b=>b.toString(16).padStart(2,'0')).join('');
 const same=(a:any,b:any)=>canon(a)===canon(b);
+// Stable identity derived from the already server-owned resource and QA user.
+// Metadata is a consistency guard, not an authorization credential.
+const premiumIdentity=async(id:string)=>(await hash(['spenddesk-qa-premium-v1',QA_ID,id])).slice(0,32);
+const premiumFields='spreadsheetId,developerMetadata,sheets(properties(sheetId,title,hidden,gridProperties),developerMetadata)';
+const reportDay=(d:Date)=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);return ['year','month','day'].map(k=>p.find(x=>x.type===k)!.value).join('-');};
 const isObj=(v:any):v is Obj=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const isId=(v:any)=>typeof v==='string'&&v.length>0&&v.length<=256;
 const validDate=(v:any)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v));
@@ -220,14 +227,48 @@ Deno.serve(async(req:Request)=>{
       try{
         const access=await googleAccessToken(db,QA_ID,config,{readOnly:true,signal:AbortSignal.timeout(10000)});
         if('error'in access)return reply({error:'google_reconnect_required'},409);
-        const actual=await googleJson('https://sheets.googleapis.com/v4/spreadsheets/'+existing.resource_id+'?fields=sheets(properties(sheetId,title,hidden,gridProperties))',access.token);
+        const actual=await googleJson('https://sheets.googleapis.com/v4/spreadsheets/'+existing.resource_id+'?fields='+encodeURIComponent(premiumFields),access.token);
         const now=new Date();
-        const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
-        const plan=planPremiumInstallation(rows(current),actual.sheets,today,now.toISOString());
+        const today=reportDay(now),identity=await premiumIdentity(existing.resource_id);
+        let install=true;
+        try{assertPremiumInstallAvailable(actual,existing.resource_id);}catch{install=false;}
+        const plan=install?planOwnedPremiumInstallation(rows(current),actual,existing.resource_id,identity,today,now.toISOString()):planFullPremiumRefresh(rows(current),actual,existing.resource_id,identity,today,now.toISOString(),PREMIUM_CATEGORY_CAPACITY);
         const latest=await get('sheets'),latestConnection=await googleConnection();
         if(latest?.resource_id!==existing.resource_id||latest?.state!=='ready'||latest?.sheet_attached===false||latestConnection?.status!=='connected'||latestConnection.revision!==connection.revision||await hash(await read())!==body.expectedHash)return reply({error:'preflight_stale'},409);
-        return reply({mode:'read_only_preflight',templateVersion:plan.templateVersion,requestCount:plan.requests.length,activationReady:false});
+        return reply({mode:'read_only_preflight',templateVersion:1,requestCount:plan.requests.length,operation:install?'install':'refresh',activationReady:false});
       }catch{return reply({error:'premium_preflight_failed'},409);}
+    }
+    // Explicit QA installation only. No activation on legacy setup or ordinary sync.
+    // Keep the existing delivery lock and do not replay an uncertain provider write.
+    if(body.action==='sheets_premium_install'){
+      if(origin!==QA_ORIGIN)return reply({error:'qa_origin_required'},403);
+      if(Deno.env.get('SPENDDESK_QA_PREMIUM_ENABLED')!=='true')return reply({error:'premium_activation_disabled'},409);
+      if(typeof body.expectedHash!=='string'||! /^[a-f0-9]{64}$/.test(body.expectedHash))return reply({error:'invalid_revision'},400);
+      const existing=await get('sheets');
+      if(!existing?.resource_id||existing.state!=='ready'||existing.sheet_attached===false||! /^[A-Za-z0-9_-]{15,}$/.test(existing.resource_id))return reply({error:'managed_sheet_required'},409);
+      const current=await read();
+      if(!current||await hash(current)!==body.expectedHash)return reply({error:'cloud_changed'},409);
+      const access=await token(),locked=await claim('sheets');
+      if(!locked)return reply({error:'delivery_needs_review'},409);
+      const id=locked.resource_id;
+      if(id!==existing.resource_id||locked.sheet_attached===false){await finish('sheets','ready',id,locked.revision);return reply({error:'preflight_stale'},409);}
+      let attempted=false;
+      try{
+        const endpoint='https://sheets.googleapis.com/v4/spreadsheets/'+id;
+        const connection=await googleConnection();
+        if(connection?.status!=='connected')throw Error('google_reconnect_required');
+        const actual=await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access);
+        const identity=await premiumIdentity(id),now=new Date();
+        const plan=planOwnedPremiumInstallation(rows(current),actual,id,identity,reportDay(now),now.toISOString());
+        const latest=await googleConnection();
+        if(latest?.status!=='connected'||latest.revision!==connection.revision||await hash(await read())!==body.expectedHash)throw Error('preflight_stale');
+        attempted=true;
+        await googleJson(endpoint+':batchUpdate',access,'POST',{requests:plan.requests});
+        const confirmed=await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access);
+        assertPremiumOwnership(confirmed,id,identity);
+        await finish('sheets','ready',id,body.expectedHash,true);
+        return reply({installed:true,templateVersion:1,revision:body.expectedHash});
+      }catch{await finish('sheets',attempted?'review':'ready',id,locked.revision);return reply({error:attempted?'premium_install_unconfirmed':'premium_install_rejected'},409);}
     }
     if(body.action==='sheets_setup'){
       const old=await get('sheets');if(old?.resource_id)return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+old.resource_id+'/edit'});
@@ -293,9 +334,16 @@ Deno.serve(async(req:Request)=>{
         const actual=await read();if(await hash(actual)!==revision){await finish('sheets','ready',id,locked.revision);return 'cloud_changed';}
         if(automatic&&!locked.auto_enabled){await finish('sheets','ready',id,locked.revision);return 'disabled';}
         const endpoint='https://sheets.googleapis.com/v4/spreadsheets/'+id;
-        const sheet=await googleJson(endpoint+'?fields=sheets(properties(sheetId,title,gridProperties))',access);
+        const sheet=await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access);
+        let premium=false;
+        try{assertPremiumInstallAvailable(sheet,id);}catch{premium=true;}
         const requests:any[]=[];
-        for(let i=0;i<preview.tabs.length;i++){
+        if(premium){
+          if(origin!==QA_ORIGIN||Deno.env.get('SPENDDESK_QA_PREMIUM_ENABLED')!=='true'){await finish('sheets','review',id,locked.revision);return 'review';}
+          const now=new Date();
+          try{requests.push(...planFullPremiumRefresh(rows(current),sheet,id,await premiumIdentity(id),reportDay(now),now.toISOString(),PREMIUM_CATEGORY_CAPACITY).requests);}
+          catch{await finish('sheets','review',id,locked.revision);return 'review';}
+        }else for(let i=0;i<preview.tabs.length;i++){
           const tab=preview.tabs[i];const props=sheet.sheets?.find((x:any)=>x.properties?.sheetId===100+i)?.properties;
           if(props?.title!==tab.title||!props.gridProperties)throw Error('managed_tab_missing');
           const r=Math.max(props.gridProperties.rowCount,tab.rows.length),c=Math.max(props.gridProperties.columnCount,tab.rows[0].length);
@@ -304,7 +352,9 @@ Deno.serve(async(req:Request)=>{
           requests.push({updateCells:{range:{sheetId:100+i,startRowIndex:0,endRowIndex:r,startColumnIndex:0,endColumnIndex:c},rows:tab.rows.map(row=>({values:row.map(value=>({userEnteredValue:typeof value==='number'?{numberValue:value}:typeof value==='boolean'?{boolValue:value}:{stringValue:value}}))})),fields:'userEnteredValue'}});
         }
         if(new TextEncoder().encode(JSON.stringify({requests})).length>900000)throw Error('mirror_too_large');
+        if(await hash(await read())!==revision){await finish('sheets','ready',id,locked.revision);return 'cloud_changed';}
         await googleJson(endpoint+':batchUpdate',access,'POST',{requests});
+        if(premium)assertPremiumOwnership(await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access),id,await premiumIdentity(id));
         await lockedGoogle(async c=>{
           await c.queryObject`insert into private.spenddesk_qa_delivery_events(user_id,kind,event_key,status)
             values(${QA_ID},'sheet_sync',${id+':'+revision},'confirmed') on conflict do nothing`;
