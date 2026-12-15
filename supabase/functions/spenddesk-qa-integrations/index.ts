@@ -2,6 +2,7 @@ import { dueLoanCount, phase2Message, reminderWindow, validBackupVersion, validM
 import { adminClient, getConfig, getQAGoogleConfig, googleAccessToken, withSecureDatabase } from './shared/googleSheetsSecure.ts';
 import { QA_ORIGIN } from './shared/qaGoogleOAuth.ts';
 import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
+import { planPremiumInstallation } from './premium-install.ts';
 import { validateStageLedger } from './validation.ts';
 import { applyCategoryChange } from './category-settings.ts';
 import { validDateFormat, validProfileAvatar } from './profile-settings.ts';
@@ -204,6 +205,29 @@ Deno.serve(async(req:Request)=>{
       });
       if(outcome!=='disconnected')return reply({error:outcome},409);
       return reply({disconnected:true});
+    }
+    // GS6.6.2: authenticated, read-only installation preflight. No Google
+    // spreadsheet writes until refresh/ownership verification is ready.
+    if(body.action==='sheets_premium_preflight'){
+      if(origin!==QA_ORIGIN)return reply({error:'qa_origin_required'},403);
+      if(typeof body.expectedHash!=='string'||! /^[a-f0-9]{64}$/.test(body.expectedHash))return reply({error:'invalid_revision'},400);
+      const current=await read();
+      if(await hash(current)!==body.expectedHash)return reply({error:'cloud_changed'},409);
+      const existing=await get('sheets');
+      if(!existing?.resource_id||existing.sheet_attached===false||existing.state!=='ready'||! /^[A-Za-z0-9_-]{15,}$/.test(existing.resource_id))return reply({error:'managed_sheet_required'},409);
+      const connection=await googleConnection();
+      if(connection?.status!=='connected')return reply({error:'google_reconnect_required'},409);
+      try{
+        const access=await googleAccessToken(db,QA_ID,config,{readOnly:true,signal:AbortSignal.timeout(10000)});
+        if('error'in access)return reply({error:'google_reconnect_required'},409);
+        const actual=await googleJson('https://sheets.googleapis.com/v4/spreadsheets/'+existing.resource_id+'?fields=sheets(properties(sheetId,title,hidden,gridProperties))',access.token);
+        const now=new Date();
+        const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+        const plan=planPremiumInstallation(rows(current),actual.sheets,today,now.toISOString());
+        const latest=await get('sheets'),latestConnection=await googleConnection();
+        if(latest?.resource_id!==existing.resource_id||latest?.state!=='ready'||latest?.sheet_attached===false||latestConnection?.status!=='connected'||latestConnection.revision!==connection.revision||await hash(await read())!==body.expectedHash)return reply({error:'preflight_stale'},409);
+        return reply({mode:'read_only_preflight',templateVersion:plan.templateVersion,requestCount:plan.requests.length,activationReady:false});
+      }catch{return reply({error:'premium_preflight_failed'},409);}
     }
     if(body.action==='sheets_setup'){
       const old=await get('sheets');if(old?.resource_id)return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+old.resource_id+'/edit'});
