@@ -571,15 +571,21 @@ async function start() {
     const telegram=document.createElement('button');telegram.type='button';telegram.textContent='Telegram status';
     const alerts=document.createElement('button');alerts.type='button';alerts.textContent='Alert preview';
     const current=()=>{const w=engine.store.getState().workspace;if(stageInvalidated||!stageRemoteBase||!w)throw Error('Workspace unavailable.');return w;};
-    const askBackupPassphrase=(confirm:boolean):Promise<string|null>=>new Promise(resolve=>{
+    const askBackupPassphrase=(confirm:boolean, uploadToDrive=false):Promise<string|null>=>new Promise(resolve=>{
       if(stageInvalidated){resolve(null);return;}
       const dialog=document.createElement('dialog');dialog.className='sd-stage-password-dialog';
       const form=document.createElement('form');form.method='dialog';
       const heading=document.createElement('strong');heading.textContent=confirm?'Create encrypted backup':'Preview encrypted backup';
       const label=document.createElement('label');label.textContent='Backup passphrase';const input=document.createElement('input');input.type='password';input.required=true;input.minLength=12;input.maxLength=1024;input.autocomplete='off';label.append(input);
-      form.append(heading,label);let again:HTMLInputElement|undefined;
+      form.append(heading);
+      if(uploadToDrive){
+        const description=document.createElement('p');
+        description.textContent='Upload an encrypted ledger backup to the connected Google Drive. Keep the passphrase for recovery.';
+        form.append(description);
+      }
+      form.append(label);let again:HTMLInputElement|undefined;
       if(confirm){const l=document.createElement('label');l.textContent='Confirm passphrase';again=document.createElement('input');again.type='password';again.required=true;again.autocomplete='off';again.maxLength=1024;l.append(again);form.append(l);}
-      const controls=document.createElement('div');const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';const ok=document.createElement('button');ok.type='submit';ok.textContent=confirm?'Export':'Preview';controls.append(cancel,ok);form.append(controls);dialog.append(form);document.body.append(dialog);
+      const controls=document.createElement('div');const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';const ok=document.createElement('button');ok.type='submit';ok.textContent=uploadToDrive?'Back up':confirm?'Export':'Preview';controls.append(cancel,ok);form.append(controls);dialog.append(form);document.body.append(dialog);
       let result:string|null=null;cancel.onclick=()=>dialog.close();form.onsubmit=event=>{event.preventDefault();if(again&&again.value!==input.value){again.setCustomValidity('Passphrases do not match.');again.reportValidity();return;}result=input.value;dialog.close();};if(again)again.oninput=()=>again!.setCustomValidity('');
       dialog.addEventListener('close',()=>{input.value='';if(again)again.value='';dialog.remove();resolve(stageInvalidated?null:result);},{once:true});try{dialog.showModal();}catch{dialog.remove();resolve(null);}
     });
@@ -611,10 +617,7 @@ async function start() {
         finally{sheetsStatus.disabled=false;sheetsConnect.disabled=false;}
       };
       sheetsStatus.addEventListener('click',()=>void sheetsAction('status'));
-      sheetsConnect.addEventListener('click',async()=>{
-        const trigger=inlineTrigger;if(!await confirmStageAction({title:'Connect Google?',message:'Use a test Google account. Google will ask for permission before any spreadsheet data is uploaded.',confirmLabel:'Continue'}))return;if(stageInvalidated)return;
-        inlineTrigger=trigger;try{void sheetsAction('start');}finally{inlineTrigger=undefined;}
-      });
+      sheetsConnect.addEventListener('click',()=>{if(!stageInvalidated)void sheetsAction('start');});
       if(showDiagnostics)bar.append(sheetsStatus,sheetsConnect);
       let qaToolsBusy=false;
       const canWriteVerifiedBase = () => !stageInvalidated && !journal?.hasDraft && !journal?.conflict && !remoteChanged && !saveConflict && !saveBusy && !saveUncertain && !signOutBusy && stageRemote === 'current' && navigator.onLine && !!stageBaseHash && !!stageRemoteBase;
@@ -646,10 +649,10 @@ async function start() {
         });
       };
       addTool('Integration status',async()=>{await refreshDelivery();return 'Connection status checked.';});
-      addTool('Create QA spreadsheet',async()=>{requireClean();if(!await confirmStageAction({title:'Create spreadsheet?',message:'A new dedicated spreadsheet will be created in your connected test Google account. Existing files are unchanged.',confirmLabel:'Create'}))return;requireClean();const v=await qaInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';});
+      addTool('Create QA spreadsheet',async()=>{requireClean();const v=await qaInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';});
       addTool('Sync Sheets now',async()=>{requireClean();const v=await qaInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
       addTool('Toggle Sheets auto-sync',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.sheets.auto;if(enabled&&!await confirmStageAction({title:'Enable automatic sync?',message:'Future confirmed cloud saves will be mirrored into your linked test spreadsheet.',confirmLabel:'Enable'}))return;requireClean();const result=await qaInvoke('sheets_auto',{enabled});if(result.enabled!==enabled)throw Error('Preference not confirmed');const verified=await refreshDelivery();if(verified.sheets.auto!==enabled)throw Error('Preference not confirmed');return enabled?'Automatic sync enabled.':'Automatic sync disabled.';});
-      addTool('Connect Telegram',async()=>{if(!await confirmStageAction({title:'Connect Telegram?',message:'Use a test chat that is not connected to your production account.',confirmLabel:'Continue'}))return;if(stageInvalidated)return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
+      addTool('Connect Telegram',async()=>{const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Test Telegram',async()=>{if(stageInvalidated)return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');return 'Test message delivered.';});
       const saveTelegramPreference=async(patch:{amounts:boolean}|{language:'English'|'தமிழ்'})=>{
         if('amounts'in patch&&patch.amounts&&!await confirmStageAction({title:'Include financial amounts?',message:'Future automatic transaction summaries may include balances in your linked test Telegram chat. Turn this off at any time.',confirmLabel:'Enable'}))return;
@@ -747,7 +750,7 @@ async function start() {
         const state=await refreshDelivery();if(state.google!=='disconnected')throw Error('Disconnect not confirmed');
         feedback('Google account disconnected.','success');
       });
-      addTool('Backup to Google Drive',async()=>{requireClean();if(!await confirmStageAction({title:'Back up records?',message:'Your encrypted ledger will be uploaded to the connected test Google Drive. Receipts, phone fields and settings are excluded.',confirmLabel:'Continue'}))return;requireClean();const pass=await askBackupPassphrase(true);if(pass===null)return;await uploadEncryptedDriveBackup(pass);return 'Encrypted backup uploaded.';});
+      addTool('Backup to Google Drive',async()=>{requireClean();const pass=await askBackupPassphrase(true,true);if(pass===null)return;await uploadEncryptedDriveBackup(pass);return 'Encrypted backup uploaded.';});
       const restoreProtected=async(raw:string,hash:string)=>{
         requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
         const pass=await askBackupPassphrase(false);if(pass===null)return;
