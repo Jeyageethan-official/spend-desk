@@ -594,7 +594,7 @@ async function start() {
       const refreshDelivery=async()=>{
         const state=await qaInvoke('status');
         deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
-        integrations.setVerifiedStatus({google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===stageBaseHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true});
+        integrations.setVerifiedStatus({google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===stageBaseHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
         if(state.google==='connected'&&state.sheets.url)showSheetLink(state.sheets.url);else sheetLink.hidden=true;
         return state;
       };
@@ -615,6 +615,16 @@ async function start() {
       addTool('Toggle Sheets auto-sync',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.sheets.auto;if(enabled&&!await confirmStageAction({title:'Enable automatic sync?',message:'Future confirmed cloud saves will be mirrored into your linked test spreadsheet.',confirmLabel:'Enable'}))return;requireClean();const result=await qaInvoke('sheets_auto',{enabled});if(result.enabled!==enabled)throw Error('Preference not confirmed');const verified=await refreshDelivery();if(verified.sheets.auto!==enabled)throw Error('Preference not confirmed');return enabled?'Automatic sync enabled.':'Automatic sync disabled.';});
       addTool('Connect Telegram',async()=>{if(!await confirmStageAction({title:'Connect Telegram?',message:'Use a test chat that is not connected to your production account.',confirmLabel:'Continue'}))return;if(stageInvalidated)return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Test Telegram',async()=>{if(stageInvalidated)return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');return 'Test message delivered.';});
+      const saveTelegramPreference=async(patch:{amounts:boolean}|{language:'English'|'தமிழ்'})=>{
+        if('amounts'in patch&&patch.amounts&&!await confirmStageAction({title:'Include financial amounts?',message:'Future automatic transaction summaries may include balances in your linked test Telegram chat. Turn this off at any time.',confirmLabel:'Enable'}))return;
+        const result=await qaInvoke('telegram_preferences',{patch});
+        const verified=await refreshDelivery();
+        if('amounts'in patch?(result.amounts!==patch.amounts||verified.telegram.amounts!==patch.amounts):(result.language!==patch.language||verified.telegram.language!==patch.language))throw Error('Preference not confirmed');
+        return 'Telegram preference saved.';
+      };
+      addTool('Toggle Telegram amounts',async()=>{const state=await refreshDelivery();return saveTelegramPreference({amounts:state.telegram.amounts!==true});});
+      addTool('Telegram English',async()=>saveTelegramPreference({language:'English'}));
+      addTool('Telegram Tamil',async()=>saveTelegramPreference({language:'தமிழ்'}));
       addTool('Toggle Telegram alerts',async()=>{requireClean();const st=await refreshDelivery();const enabled=!st.telegram.auto;if(enabled&&!await confirmStageAction({title:'Enable transaction alerts?',message:'Future confirmed cloud saves will send a financial summary to your linked test chat.',confirmLabel:'Enable'}))return;requireClean();const result=await qaInvoke('telegram_auto',{enabled});if(result.enabled!==enabled)throw Error('Preference not confirmed');const verified=await refreshDelivery();if(verified.telegram.auto!==enabled)throw Error('Preference not confirmed');return enabled?'Transaction alerts enabled.':'Transaction alerts disabled.';});
       let backupPassword:string|null=null,backupDue=Infinity,backupTimer:number|undefined;
       let backupPlan:SessionSchedule={mode:'Daily',time:'02:00',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,day:'Monday',monthday:'1'};
@@ -799,6 +809,8 @@ async function start() {
         };
         if(b.dataset.toggle==='auto'){stop(event);openTool('Toggle Sheets auto-sync',b);return;}
         if(b.dataset.toggle==='transactions'){stop(event);openTool('Toggle Telegram alerts',b);return;}
+        if(b.dataset.toggle==='amounts'){stop(event);openTool('Toggle Telegram amounts',b);return;}
+        if(b.dataset.lang==='English'||b.dataset.lang==='தமிழ்'){stop(event);openTool(b.dataset.lang==='English'?'Telegram English':'Telegram Tamil',b);return;}
         if(action==='openSheet'&&!sheetLink.hidden){stop(event);window.open(sheetLink.href,'_blank','noopener,noreferrer');return;}
         if(actions[action]){stop(event);openTool(actions[action],b);return;}
         if(action==='back'||['go:sheets','go:drive','go:telegram','go:history','go:contents','go:syncHistory','go:activity','go:sheetSettings','go:selectSheet','go:schedule','go:reminders','go:language'].includes(action)||b.dataset.version==='1'||Boolean(b.dataset.filter))return;
