@@ -1,3 +1,4 @@
+import { QA_ORIGIN } from '../spenddesk-qa-integrations/shared/qaGoogleOAuth.ts';
 // V2.09.5: QA-only bridge. Never receives a spreadsheet ID, Google token or write request.
 const QA_ID = '936f0933-b7af-4824-a12e-c2f8bfac7d79';
 const origins = new Set([
@@ -32,7 +33,10 @@ Deno.serve(async (req: Request) => {
     if (user.id !== QA_ID || user.email?.toLowerCase() !== 'spenddesk.qa@example.com') return reply({error:'qa_only'},403);
     const body = await req.json().catch(()=>null);
     if (!body || !['status','start'].includes(body.action)) return reply({error:'invalid_action'},400);
-    const upstream = await fetch(base+'/functions/v1/google-sheets-oauth',{method:'POST',headers:{authorization,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({action:body.action}),redirect:'error'});
+    const endpoint = origin === QA_ORIGIN && body.action === 'start'
+      ? 'spenddesk-qa-google-oauth'
+      : 'google-sheets-oauth';
+    const upstream = await fetch(base+'/functions/v1/'+endpoint,{method:'POST',headers:{authorization,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({action:body.action,returnOrigin:origin}),redirect:'error'});
     if (!upstream.ok) return reply({error:'sheets_oauth_unavailable'},502);
     const data = await upstream.json();
     if (body.action === 'status') {
