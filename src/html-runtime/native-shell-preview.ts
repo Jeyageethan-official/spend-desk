@@ -293,14 +293,18 @@ async function start() {
       dashboard.openAddAction(action);
     },
   });
-  const projectVerifiedIntegrations = (state: any) => {
-    integrations.setVerifiedStatus({sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===stageBaseHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
+  const projectVerifiedIntegrations = (state: any, verifiedHash=stageBaseHash) => {
+    integrations.setVerifiedStatus({sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===verifiedHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
   };
   // Viewing an authenticated QA workspace must not imply a disconnected
   // provider merely because a different tab holds its exclusive draft lock.
   if (stage && !draft && stageOwner && isQAIdentity(stageOwner)) {
     void stageClient().functions.invoke('spenddesk-qa-integrations', { body: { action: 'status' } })
-      .then(({ data, error }) => { if (!error && data && !stageInvalidated) projectVerifiedIntegrations(data); })
+      .then(async ({ data, error }) => {
+        if (error || !data || stageInvalidated) return;
+        const verifiedHash=await snapshotHash(stageRemoteBase?.remote??null);
+        if (!stageInvalidated) projectVerifiedIntegrations(data,verifiedHash);
+      })
       .catch(() => undefined);
   }
   const settings = await mountSettingsRuntime({
