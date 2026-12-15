@@ -12,7 +12,7 @@ export function readOnlySettingsAction(route:StageSettingsRoute,action:string,ve
     if(/^appearance:(System|Light|Dark)$/.test(action)||/^filter:(Income|Expense)$/.test(action)||/^category:[a-zA-Z0-9_.:-]+$/.test(action)||/^wallet:smart-[a-z-]+$/.test(action))return 'navigate';
   }else{
     if(action.startsWith('go:')&&integrationPages.has(action.slice(3)))return 'navigate';
-    if(!action&&(version==='1'||!!filter))return 'navigate';
+    if(!action&&(version==='1'||version==='legacy'||(typeof version==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(version))||!!filter))return 'navigate';
   }
   return 'deny';
 }

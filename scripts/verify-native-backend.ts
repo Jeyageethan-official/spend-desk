@@ -227,6 +227,11 @@ check('B2.1 Telegram preference validation only accepts one allowed typed field'
 check('B2.1 Telegram UI confirms enabling amounts and verifies saved preferences',a44Runtime.includes("title:'Include financial amounts?'")&&a44Runtime.includes("qaInvoke('telegram_preferences',{patch})")&&a44Runtime.includes('verified.telegram.amounts!==patch.amounts'));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
+check('Phase 2 lets read-only QA open verified backup details without granting restore',
+  readOnlySettingsAction('integrations','','061d0a5e-fb3f-4a1c-9458-cff6b6c329b2')==='navigate' &&
+  readOnlySettingsAction('integrations','','legacy')==='navigate' &&
+  readOnlySettingsAction('integrations','','other-file')==='deny' &&
+  readOnlySettingsAction('integrations','restore','061d0a5e-fb3f-4a1c-9458-cff6b6c329b2')==='deny');
 const qaAccessOwner = {id:'936f0933-b7af-4824-a12e-c2f8bfac7d79',email:'spenddesk.qa@example.com'};
 const qaOwner = async () => qaAccessOwner.id;
 const qaCapabilities = async () => ({...caps,ownerId:qaAccessOwner.id});
