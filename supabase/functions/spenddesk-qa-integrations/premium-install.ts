@@ -3,7 +3,7 @@
  * semantics are implemented and tested. Never delete or replace user tabs. */
 import type {Transaction,LendItem} from './finance.ts';
 import {MIRROR_TABS,buildSheetsPreview} from './mirror.ts';
-import {PREMIUM_TABS,newPremiumTab,checkRequestBudget,grid,merge,formatRange,MONEY_FORMAT} from './premium-format.ts';
+import {PREMIUM_TABS,newPremiumTab,checkRequestBudget,grid,merge,formatRange,MONEY_FORMAT,premiumKpiHeights} from './premium-format.ts';
 import {dashboardInitialRequests} from './premium-dashboard.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
 import {salaryInitialRequests} from './premium-salary.ts';
@@ -47,6 +47,7 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  if(cells>10000000)throw Error('spreadsheet_grid_limit');
  requests.push({addSheet:{properties:{...CALC_TAB,hidden:true,gridProperties:{rowCount:refresh.rowCount,columnCount:34}}}});
  for(const p of plans)requests.push(...p.requests);
+ requests.push(...premiumKpiHeights());
  // Replace only the initial category regions, preserving all neighbouring panels.
  const slots=PREMIUM_CATEGORY_CAPACITY;
  if(new Set(w.transactions.map(t=>t.category||'Other')).size>slots)throw Error('category_capacity_upgrade_required');

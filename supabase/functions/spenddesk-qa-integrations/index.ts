@@ -319,17 +319,17 @@ Deno.serve(async(req:Request)=>{
       const current=await read();const saved=await setAuto(kind,body.enabled,current===null?null:await hash(current));
       return saved?reply({enabled:saved.auto_enabled}):reply({error:'delivery_needs_review'},409);
     }
-    const syncSheet=async(current:any,revision:string,automatic:boolean)=>{
+    const syncSheet=async(current:any,revision:string,automatic:boolean,repairPremium=false)=>{
       const old=await get('sheets');
       if(!old?.resource_id||old.sheet_attached===false||(automatic&&!old.auto_enabled))return 'disabled';
       if(old.state!=='ready')return 'review';
-      if(old.revision===revision)return 'already_synced';
+      if(!repairPremium&&old.revision===revision)return 'already_synced';
       const preview=buildSheetsPreview(rows(current));if(preview.warnings.length)return 'ledger_review';
       const access=await token();const locked=await claim('sheets');if(!locked)return 'review';
       const id=locked.resource_id;
       if(!id||!/^[A-Za-z0-9_-]{15,}$/.test(id)){await finish('sheets','review',id,locked.revision);return 'review';}
       if(locked.sheet_attached===false){await finish('sheets','ready',id,locked.revision);return 'disabled';}
-      if(locked.revision===revision){await finish('sheets','ready',id,revision);return 'already_synced';}
+      if(!repairPremium&&locked.revision===revision){await finish('sheets','ready',id,revision);return 'already_synced';}
       try{
         const actual=await read();if(await hash(actual)!==revision){await finish('sheets','ready',id,locked.revision);return 'cloud_changed';}
         if(automatic&&!locked.auto_enabled){await finish('sheets','ready',id,locked.revision);return 'disabled';}
@@ -337,11 +337,12 @@ Deno.serve(async(req:Request)=>{
         const sheet=await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access);
         let premium=false;
         try{assertPremiumInstallAvailable(sheet,id);}catch{premium=true;}
+        if(repairPremium&&!premium){await finish('sheets','ready',id,locked.revision);return 'not_installed';}
         const requests:any[]=[];
         if(premium){
           if(origin!==QA_ORIGIN||Deno.env.get('SPENDDESK_QA_PREMIUM_ENABLED')!=='true'){await finish('sheets','review',id,locked.revision);return 'review';}
           const now=new Date();
-          try{requests.push(...planFullPremiumRefresh(rows(current),sheet,id,await premiumIdentity(id),reportDay(now),now.toISOString(),PREMIUM_CATEGORY_CAPACITY).requests);}
+          try{requests.push(...planFullPremiumRefresh(rows(current),sheet,id,await premiumIdentity(id),reportDay(now),now.toISOString(),PREMIUM_CATEGORY_CAPACITY,repairPremium).requests);}
           catch{await finish('sheets','review',id,locked.revision);return 'review';}
         }else for(let i=0;i<preview.tabs.length;i++){
           const tab=preview.tabs[i];const props=sheet.sheets?.find((x:any)=>x.properties?.sheetId===100+i)?.properties;
@@ -379,11 +380,13 @@ Deno.serve(async(req:Request)=>{
         await finish('telegram','ready',null,revision,true);return 'sent';
       }catch{await finish('telegram','review',null,revision);return 'review';}
     };
-    if(body.action==='sheets_sync'||body.action==='sheets_retry'||body.action==='after_save'){
+    if(body.action==='sheets_sync'||body.action==='sheets_retry'||body.action==='after_save'||body.action==='sheets_premium_refresh'){
+      const repairPremium=body.action==='sheets_premium_refresh';
+      if(repairPremium&&(origin!==QA_ORIGIN||Deno.env.get('SPENDDESK_QA_PREMIUM_ENABLED')!=='true'))return reply({error:'premium_activation_disabled'},403);
       const current=await read();if(!current)return reply({error:'workspace_missing'},409);
       const revision=await hash(current);
       if(body.expectedHash!==revision)return reply({error:'cloud_changed'},409);
-      let sheets='unavailable';try{sheets=await syncSheet(current,revision,body.action!=='sheets_sync');}catch{/* independent delivery failure */}
+      let sheets='unavailable';try{sheets=await syncSheet(current,revision,!repairPremium&&body.action!=='sheets_sync',repairPremium);}catch{/* independent delivery failure */}
       let telegram='not_requested';if(body.action==='after_save'){try{telegram=await notify(current,revision);}catch{telegram='review';}}
       return reply({revision,sheets,telegram});
     }

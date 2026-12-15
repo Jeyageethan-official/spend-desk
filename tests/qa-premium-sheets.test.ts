@@ -55,3 +55,17 @@ test('partial and overdue loan values reconcile',()=>{
  const p=lendingProjection({transactions:[],lendItems:[l]},today);
  assert.equal(p.lent.total,10000);assert.equal(p.lent.paid,3000);assert.equal(p.lent.remaining,7000);assert.equal(p.lent.records[0].displayStatus,'Overdue');
 });
+test('premium presentation repair corrects empty category slots without replacing selectors or user tabs',()=>{
+ const plan=planFullPremiumRefresh(w,installed(),resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY,true);
+ const formulas=(plan.requests as any[]).flatMap(r=>{
+  const u=r.updateCells;
+  return u?[{range:u.range,formula:u.rows?.[0]?.values?.[0]?.userEnteredValue?.formulaValue}]:[];
+ });
+ assert.ok(formulas.some(x=>x.range.sheetId===200&&x.range.startRowIndex===26&&x.formula?.includes('IFERROR(INDEX(')));
+ assert.ok(formulas.some(x=>x.range.sheetId===202&&x.range.startRowIndex===57&&x.formula?.includes('IFERROR(INDEX(')));
+ assert.ok(formulas.some(x=>x.range.sheetId===200&&x.range.startRowIndex===8&&x.formula?.includes('XLOOKUP(')));
+ for(const [id,row,col] of [[200,4,4],[200,5,2],[200,5,5],[202,4,4],[202,16,16]]){
+  assert.ok(!formulas.some(({range:r})=>r.sheetId===id&&r.startRowIndex<=row&&r.endRowIndex>row&&r.startColumnIndex<=col&&r.endColumnIndex>col));
+ }
+ assert.ok((plan.requests as any[]).every(r=>!r.addSheet&&!r.deleteSheet));
+});

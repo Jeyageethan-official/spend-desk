@@ -64,8 +64,8 @@ export function salaryCategoryBindings(slots:number){
  const requests:unknown[]=[];
  const query='SORT(FILTER({'+col('AD')+','+col('AE')+'},'+col('AC')+'='+selected+'),2,FALSE,1,TRUE)';
  for(let i=0;i<slots;i++){
-  requests.push(formula(202,56+i,10,'=IFNA(INDEX('+query+','+(i+1)+',1),"")'));
-  requests.push(formula(202,56+i,15,'=IFNA(INDEX('+query+','+(i+1)+',2),"")'));
+  requests.push(formula(202,56+i,10,'=IFERROR(INDEX('+query+','+(i+1)+',1),"")'));
+  requests.push(formula(202,56+i,15,'=IFERROR(INDEX('+query+','+(i+1)+',2),"")'));
   requests.push(formula(202,56+i,17,'=IFERROR(IF(P'+(57+i)+'="","",SPARKLINE(P'+(57+i)+',{"charttype","bar";"max",MAX(1,SUM($P$57:$P$'+(56+slots)+'));"color1","#28634e"})),"")'));
  }
  checkRequestBudget(requests);return requests;
@@ -92,7 +92,7 @@ export function dashboardCategoryBindings(slots:number){
  const q='QUERY(FILTER({'+name+','+amount+'},'+date+'>='+start+','+date+'<='+end+','+name+'<>""),"select Col1,sum(Col2) group by Col1 order by sum(Col2) desc,Col1 asc label sum(Col2) \'\'",0)';
  for(let i=0;i<slots;i++){
   const r=25+i;
-  for(const [c,n] of [[1,1],[5,2]] as const)requests.push(formula(200,r,c,'=IF('+valid+',IFNA(INDEX('+q+','+(i+1)+','+n+'),""),NA())'));
+  for(const [c,n] of [[1,1],[5,2]] as const)requests.push(formula(200,r,c,'=IF('+valid+',IFERROR(INDEX('+q+','+(i+1)+','+n+'),""),NA())'));
   requests.push(formula(200,r,7,'=IFERROR(IF(F'+(r+1)+'="","",SPARKLINE(F'+(r+1)+',{"charttype","bar";"max",MAX(1,$N$9);"color1","#28634e"})),"")'));
  }
  checkRequestBudget(requests);return requests;

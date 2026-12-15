@@ -5,12 +5,14 @@ import {planCalculationRefresh} from './premium-refresh.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
 import {lendingInitialRequests} from './premium-lending.ts';
 import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
-import {salaryFilterRequests} from './premium-filters.ts';
-import {grid,checkRequestBudget,reportRows} from './premium-format.ts';
+import {dashboardDateFormatting,salaryFilterRequests} from './premium-filters.ts';
+import {dashboardKpiBindings} from './premium-bindings.ts';
+import {dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
+import {grid,checkRequestBudget,reportRows,premiumKpiHeights} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type OwnershipBook=Parameters<typeof assertPremiumOwnership>[0];
 type Book=Omit<OwnershipBook,'sheets'>&{sheets:Array<OwnershipBook['sheets'][number]&{properties:{gridProperties:{rowCount:number;columnCount:number}}}>};
-export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,installationId:string,today:string,syncedAt:string,categoryCapacity:number){
+export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,installationId:string,today:string,syncedAt:string,categoryCapacity:number,repairPresentation=false){
  assertPremiumOwnership(book,resourceId,installationId);
  const slots=Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size);
  if(!Number.isSafeInteger(categoryCapacity)||categoryCapacity<slots||categoryCapacity>500)throw Error('category_capacity_upgrade_required');
@@ -39,6 +41,7 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  }
  // Update header timestamps without touching user selectors or existing formulas.
  requests.push(reportRows(200,2,16,[[syncedAt]]),reportRows(202,2,16,[[syncedAt]]));
+ if(repairPresentation)requests.push(...dashboardDateFormatting(),...premiumKpiHeights(),...dashboardKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
  if(cells>10000000)throw Error('spreadsheet_grid_limit');
  checkRequestBudget(requests);
  return {requests,mode:'premium_full_refresh' as const,firstMonth:calc.firstMonth};

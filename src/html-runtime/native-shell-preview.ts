@@ -691,7 +691,7 @@ async function start() {
       if(showDiagnostics){
         const result=document.createElement('p');result.setAttribute('role','status');
         let preflightHash:string|undefined;
-        const premiumAction=async(action:'sheets_premium_preflight'|'sheets_premium_install')=>{
+        const premiumAction=async(action:'sheets_premium_preflight'|'sheets_premium_install'|'sheets_premium_refresh')=>{
           requireClean();
           const expectedHash=stageBaseHash!;
           if(action==='sheets_premium_install'&&preflightHash!==expectedHash){
@@ -699,7 +699,7 @@ async function start() {
             return;
           }
           preflightHash=undefined;
-          result.textContent=action==='sheets_premium_preflight'?'Checking premium installation…':'Installing premium sheets…';
+          result.textContent=action==='sheets_premium_preflight'?'Checking premium installation…':action==='sheets_premium_install'?'Installing premium sheets…':'Refreshing managed premium sheets…';
           try{
             const {data,error}=await stageClient().functions.invoke('spenddesk-qa-integrations',{body:{action,expectedHash}});
             if(stageInvalidated)return;
@@ -716,11 +716,15 @@ async function start() {
             }else if(data?.installed===true&&data.revision===expectedHash){
               result.textContent='Premium sheets installed · existing spreadsheet retained';
               await refreshDelivery();
+            }else if(action==='sheets_premium_refresh'&&data?.revision===expectedHash){
+              result.textContent=data.sheets==='synced'?'Premium sheet refresh confirmed':'Premium sheet refresh unconfirmed · '+data.sheets;
+              await refreshDelivery();
             }else result.textContent='Premium result unconfirmed. Check status before retrying.';
           }catch{result.textContent='Premium request unconfirmed. Check status before retrying.';}
         };
         addTool('Premium sheets preflight',()=>premiumAction('sheets_premium_preflight'));
         addTool('Install premium sheets',()=>premiumAction('sheets_premium_install'));
+        addTool('Refresh premium sheets',()=>premiumAction('sheets_premium_refresh'));
         bar.append(result);
       }
       addTool('Toggle Sheets auto-sync',async requested=>{

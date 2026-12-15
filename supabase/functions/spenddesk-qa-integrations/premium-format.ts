@@ -39,6 +39,9 @@ export function rowHeight(sheetId:number,startIndex:number,endIndex:number,pixel
  if(![startIndex,endIndex,pixelSize].every(Number.isSafeInteger)||startIndex<0||endIndex<=startIndex||pixelSize<16||pixelSize>300)throw Error('invalid_row_height');
  return {updateDimensionProperties:{range:{sheetId,dimension:'ROWS',startIndex,endIndex},properties:{pixelSize},fields:'pixelSize'}};
 }
+export function premiumKpiHeights(){
+ return [rowHeight(200,8,9,38),rowHeight(202,7,8,38),rowHeight(202,36,37,34)];
+}
 export function merge(range:Range){return {mergeCells:{range,mergeType:'MERGE_ALL'}};}
 /** Only for verified NEW presentation tabs. Existing tabs require separate migration checks. */
 export function newPremiumTab(tab:PremiumTab,rowCount=1000){

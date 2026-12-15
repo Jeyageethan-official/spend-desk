@@ -1,7 +1,7 @@
 /** GS6.6.3: trusted formula primitives for interactive report selectors.
  * Formula strings are generated exclusively from fixed coordinates, never user text.
  * These requests are not activated until the snapshot columns and refresh path exist. */
-import {grid,reportRows,checkRequestBudget} from './premium-format.ts';
+import {grid,reportRows,checkRequestBudget,formatRange} from './premium-format.ts';
 export const DASHBOARD_PERIODS=['All time','Today','This week','This month','Custom'] as const;
 const serial=(s:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(s))throw Error('invalid_date');const d=new Date(s+'T00:00:00Z');if(!Number.isFinite(d.valueOf())||d.toISOString().slice(0,10)!==s)throw Error('invalid_date');return d.valueOf()/86400000+25569;};
 function formula(id:number,r:number,c:number,value:string){
@@ -9,6 +9,9 @@ function formula(id:number,r:number,c:number,value:string){
 }
 function dropdown(id:number,r:number,c:number,values:readonly string[]){
  return {setDataValidation:{range:grid(id,r,r+1,c,c+1),rule:{condition:{type:'ONE_OF_LIST',values:values.map(userEnteredValue=>({userEnteredValue}))},strict:true,showCustomUi:true}}};
+}
+export function dashboardDateFormatting(){
+ return [2,5].map(c=>formatRange(grid(200,5,6,c,c+1),{numberFormat:{type:'DATE',pattern:'dd mmm yy'}}));
 }
 /** Fixed helper cells on a separate, verified managed calculation sheet.
  * Dates are numeric serials, not locale-sensitive strings. */
@@ -20,7 +23,7 @@ export function dashboardFilterRequests(today:string,helperId:number){
  reportRows(id,5,1,[['From',n,null,'To',n]]),
  {setDataValidation:{range:grid(id,5,6,2,3),rule:{condition:{type:'DATE_IS_VALID'},strict:true,showCustomUi:true}}},
  {setDataValidation:{range:grid(id,5,6,5,6),rule:{condition:{type:'DATE_IS_VALID'},strict:true,showCustomUi:true}}},
- ...[2,5].map(c=>({repeatCell:{range:grid(id,5,6,c,c+1),cell:{userEnteredFormat:{numberFormat:{type:'DATE',pattern:'dd mmm yyyy'}}},fields:'userEnteredFormat.numberFormat'}})),
+ ...dashboardDateFormatting(),
  reportRows(helperId,0,0,[['Start','End','Valid','Report date'],[null,null,null,n]]),
  formula(helperId,1,0,'=SWITCH(Dashboard!E5,"All time",0,"Today",D2,"This week",D2-WEEKDAY(D2,2)+1,"This month",EOMONTH(D2,-1)+1,"Custom",Dashboard!C6,NA())'),
  formula(helperId,1,1,'=SWITCH(Dashboard!E5,"All time",2958465,"Today",D2,"This week",D2,"This month",D2,"Custom",Dashboard!F6,NA())'),

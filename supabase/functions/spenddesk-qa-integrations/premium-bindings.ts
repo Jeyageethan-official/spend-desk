@@ -49,7 +49,7 @@ export function dashboardKpiBindings(){
  const h="'SD Calc v1'!",start=h+"$A$2",end=h+"$B$2",valid=h+"$C$2",dates=h+"$A$5:$A";
  const col=(c:string)=>h+"$"+c+"$5:$"+c;
  const period=(c:string)=>'SUMIFS('+col(c)+','+dates+',">="&'+start+','+dates+',"<="&'+end+')';
- const last=(c:string,bound:string,op:string)=>'IFNA(LOOKUP(2,1/(('+dates+'<>"")*('+dates+op+bound+')),'+col(c)+'),0)';
+ const last=(c:string,bound:string,op:string)=>'IFNA(XLOOKUP('+bound+(op==='<'?'-1':'')+',FILTER('+dates+',ISNUMBER('+dates+')),FILTER('+col(c)+',ISNUMBER('+dates+')),0,-1,-1),0)';
  const wrap=(expr:string)=>'=IF('+valid+','+expr+',NA())';
  const opening=last('I',start,'<'),remaining=last('I',end,'<=');
  const map:[number,number,string][]=[
