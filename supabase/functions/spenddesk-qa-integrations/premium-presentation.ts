@@ -118,7 +118,7 @@ export function upgradePremiumThemeRules(sheets:PresentationSheet[]){
 }
 const dashboardPanels=[[11,17,1,9],[11,17,10,19],[18,22,1,19]] as const;
 export function structuredCardGeometry(){
- const requests:unknown[]=[...reportColumnWidths(PREMIUM_TABS[0]),...reportColumnWidths(PREMIUM_TABS[2])];
+ const requests:unknown[]=[];
  // Only replace the owned Dashboard presentation area. The filter rows and category formulas stay in place.
  const managed=grid(200,11,25,1,19);
  requests.push({unmergeCells:{range:managed}},{updateCells:{range:managed,rows:[],fields:'userEnteredValue,userEnteredFormat'}},
@@ -150,7 +150,7 @@ export function nativePremiumTheme(categoryCapacity:number){
  });
  for(const id of [200,202]){
   const row=id===200?7:6;
-  requests.push(formatRange(grid(id,0,1000,0,20),{backgroundColor:PALETTE.canvas,borders:{}}),
+  requests.push(...reportColumnWidths(PREMIUM_TABS[id===200?0:2]),formatRange(grid(id,0,1000,0,20),{backgroundColor:PALETTE.canvas,borders:{}}),
    ink(grid(id,4,1000,1,19)),...brandFormatting(PREMIUM_TABS[id===200?0:2]),
    reportRows(id,2,1,[[id===200?'Dashboard':'Salary']]),
    rowHeight(id,3,4,id===200?24:12),rowHeight(id,4,5,id===200?32:34),

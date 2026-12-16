@@ -108,7 +108,7 @@ test('v2 visual upgrade applies matching report widths and never overwrites filt
  const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY).requests as any[];
  for(const [id,end] of [[200,19],[201,11],[202,19],[203,10]]){
   const columns=requests.map(r=>r.updateDimensionProperties).filter(r=>r?.range.sheetId===id&&r.range.dimension==='COLUMNS'&&r.range.startIndex>0&&r.range.startIndex<end);
-  assert.equal(columns.reduce((width,r)=>width+r.properties.pixelSize,0),1136);
+  assert.equal(columns.reduce((width,r)=>width+r.properties.pixelSize,0)+columns.length-1,1136);
  }
  const rewrites=requests.filter(r=>r.updateCells?.range.sheetId===201);
  assert.ok(rewrites.every(r=>!JSON.stringify(r).includes('All records')&&!JSON.stringify(r).includes('LKR')));

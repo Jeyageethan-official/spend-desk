@@ -78,9 +78,13 @@ export function baseFormatting(tab:PremiumTab,rowCount=1000){
 export const PANEL_HEADING_HEIGHT=42;
 export const PANEL_GAP=28;
 export const cellPadding={top:2,bottom:2,left:8,right:8};
-export function reportColumnWidths({sheetId,widths}:PremiumTab){
- return widths.map((pixelSize,startIndex)=>{
+export function reportColumnWidths(tab:PremiumTab){
+ const {sheetId,widths}=tab;
+ const last=reportEnd(tab)-1;
+ return widths.map((width,startIndex)=>{
   const hiddenByUser=sheetId===201&&startIndex===widths.length-1;
+  // Sheets paints a one-pixel seam between adjacent columns at desktop 100%.
+  const pixelSize=width-(startIndex<last||startIndex===last+1?1:0);
   return {updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex,endIndex:startIndex+1},
    properties:{pixelSize,...(hiddenByUser?{hiddenByUser}:{})},fields:hiddenByUser?'pixelSize,hiddenByUser':'pixelSize'}};
  });
