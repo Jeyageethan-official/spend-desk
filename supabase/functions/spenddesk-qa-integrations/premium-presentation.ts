@@ -1,4 +1,4 @@
-import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT,PREMIUM_TABS,brandFormatting,reportColumnWidths,centeredSummary,sectionHeading,sectionBand,whitePanel,outline,accountingBorders,cellPadding,numericRange} from './premium-format.ts';
+import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT,PREMIUM_TABS,brandFormatting,reportColumnWidths,centeredSummary,sectionHeading,panelHeading,contentPanel,tableBanding,PROGRESS_COLOR,DISTRIBUTION_COLOR,outline,accountingBorders,cellPadding,numericRange} from './premium-format.ts';
 import {salaryMonthKey} from './premium-filters.ts';
 
 export const PRESENTATION_HELPER_COLUMNS=38;
@@ -14,9 +14,9 @@ function chart(id:number){
  const source=(column:number)=>({sourceRange:{sources:[grid(204,0,count,column,column+1)]}});
  return {
   spec:{title:salary?'Salary received':'',altText:salary?'SpendDesk monthly salary trend':'SpendDesk spending by weekday',
-   hiddenDimensionStrategy:'SHOW_ALL',backgroundColor:PALETTE.paper,
+   hiddenDimensionStrategy:'SHOW_ALL',backgroundColor:PALETTE.surface,
    basicChart:{chartType:'COLUMN',legendPosition:'NO_LEGEND',headerCount:0,
-    domains:[{domain:source(start)}],series:[{series:source(start+1),targetAxis:'LEFT_AXIS',colorStyle:{rgbColor:PALETTE.green}}],
+    domains:[{domain:source(start)}],series:[{series:source(start+1),targetAxis:'LEFT_AXIS',colorStyle:{rgbColor:PALETTE.progress}}],
     axis:[{position:'BOTTOM_AXIS'},{position:'LEFT_AXIS',title:'LKR'}]}},
   position:{overlayPosition:{anchorCell:{sheetId:id,rowIndex:salary?40:24,columnIndex:salary?1:10},
    offsetXPixels:4,offsetYPixels:4,widthPixels:salary?1216:568,heightPixels:salary?331:245}}
@@ -33,7 +33,7 @@ function chartRequests(id:number,sheets?:PresentationSheet[],correctedSource=fal
  return [{updateChartSpec:{chartId,spec:corrected.spec}},
   {updateEmbeddedObjectPosition:{objectId:chartId,newPosition:corrected.position,fields:'anchorCell,offsetXPixels,offsetYPixels,widthPixels,heightPixels'}}];
 }
-const separator={style:'SOLID_MEDIUM',colorStyle:{rgbColor:PALETTE.paper}};
+const separator={style:'SOLID_MEDIUM',colorStyle:{rgbColor:PALETTE.border}};
 export function premiumVisualPolish(firstApplication:boolean,categoryCapacity:number){
  const requests:unknown[]=[];
  for(const tab of [PREMIUM_TABS[0],PREMIUM_TABS[2]]){
@@ -116,12 +116,12 @@ export function upgradePremiumThemeRules(sheets:PresentationSheet[]){
  }
  return requests;
 }
-export function executiveTheme(){
+export function nativePremiumTheme(categoryCapacity:number){
  const requests:unknown[]=[];
  const ink=(range:ReturnType<typeof grid>,foregroundColor=PALETTE.text)=>({
   repeatCell:{range,cell:{userEnteredFormat:{textFormat:{foregroundColor}}},fields:'userEnteredFormat.textFormat.foregroundColor'}
  });
- // Recolour only managed report surfaces. Preserve every value, merge and dimension.
+ // Apply the theme at the existing managed report boundaries.
  for(const id of [200,202]){
   const row=id===200?7:6;
   requests.push(formatRange(grid(id,0,1000,0,20),{backgroundColor:PALETTE.canvas}));
@@ -131,8 +131,8 @@ export function executiveTheme(){
    const end=id===200&&index===2?19:col+5;
    const red=(id===200&&index===2)||(id===202&&index===1);
    const range=grid(id,row,row+2,col,end);
-   requests.push(formatRange(range,{backgroundColor:PALETTE.paper}),
-    ink(grid(id,row+1,row+2,col,end),red?PALETTE.red:PALETTE.green),outline(range,{style:'SOLID_MEDIUM',colorStyle:{rgbColor:red?PALETTE.red:PALETTE.green}}));
+   requests.push(formatRange(range,{backgroundColor:red&&id===200?PALETTE.redSurface:PALETTE.surface}),
+    ink(grid(id,row+1,row+2,col,end),red?PALETTE.red:PALETTE.green),outline(range,{style:'SOLID',colorStyle:{rgbColor:red?PALETTE.red:PALETTE.green}}));
   }
  }
  for(const [id,start,end,left,right] of [
@@ -140,10 +140,10 @@ export function executiveTheme(){
   [202,10,15,1,19],[202,16,31,1,19],[202,33,38,1,19],
   [202,39,53,1,19],[202,54,60,1,9]
  ]){
-  requests.push(...whitePanel(grid(id,start,end,left,right)));
-  requests.push(sectionBand(grid(id,start,start+1,left,id===202&&start===16?16:right)));
+  requests.push(...contentPanel(grid(id,start,end,left,right)));
+  requests.push(panelHeading(grid(id,start,start+1,left,id===202&&start===16?16:right)));
  }
- requests.push(sectionBand(grid(200,22,23,1,9)),sectionBand(grid(202,54,55,10,19)));
+ requests.push(panelHeading(grid(200,22,23,1,9)),panelHeading(grid(202,54,55,10,19)));
  for(const [left,right] of [[1,9],[10,19]])requests.push(accountingBorders(grid(200,13,17,left,right),false));
  for(const [id,first,last,left,right] of [
   [200,17,20,10,19],[202,9,10,1,19],[202,12,14,1,19],[202,35,37,1,19],[202,56,60,4,6],[202,16,17,16,19]
@@ -154,19 +154,54 @@ export function executiveTheme(){
  for(const [id,row,left,right] of [[200,19,10,19],[202,13,1,19],[202,36,1,19],[202,19,16,19]]){
   requests.push(ink(grid(id,row,id===202&&row===19?31:row+1,left,right),PALETTE.green));
  }
- requests.push(accountingBorders(grid(202,19,31,1,19)));
+ const history=grid(202,19,31,1,19);
+ requests.push(...tableBanding(history),accountingBorders(history),
+  formatRange(grid(202,16,17,16,19),{horizontalAlignment:'RIGHT',padding:cellPadding}),
+  ...nativeProgressBars(categoryCapacity));
+
  return requests;
 }
-export function executiveCategoryPanels(capacity:number,dashboardCategories:number,salaryCategories:number){
+export function nativeCategoryPanels(capacity:number,dashboardCategories:number,salaryCategories:number){
  const requests:unknown[]=[];
  for(const [id,first,left,right,count] of [[200,25,1,9,dashboardCategories],[202,56,10,19,salaryCategories]]){
   const slots=grid(id,first,first+capacity,left,right);
   requests.push(formatRange(slots,{backgroundColor:PALETTE.canvas,borders:{}}));
   const used=grid(id,first,first+Math.max(1,count),left,right);
-  requests.push(...whitePanel(used));
-  if(id===200)requests.push(accountingBorders(used,count>0));
+  requests.push(...contentPanel(used));
+  if(id===200)requests.push(...tableBanding(used),accountingBorders(used,count>0));
+  else requests.push(...tableBanding(used));
  }
- requests.push(...whitePanel(grid(200,23,24,1,9)),...whitePanel(grid(202,55,56,10,19)));
+ requests.push(...contentPanel(grid(200,23,24,1,9)),...contentPanel(grid(202,55,56,10,19)));
+ return requests;
+}
+function nativeProgressBars(capacity:number){
+ const requests:unknown[]=[];
+ const single=(amount:string,max:string)=>'SPARKLINE('+amount+',{"charttype","bar";"max",'+max+';"color1","'+PROGRESS_COLOR+'"})';
+ const pair=(cash:string,bank:string)=>'SPARKLINE({'+cash+','+bank+'},{"charttype","bar";"max",'+cash+'+'+bank+';"color1","'+PROGRESS_COLOR+'";"color2","'+DISTRIBUTION_COLOR+'"})';
+ const guarded=(max:string,spark:string)=>'=IFERROR(IF('+max+'>0,'+spark+',"") ,"")';
+ for(const [id,row,col,end,max,spark] of [
+  [200,17,10,19,'SUM(P14:P15,P17)',single('P16','SUM(P14:P15,P17)')],
+  [200,20,10,19,'K20+O20',pair('K20','O20')],
+  [202,9,1,19,'B8',single('H8','B8')],
+  [202,14,1,19,'B14+K14',pair('B14','K14')]
+ ] as const){
+  requests.push(rowHeight(id,row,row+1,8),formatRange(grid(id,row,row+1,col,end),{
+   backgroundColor:PALETTE.table,padding:{top:0,right:0,bottom:0,left:0},borders:{}
+  }),formula(id,row,col,guarded(max,spark)));
+ }
+ const mask={style:'SOLID_THICK',colorStyle:{rgbColor:PALETTE.surface}};
+ for(const [id,start,end,left,right] of [[200,25,25+capacity,7,9],[202,56,60,4,6],[202,56,56+capacity,17,19]]){
+  const range=grid(id,start,end,left,right);
+  requests.push(rowHeight(id,start,end,20),formatRange(range,{padding:{top:5,right:0,bottom:5,left:0}}));
+  if(id===202&&left===4){
+   requests.push(formatRange(range,{backgroundColor:PALETTE.table}),
+    {updateBorders:{range,top:mask,bottom:mask,innerHorizontal:mask}});
+  }
+ }
+ for(let row=56;row<60;row++){
+  const amount='G'+(row+1);
+  requests.push(formula(202,row,4,guarded(amount,single(amount,'MAX(1,$B$8,'+amount+')'))));
+ }
  return requests;
 }
 export function repairPremiumPresentation(sheets:PresentationSheet[]){

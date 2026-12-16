@@ -2,7 +2,7 @@
 import type {Transaction,LendItem} from './finance.ts';
 import {buildSheetsPreview} from './mirror.ts';
 import {salaryLedger,fundingLabel} from './salaryLedger.ts';
-import {PREMIUM_TABS,PALETTE,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,sectionBand,whitePanel,accountingBorders,cellPadding,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
+import {PREMIUM_TABS,PALETTE,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,panelHeading,contentPanel,accountingBorders,tableBanding,reportEnd,cellPadding,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
 const movementLabels={transfer:'Transfer',withdraw:'Withdrawal',cardpay:'Card settlement',lend:'Money lent',borrow:'Money borrowed',receive:'Loan received',repay:'Loan repayment',external:'External expense'} as const;
 export function transactionProjection(w:{transactions:Transaction[];lendItems:LendItem[]}){
  const mirror=buildSheetsPreview(w);if(mirror.warnings.length)throw Error('ledger_review');
@@ -17,34 +17,35 @@ export function transactionProjection(w:{transactions:Transaction[];lendItems:Le
  });
 }
 export function transactionsInitialRequests(w:{transactions:Transaction[];lendItems:LendItem[]},syncedAt:string){
- const tab=PREMIUM_TABS[1],id=tab.sheetId,records=transactionProjection(w);
+ const tab=PREMIUM_TABS[1],id=tab.sheetId,end=reportEnd(tab),heading=4,header=5,first=6,records=transactionProjection(w);
  const days=new Set(records.map(r=>r.date)).size,rowCount=Math.max(1000,9+records.length+days);
  const requests:unknown[]=[...baseFormatting(tab,rowCount),...brandHeader(tab,'TRANSACTION STATEMENT',syncedAt)];
  // B:K: Time, Type, Category, Note, Source, Payment, Amount, Balance, OOW, Card payment.
  // Align physical widths to the ten approved visible columns.
- requests.push(merge(grid(id,4,5,1,11)),reportRows(id,4,1,[['Transaction History']]),sectionBand(grid(id,4,5,1,11)));
- for(const [start,end,label] of [[1,5,'Transaction Details'],[5,7,'Funding'],[7,11,'Financial Details']] as const){
-  requests.push(merge(grid(id,5,6,start,end)),reportRows(id,5,start,[[label]]),formatRange(grid(id,5,6,start,end),{backgroundColor:PALETTE.brand,textFormat:{fontFamily:'Arial',fontSize:10,bold:true,foregroundColor:PALETTE.paper},horizontalAlignment:'CENTER'}));
- }
- requests.push(reportRows(id,6,1,[['Time','Type','Category','Note','Source','Payment','Amount','Balance','Out of Wallet','Card payment']]),tableHeader(grid(id,6,7,1,11)),rowHeight(id,5,7,34),formatRange(grid(id,6,7,7,11),{horizontalAlignment:'RIGHT'}),{updateSheetProperties:{properties:{sheetId:id,gridProperties:{frozenRowCount:7}},fields:'gridProperties.frozenRowCount'}});
- for(const col of [1,6])requests.push(formatRange(grid(id,6,7,col,col+1),{horizontalAlignment:'CENTER'}));
+ const history=grid(id,heading,heading+1,1,end);
+ requests.push(merge(history),reportRows(id,heading,1,[['Transaction History']]),panelHeading(history));
+ requests.push(reportRows(id,header,1,[['Time','Type','Category','Note','Source','Payment','Amount','Balance','Out of Wallet','Card payment']]),
+  tableHeader(grid(id,header,first,1,end)),rowHeight(id,header,first,34),
+  formatRange(grid(id,header,first,7,end),{horizontalAlignment:'RIGHT'}),
+  {updateSheetProperties:{properties:{sheetId:id,gridProperties:{frozenRowCount:first}},fields:'gridProperties.frozenRowCount'}});
+ for(const col of [1,6])requests.push(formatRange(grid(id,header,first,col,col+1),{horizontalAlignment:'CENTER'}));
  const data:ReportCell[][]=[],groups:number[]=[],tones:{r:number;tone:string;note:string}[]=[];
  let previous='';
  for(const rec of records){
   if(rec.date!==previous){
    previous=rec.date;const d=new Date(rec.date+'T00:00:00Z');if(!Number.isFinite(d.valueOf())||d.toISOString().slice(0,10)!==rec.date)throw Error('invalid_transaction_date');
-   groups.push(7+data.length);data.push([new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric',weekday:'long'}).format(d),...Array(9).fill(null)]);
+   groups.push(first+data.length);data.push([new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric',weekday:'long'}).format(d),...Array(9).fill(null)]);
   }
-  tones.push({r:7+data.length,tone:rec.tone,note:String(rec.cells[3])});data.push(rec.cells);
+  tones.push({r:first+data.length,tone:rec.tone,note:String(rec.cells[3])});data.push(rec.cells);
  }
  if(!data.length)data.push(['No transactions yet',...Array(9).fill(null)]);
- requests.push(...whitePanel(grid(id,7,7+data.length,1,11)),accountingBorders(grid(id,6,7,1,11)),reportRows(id,7,1,data),formatRange(grid(id,7,7+data.length,1,7),{horizontalAlignment:'LEFT',padding:cellPadding}),numericRange(grid(id,7,7+data.length,7,11)));
- requests.push(formatRange(grid(id,7,7+data.length,4,5),{wrapStrategy:'WRAP'}));
+ requests.push(...contentPanel(grid(id,first,first+data.length,1,end)),accountingBorders(grid(id,header,first,1,end)),reportRows(id,first,1,data),formatRange(grid(id,first,first+data.length,1,7),{horizontalAlignment:'LEFT',padding:cellPadding}),numericRange(grid(id,first,first+data.length,7,end)));
+ requests.push(formatRange(grid(id,first,first+data.length,4,5),{wrapStrategy:'WRAP'}));
  for(const [index,row] of groups.entries()){
-  const band=grid(id,row,row+1,1,11);
-  const end=groups[index+1]??7+data.length;
+  const band=grid(id,row,row+1,1,end);
+  const body=grid(id,row+1,groups[index+1]??first+data.length,1,end);
   requests.push(merge(band),formatRange(band,{backgroundColor:PALETTE.group,textFormat:{fontFamily:'Arial',fontSize:11,bold:true,foregroundColor:PALETTE.green},horizontalAlignment:'LEFT'}),
-   accountingBorders(grid(id,row+1,end,1,11)));
+   ...tableBanding(body),accountingBorders(body));
  }
  for(const {r,tone,note} of tones){
   const lines=note.split('\n').reduce((total,line)=>total+Math.max(1,Math.ceil(line.length/29)),0);

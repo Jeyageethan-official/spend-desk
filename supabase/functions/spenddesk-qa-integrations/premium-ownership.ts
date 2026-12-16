@@ -33,7 +33,7 @@ function matches(list:Metadata[]|undefined,key:string,value:string,location:{she
 export function assertPremiumOwnership(book:Workbook,resourceId:string,installationId:string){
  const owner=identity(resourceId,installationId);
  const version=book.developerMetadata?.find(m=>m.metadataKey===VERSION_KEY)?.metadataValue;
- if(version!=='1'&&version!=='2'&&version!=='3'&&version!==String(PREMIUM_TEMPLATE_VERSION))throw Error('premium_unknown_version');
+ if(version!=='1'&&version!=='2'&&version!=='3'&&version!=='4'&&version!==String(PREMIUM_TEMPLATE_VERSION))throw Error('premium_unknown_version');
  if(book.spreadsheetId!==resourceId||!Array.isArray(book.sheets))throw Error('premium_resource_mismatch');
  const ids=book.sheets.map(s=>s.properties.sheetId),titles=book.sheets.map(s=>s.properties.title.toLowerCase());
  if(new Set(ids).size!==ids.length||new Set(titles).size!==titles.length)throw Error('ambiguous_sheet_metadata');

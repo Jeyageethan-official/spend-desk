@@ -12,7 +12,7 @@ import {CALC_TAB,dashboardKpiBindings} from './premium-bindings.ts';
 import {planCalculationRefresh} from './premium-refresh.ts';
 import {dashboardFilterRequests,salaryFilterRequests} from './premium-filters.ts';
 import {salaryKpiBindings,salaryHistoryBindings,dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
-import {premiumPresentationRequests,premiumVisualPolish,executiveTheme,executiveCategoryPanels,PRESENTATION_HELPER_COLUMNS} from './premium-presentation.ts';
+import {premiumPresentationRequests,premiumVisualPolish,nativePremiumTheme,nativeCategoryPanels,PRESENTATION_HELPER_COLUMNS} from './premium-presentation.ts';
 import {assertPremiumInstallAvailable,ownershipRequests} from './premium-ownership.ts';
 export const PREMIUM_CATEGORY_CAPACITY=64;
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
@@ -62,19 +62,15 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
   }
  }
  requests.push(...dashboardCategoryBindings(slots),...salaryCategoryBindings(slots));
- // Fixed formulas only: no user content is interpolated in expressions.
- const bar=(id:number,r:number,c:number,end:number,f:string)=>{
-  requests.push(merge(grid(id,r,r+1,c,end)),{updateCells:{range:grid(id,r,r+1,c,c+1),rows:[{values:[{userEnteredValue:{formulaValue:f}}]}],fields:'userEnteredValue'}});
- };
- bar(200,17,10,18,'=IFERROR(IF(SUM(P14:P15,P17)>0,SPARKLINE(P16,{"charttype","bar";"max",SUM(P14:P15,P17);"color1","#719b83"}),""),"")');
- bar(200,20,10,18,'=IFERROR(IF(K20+O20>0,SPARKLINE({K20,O20},{"charttype","bar";"max",K20+O20;"color1","#356b53";"color2","#9abaaa"}),""),"")');
- bar(202,9,1,19,'=IFERROR(IF(B8>0,SPARKLINE(H8,{"charttype","bar";"max",B8;"color1","#719b83"}),""),"")');
- bar(202,14,1,19,'=IFERROR(IF(B14+K14>0,SPARKLINE({B14,K14},{"charttype","bar";"max",B14+K14;"color1","#356b53";"color2","#9abaaa"}),""),"")');
+ // Reserve the existing progress bar cells; the shared theme writes their display formulas.
+ for(const [id,row,left,right] of [[200,17,10,18],[200,20,10,18],[202,9,1,19],[202,14,1,19]]){
+  requests.push(merge(grid(id,row,row+1,left,right)));
+ }
  // Refresh planner assumes its initial grid; creation already allocates final size.
  requests.push(...refresh.requests.filter((r:any)=>!r.updateSheetProperties));
  requests.push(...dashboardFilterRequests(today,CALC_TAB.sheetId),...salaryFilterRequests(refresh.firstMonth,today),...dashboardKpiBindings(),...salaryKpiBindings(),...salaryHistoryBindings());
- requests.push(...premiumPresentationRequests(),...premiumVisualPolish(true,slots),...executiveTheme(),
-  ...executiveCategoryPanels(slots,refresh.dashboardCategories,refresh.salaryCategories));
+ requests.push(...premiumPresentationRequests(),...premiumVisualPolish(true,slots),...nativePremiumTheme(slots),
+  ...nativeCategoryPanels(slots,refresh.dashboardCategories,refresh.salaryCategories));
  for(const [i] of MIRROR_TABS.entries())requests.push({updateSheetProperties:{properties:{sheetId:100+i,hidden:true},fields:'hidden'}});
  checkRequestBudget(requests);
  return {requests,templateVersion:PREMIUM_TEMPLATE_VERSION,mode:'initial_install_only' as const};

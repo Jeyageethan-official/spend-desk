@@ -1,5 +1,5 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
-export const PREMIUM_TEMPLATE_VERSION=4;
+export const PREMIUM_TEMPLATE_VERSION=5;
 export const PREMIUM_TABS=[
  {title:'Dashboard',sheetId:200,widths:[24,...Array(13).fill(72),50,50,78,86,24,24]},
  {title:'Transactions',sheetId:201,widths:[24,72,112,122,235,111,105,119,116,116,116,24,24]},
@@ -14,11 +14,13 @@ export function rgb(hex:string):Color{
  return {red:parseInt(hex.slice(1,3),16)/255,green:parseInt(hex.slice(3,5),16)/255,blue:parseInt(hex.slice(5,7),16)/255};
 }
 export const PALETTE={
- brand:rgb('#285C49'),canvas:rgb('#F1F5F2'),paper:rgb('#FFFFFF'),border:rgb('#CBD8D0'),
- line:rgb('#DCE5DF'),table:rgb('#E4EDE7'),group:rgb('#DCE8DF'),surface:rgb('#EDF2EE'),
- text:rgb('#263B31'),green:rgb('#285C49'),red:rgb('#B64B4B'),redSurface:rgb('#F5ECEC'),
- borrowHeader:rgb('#A84B4B'),muted:rgb('#687970'),blue:rgb('#527B96'),amber:rgb('#947344'),headerText:rgb('#CDE1D4')
+ brand:rgb('#285C49'),canvas:rgb('#E3E9E5'),paper:rgb('#FFFFFF'),border:rgb('#C5D3CA'),
+ line:rgb('#C5D3CA'),table:rgb('#CCDCD1'),group:rgb('#D9E5DD'),surface:rgb('#EDF2EE'),alternate:rgb('#E8EEE9'),
+ text:rgb('#263B31'),green:rgb('#285C49'),red:rgb('#AD5555'),redSurface:rgb('#EEE5E3'),
+ progress:rgb('#326B56'),muted:rgb('#687970'),blue:rgb('#527B96'),amber:rgb('#947344'),headerText:rgb('#CDE1D4')
 };
+export const PROGRESS_COLOR='#326B56';
+export const DISTRIBUTION_COLOR='#A1BBAC';
 export const MONEY_FORMAT={type:'NUMBER',pattern:'"Rs "#,##0.00;-"Rs "#,##0.00;"—"'};
 export function localSyncTime(iso:string){
  const date=new Date(iso);
@@ -46,7 +48,7 @@ export function formatRange(range:Range,format:Record<string,unknown>){
  return {repeatCell:{range,cell:{userEnteredFormat:format},fields:Object.keys(format).map(k=>'userEnteredFormat.'+k).join(',')}};
 }
 export function rowHeight(sheetId:number,startIndex:number,endIndex:number,pixelSize:number){
- if(![startIndex,endIndex,pixelSize].every(Number.isSafeInteger)||startIndex<0||endIndex<=startIndex||pixelSize<16||pixelSize>300)throw Error('invalid_row_height');
+ if(![startIndex,endIndex,pixelSize].every(Number.isSafeInteger)||startIndex<0||endIndex<=startIndex||pixelSize<8||pixelSize>300)throw Error('invalid_row_height');
  return {updateDimensionProperties:{range:{sheetId,dimension:'ROWS',startIndex,endIndex},properties:{pixelSize},fields:'pixelSize'}};
 }
 export function merge(range:Range){return {mergeCells:{range,mergeType:'MERGE_ALL'}};}
@@ -68,10 +70,15 @@ export function baseFormatting(tab:PremiumTab,rowCount=1000){
 }
 export const cellPadding={top:2,bottom:2,left:8,right:8};
 export function reportColumnWidths({sheetId,widths}:PremiumTab){
- return widths.map((pixelSize,startIndex)=>({updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex,endIndex:startIndex+1},properties:{pixelSize},fields:'pixelSize'}}));
+ return widths.map((pixelSize,startIndex)=>{
+  const hiddenByUser=sheetId===201&&startIndex===widths.length-1;
+  return {updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex,endIndex:startIndex+1},
+   properties:{pixelSize,...(hiddenByUser?{hiddenByUser}:{})},fields:hiddenByUser?'pixelSize,hiddenByUser':'pixelSize'}};
+ });
 }
+export const reportEnd=(tab:PremiumTab)=>tab.widths.length-(tab.sheetId===201?2:1);
 function brandBounds(tab:PremiumTab){
- const end=tab.sheetId===201?11:tab.widths.length-1;
+ const end=reportEnd(tab);
  return {end,split:tab.widths.length-4};
 }
 export function brandFormatting(tab:PremiumTab){
@@ -117,11 +124,18 @@ export function accountingBorders(range:Range,vertical=true){
  const edge=thin(PALETTE.border);
  return {updateBorders:{...outline(range).updateBorders,innerHorizontal:thin(PALETTE.line),...(vertical?{innerVertical:edge}:{})}};
 }
-export function whitePanel(range:Range){
- return [formatRange(range,{backgroundColor:PALETTE.paper}),outline(range)];
+export function contentPanel(range:Range){
+ return [formatRange(range,{backgroundColor:PALETTE.surface}),outline(range)];
 }
-export function sectionBand(range:Range,color=PALETTE.brand){
- return formatRange(range,{backgroundColor:color,textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.paper},padding:cellPadding,borders:{}});
+export function panelHeading(range:Range,color=PALETTE.brand){
+ return formatRange(range,{backgroundColor:PALETTE.surface,textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:color},padding:cellPadding,borders:{}});
+}
+export function tableBanding(range:Range){
+ const requests:unknown[]=[];
+ for(let row=range.startRowIndex+1;row<range.endRowIndex;row+=2){
+  requests.push(formatRange(grid(range.sheetId,row,row+1,range.startColumnIndex,range.endColumnIndex),{backgroundColor:PALETTE.alternate}));
+ }
+ return requests;
 }
 export function numericRange(range:Range){
  return formatRange(range,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT',padding:cellPadding});
