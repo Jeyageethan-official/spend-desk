@@ -14,5 +14,10 @@ export function productionWorkspaceDestination(url: URL): URL | null {
       url.searchParams.has('code') ||
       url.searchParams.has('error') ||
       url.hash) return null;
-  return new URL('native-shell-preview.html?stage=auth&draft=1', productionWorkspaceRoot);
+  const destination = new URL('native-shell-preview.html?stage=auth&draft=1', productionWorkspaceRoot);
+  const sheetsResult = url.searchParams.get('google_sheets');
+  if (sheetsResult && ['connected', 'cancelled', 'error', 'reconnect_required'].includes(sheetsResult)) {
+    destination.searchParams.set('route', 'integrations');
+  }
+  return destination;
 }

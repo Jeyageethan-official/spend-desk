@@ -32,9 +32,13 @@ jobs:
           npm exec --offline -- vite build --mode release-rehearsal --outDir dist-rehearsal
       - name: Compile and verify the production workspace rollout path
         run: |
-          VITE_WORKSPACE_CANDIDATE=true npm exec --offline -- vite build --mode production-rollout --outDir dist-production-rollout
+          VITE_WORKSPACE_CANDIDATE=true VITE_SPENDDESK_MANAGED_SHEETS=true npm exec --offline -- vite build --mode production-rollout --outDir dist-production-rollout
           node --test tests/release-entry.test.cjs
           node --import tsx --test tests/production-workspace-entry.test.ts
+      - name: Verify isolated managed Sheets access and bundle both Edge entrypoints
+        run: |
+          node --import tsx --test tests/managed-sheets-access.test.ts
+          npm exec --offline -- esbuild supabase/functions/spenddesk-qa-integrations/index.ts supabase/functions/spenddesk-managed-sheets/index.ts --bundle --platform=neutral --format=esm '--external:https://*' '--external:jsr:*' --outbase=supabase/functions --outdir="$RUNNER_TEMP/spenddesk-edge"
       - name: Verify bounded Sheets recovery
         run: node --import tsx --test tests/release-sheets-retry.test.ts tests/google-token-refresh.test.ts
       - name: Verify deployed endpoints without credentials

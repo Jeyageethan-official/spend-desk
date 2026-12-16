@@ -426,6 +426,16 @@ async function start() {
       if(error||!data||stageInvalidated)throw Error('Integration request not confirmed');
       return data;
     };
+    const managedSheets=productionWorkspaceBuild&&workspaceAccess==='candidate'
+      &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true';
+    const canUseSheets=managedSheets||canUseQAIntegrations(workspaceAccess);
+    const sheetsInvoke=async(action:string,payload:Record<string,unknown>={})=>{
+      if(!managedSheets)return qaInvoke(action,payload);
+      if(stageInvalidated)throw Error('Workspace session changed');
+      const {data,error}=await stageClient().functions.invoke('spenddesk-managed-sheets',{body:{action,...payload}});
+      if(error||!data||stageInvalidated)throw Error('Sheets request not confirmed');
+      return data;
+    };
     let refreshIntegrationStatus:(()=>Promise<unknown>)|undefined;
     let deliveryChain=Promise.resolve();
     // Cloud sync uses the header and its status surface, not a detached floating banner.
@@ -440,7 +450,7 @@ async function start() {
     const retrySheets=async(revision:string, telegram:string)=>{
       const status=await retrySheetsDelivery({
         isCurrent:()=>canDeliverRevision(revision),
-        send:async()=>(await qaInvoke('sheets_retry',{expectedHash:revision})).sheets,
+        send:async()=>(await sheetsInvoke('sheets_retry',{expectedHash:revision})).sheets,
         wait:delay=>new Promise(resolve=>window.setTimeout(resolve,delay)),
       });
       if(status==='synced'||status==='already_synced'){
@@ -449,10 +459,10 @@ async function start() {
       }
     };
     const queueDelivery=(revision:string)=>{
-      if(!canUseQAIntegrations(workspaceAccess))return;
+      if(!canUseSheets)return;
       deliveryChain=deliveryChain.then(async()=>{
         if(!canDeliverRevision(revision))return;
-        const result=await qaInvoke('after_save',{expectedHash:revision}).catch(()=>null);
+        const result=await sheetsInvoke('after_save',{expectedHash:revision}).catch(()=>null);
         if(!canDeliverRevision(revision))return;
         if(!result){
           deliveryNotice.textContent='Cloud saved · integration delivery not confirmed. Check status separately.';
@@ -644,16 +654,16 @@ async function start() {
       const sheetsStatus=document.createElement('button');sheetsStatus.type='button';sheetsStatus.textContent='Google Sheets status';
       const sheetsConnect=document.createElement('button');sheetsConnect.type='button';sheetsConnect.textContent='Connect Google Sheets';
       const sheetsAction=async(action:'status'|'start')=>{
-        if(stageInvalidated||saveBusy||signOutBusy||!canUseQAIntegrations(workspaceAccess))return;
+        if(stageInvalidated||saveBusy||signOutBusy||!canUseSheets)return;
         sheetsStatus.disabled=true;sheetsConnect.disabled=true;const ui=startInline(action==='start'?'Opening secure Google authorization…':'Checking Google connection…');
         try{
           const c=stageClient();
-          const {data,error}=await c.functions.invoke('spenddesk-qa-sheets-connect',{body:{action}});
+          const {data,error}=await c.functions.invoke(managedSheets?'google-sheets-oauth':'spenddesk-qa-sheets-connect',{body:{action}});
           if(stageInvalidated)return;
           if(error||!data)throw Error('Sheets connection unavailable');
           if(action==='status'){
             if(!['connected','disconnected','reconnect_required'].includes(data.status))throw Error('Invalid Sheets status');
-            notice.textContent=data.status==='connected'?'Google Sheets connected · set up the QA mirror':data.status==='reconnect_required'?'Google Sheets needs reconnection':'Google Sheets not connected';
+            notice.textContent=data.status==='connected'?'Google Sheets connected':data.status==='reconnect_required'?'Google Sheets needs reconnection':'Google Sheets not connected';
           }else{
             const url=new URL(data.authorizationUrl);
             if(url.origin!=='https://accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth'||url.username||url.password)throw Error('Invalid Google authorization URL');
@@ -674,16 +684,16 @@ async function start() {
       toolActions.set('Connect Google Sheets',sheetsConnect);
       toolActions.set('Encrypted backup',backup);
       toolActions.set('Restore preview',restore);
-      const sheetLink=document.createElement('a');sheetLink.hidden=true;sheetLink.target='_blank';sheetLink.rel='noopener noreferrer';sheetLink.textContent='Open QA spreadsheet';sheetLink.style.cssText='grid-column:1/-1;padding:6px;color:var(--accent,var(--green));overflow-wrap:anywhere';
+      const sheetLink=document.createElement('a');sheetLink.hidden=true;sheetLink.target='_blank';sheetLink.rel='noopener noreferrer';sheetLink.textContent=managedSheets?'Open managed spreadsheet':'Open QA spreadsheet';sheetLink.style.cssText='grid-column:1/-1;padding:6px;color:var(--accent,var(--green));overflow-wrap:anywhere';
       const showSheetLink=(raw:unknown)=>{if(typeof raw!=='string')return;const url=new URL(raw),parts=url.pathname.split('/');if(url.origin==='https://docs.google.com'&&parts.length===5&&parts[1]==='spreadsheets'&&parts[2]==='d'&&/^[A-Za-z0-9_-]+$/.test(parts[3])&&parts[4]==='edit'){sheetLink.href=url.href;sheetLink.hidden=false;}};
       const refreshDelivery=async()=>{
-        const state=await qaInvoke('status');
+        const state=await sheetsInvoke('status');
         deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
         projectVerifiedIntegrations(state);
         if(state.google==='connected'&&state.sheets.url)showSheetLink(state.sheets.url);else sheetLink.hidden=true;
         return state;
       };
-      if(canUseQAIntegrations(workspaceAccess))refreshIntegrationStatus=refreshDelivery;
+      if(canUseSheets)refreshIntegrationStatus=refreshDelivery;
       const addTool=(label:string,work:(enabled?:boolean)=>Promise<string|void>,switchPreference=false)=>{
         const b=document.createElement('button');b.type='button';b.textContent=label;buttons.push(b);toolActions.set(label,b);if(showDiagnostics)bar.append(b);
         b.addEventListener('click',async()=>{
@@ -698,8 +708,9 @@ async function start() {
         });
       };
       addTool('Integration status',async()=>{await refreshDelivery();return 'Connection status checked.';});
-      addTool('Create QA spreadsheet',async()=>{requireClean();const v=await qaInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';});
-      addTool('Sync Sheets now',async()=>{requireClean();const v=await qaInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
+      const createSheetLabel=managedSheets?'Create managed spreadsheet':'Create QA spreadsheet';
+      addTool(createSheetLabel,async()=>{requireClean();const v=await sheetsInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';});
+      addTool('Sync Sheets now',async()=>{requireClean();const v=await sheetsInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
       if(showDiagnostics){
         const result=document.createElement('p');result.setAttribute('role','status');
         let preflightHash:string|undefined;
@@ -743,7 +754,7 @@ async function start() {
         requireClean();
         const enabled=requested??!(await refreshDelivery()).sheets.auto;
         requireClean();
-        const result=await qaInvoke('sheets_auto',{enabled});
+        const result=await sheetsInvoke('sheets_auto',{enabled});
         if(result.enabled!==enabled||(await refreshDelivery()).sheets.auto!==enabled)throw Error('Preference not confirmed');
       },true);
       addTool('Connect Telegram',async()=>{const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
@@ -794,7 +805,7 @@ async function start() {
         window.addEventListener('pagehide',()=>window.clearInterval(timer),{once:true});
       }
       const setSheetAttachment=async(attached:boolean)=>{
-        const result=await qaInvoke('sheets_attachment',{attached});
+        const result=await sheetsInvoke('sheets_attachment',{attached});
         if(result.attached!==attached)throw Error('Spreadsheet link not confirmed');
         await refreshDelivery();
         return attached?'Managed spreadsheet linked.':'Spreadsheet unlinked. The file remains in Google Drive.';
@@ -804,7 +815,7 @@ async function start() {
       addTool('Save spreadsheet name',async()=>{
         const name=roots.integrations.querySelector<HTMLInputElement>('#c1name')?.value.trim();
         if(!name)throw Error('Enter a spreadsheet name');
-        const result=await qaInvoke('sheets_rename',{title:name});
+        const result=await sheetsInvoke('sheets_rename',{title:name});
         if(result.title!==name)throw Error('Spreadsheet rename not confirmed');
         roots.integrations.querySelector<HTMLElement>('[data-act="cancelDialog"]')?.click();
         await refreshDelivery();
@@ -929,7 +940,7 @@ async function start() {
         await saveSettings({name,currency,dailyRefresh:daily.trim()==='true'});
       });
       if(showDiagnostics)bar.append(sheetLink);
-      if(canUseQAIntegrations(workspaceAccess))void refreshDelivery().catch(()=>{if(!stageInvalidated)deliveryNotice.textContent='Integration status could not be verified. No connection is assumed.';});
+      if(canUseSheets)void refreshDelivery().catch(()=>{if(!stageInvalidated)deliveryNotice.textContent='Integration status could not be verified. No connection is assumed.';});
       // Route original native actions into the authenticated QA operations.
       // Never permit the reference document's mock mutation handlers.
       const openTool=(name:string,trigger?:HTMLElement)=>{
@@ -985,6 +996,18 @@ async function start() {
           if(action==='back'||action.startsWith('appearance:')||action.startsWith('filter:')||action.startsWith('category:')||action.startsWith('wallet:smart-')||['go:wallets','go:settings','go:account','go:access','go:appearance','go:formats','go:categories','go:privacy','go:data','go:import','go:export'].includes(action))return;
           unavailable(event);return;
         }
+        if(managedSheets){
+          const actions:Record<string,string>={
+            'connect:sheets':'Connect Google Sheets', unlink:'Unlink managed spreadsheet',
+            createSheet:createSheetLabel, sync:'Sync Sheets now',
+          };
+          if(b.dataset.file==='1'){stop(event);openTool('Link managed spreadsheet',b);return;}
+          if(b.dataset.toggle==='auto'){stop(event);openTool('Toggle Sheets auto-sync',b);return;}
+          if(action==='renameSheet'||action==='cancelDialog')return;
+          if(action==='confirmDialog'&&window.__spendDeskIntegrationsC1?.snapshot().dialogAction==='rename'){stop(event);openTool('Save spreadsheet name',b);return;}
+          if(action==='openSheet'&&!sheetLink.hidden){stop(event);window.open(sheetLink.href,'_blank','noopener,noreferrer');return;}
+          if(actions[action]){stop(event);openTool(actions[action],b);return;}
+        }
         if(!canUseQAIntegrations(workspaceAccess)){
           if(readOnlySettingsAction('integrations',action,b.dataset.version,b.dataset.filter)==='navigate')return;
           unavailable(event);return;
@@ -995,7 +1018,7 @@ async function start() {
         const actions:Record<string,string>={
           'connect:sheets':'Connect Google Sheets','connect:drive':'Connect Google Sheets','connect:telegram':'Connect Telegram',
           'disconnect:sheets':'Disconnect Google account','disconnect:drive':'Disconnect Google account','disconnect:telegram':'Disconnect Telegram',
-          'unlink':'Unlink managed spreadsheet','createSheet':'Create QA spreadsheet','sync':'Sync Sheets now','backup':'Backup to Google Drive','restore':'Restore Drive backup',
+          'unlink':'Unlink managed spreadsheet','createSheet':createSheetLabel,'sync':'Sync Sheets now','backup':'Backup to Google Drive','restore':'Restore Drive backup',
           'saveSchedule':'Save backup schedule','saveReminders':'Save reminder schedule',
           'testMessage':'Test Telegram','openBot':'Connect Telegram','authorizeTelegram':'Connect Telegram',
           'openSheet':'Integration status',
