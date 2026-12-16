@@ -30,7 +30,7 @@ function chartRequests(id:number,sheets?:PresentationSheet[]){
  if(candidates?.length!==1||!Number.isSafeInteger(candidates[0].chartId))throw Error('premium_chart_identity_unverified');
  const chartId=candidates[0].chartId;
  return [{updateChartSpec:{chartId,spec:corrected.spec}},
-  {updateEmbeddedObjectPosition:{objectId:chartId,newPosition:corrected.position,fields:'overlayPosition'}}];
+  {updateEmbeddedObjectPosition:{objectId:chartId,newPosition:corrected.position,fields:'anchorCell,offsetXPixels,offsetYPixels,widthPixels,heightPixels'}}];
 }
 function chartSourceRequests(){
  const requests:unknown[]=[
