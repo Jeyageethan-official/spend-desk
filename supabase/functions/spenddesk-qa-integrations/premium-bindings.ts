@@ -54,12 +54,12 @@ export function dashboardKpiBindings(){
  const opening=last('I',start,'<'),remaining=last('I',end,'<=');
  const map:[number,number,string][]=[
  [8,1,last('E',end,'<=')],[8,7,remaining],[8,13,period('C')+'+'+period('D')],
- [13,6,period('B')],[14,6,period('C')],[15,6,period('D')],[16,6,last('F',end,'<=')],
- [13,15,opening],[14,15,period('G')],[15,15,opening+'+'+period('G')+'+'+period('H')+'-'+remaining],
- [16,15,period('H')],[19,10,last('J',end,'<=')],[19,14,last('K',end,'<=')]
+ [12,6,period('B')],[13,6,period('C')],[14,6,period('D')],[15,6,last('F',end,'<=')],
+ [12,15,opening],[13,15,period('G')],[14,15,opening+'+'+period('G')+'+'+period('H')+'-'+remaining],
+ [15,15,period('H')],[20,1,last('J',end,'<=')],[20,10,last('K',end,'<=')]
  ];
  const requests=map.map(([r,c,e])=>formula(r,c,wrap(e)));
  // Always label returned principal when binding its value, including periods with zero returns.
- requests.push(reportRows(200,16,10,[['Loan repayments received']]) as any);
+ requests.push(reportRows(200,15,10,[['Loan repayments received']]) as any);
  checkRequestBudget(requests);return requests;
 }

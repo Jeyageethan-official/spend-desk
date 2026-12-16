@@ -2,7 +2,7 @@
 import type {Transaction,LendItem} from './finance.ts';
 import {buildSheetsPreview} from './mirror.ts';
 import {salaryLedger,fundingLabel} from './salaryLedger.ts';
-import {PREMIUM_TABS,PALETTE,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,panelHeading,contentPanel,accountingBorders,tableBanding,reportEnd,cellPadding,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
+import {PREMIUM_TABS,PALETTE,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,panelHeading,PANEL_HEADING_HEIGHT,outline,contentPanel,accountingBorders,tableBanding,reportEnd,cellPadding,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
 const movementLabels={transfer:'Transfer',withdraw:'Withdrawal',cardpay:'Card settlement',lend:'Money lent',borrow:'Money borrowed',receive:'Loan received',repay:'Loan repayment',external:'External expense'} as const;
 export function transactionProjection(w:{transactions:Transaction[];lendItems:LendItem[]}){
  const mirror=buildSheetsPreview(w);if(mirror.warnings.length)throw Error('ledger_review');
@@ -23,9 +23,9 @@ export function transactionsInitialRequests(w:{transactions:Transaction[];lendIt
  // B:K: Time, Type, Category, Note, Source, Payment, Amount, Balance, OOW, Card payment.
  // Align physical widths to the ten approved visible columns.
  const history=grid(id,heading,heading+1,1,end);
- requests.push(merge(history),reportRows(id,heading,1,[['Transaction History']]),panelHeading(history));
+ requests.push(merge(history),reportRows(id,heading,1,[['Transaction History']]),panelHeading(history),rowHeight(id,heading,heading+1,PANEL_HEADING_HEIGHT));
  requests.push(reportRows(id,header,1,[['Time','Type','Category','Note','Source','Payment','Amount','Balance','Out of Wallet','Card payment']]),
-  tableHeader(grid(id,header,first,1,end)),rowHeight(id,header,first,34),
+  tableHeader(grid(id,header,first,1,end)),rowHeight(id,header,first,28),
   formatRange(grid(id,header,first,7,end),{horizontalAlignment:'RIGHT'}),
   {updateSheetProperties:{properties:{sheetId:id,gridProperties:{frozenRowCount:first}},fields:'gridProperties.frozenRowCount'}});
  for(const col of [1,6])requests.push(formatRange(grid(id,header,first,col,col+1),{horizontalAlignment:'CENTER'}));
@@ -40,7 +40,7 @@ export function transactionsInitialRequests(w:{transactions:Transaction[];lendIt
  }
  if(!data.length)data.push(['No transactions yet',...Array(9).fill(null)]);
  requests.push(...contentPanel(grid(id,first,first+data.length,1,end)),accountingBorders(grid(id,header,first,1,end)),reportRows(id,first,1,data),formatRange(grid(id,first,first+data.length,1,7),{horizontalAlignment:'LEFT',padding:cellPadding}),numericRange(grid(id,first,first+data.length,7,end)));
- requests.push(formatRange(grid(id,first,first+data.length,4,5),{wrapStrategy:'WRAP'}));
+ requests.push(rowHeight(id,first,first+data.length,24),formatRange(grid(id,first,first+data.length,4,5),{wrapStrategy:'WRAP'}));
  for(const [index,row] of groups.entries()){
   const band=grid(id,row,row+1,1,end);
   const body=grid(id,row+1,groups[index+1]??first+data.length,1,end);
@@ -53,5 +53,6 @@ export function transactionsInitialRequests(w:{transactions:Transaction[];lendIt
   if(lines>1)requests.push(rowHeight(id,r,r+1,Math.min(300,12+lines*19)));
   requests.push(formatRange(grid(id,r,r+1,7,8),{textFormat:{fontFamily:'Arial',bold:true,foregroundColor:tone==='movement'?PALETTE.blue:tone==='income'?PALETTE.green:PALETTE.red}}));
  }
+ requests.push(outline(grid(id,heading,first+data.length,1,end)));
  checkRequestBudget(requests);return {rowCount,requests,recordCount:records.length};
 }

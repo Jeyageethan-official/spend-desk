@@ -1,9 +1,9 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
-export const PREMIUM_TEMPLATE_VERSION=5;
+export const PREMIUM_TEMPLATE_VERSION=6;
 export const PREMIUM_TABS=[
- {title:'Dashboard',sheetId:200,widths:[24,...Array(13).fill(72),50,50,78,86,24,24]},
+ {title:'Dashboard',sheetId:200,widths:[24,79,79,79,79,80,18,95,95,16,95,95,18,66,66,66,66,66,66,24]},
  {title:'Transactions',sheetId:201,widths:[24,72,112,122,235,111,105,119,116,116,116,24,24]},
- {title:'Salary',sheetId:202,widths:[24,...Array(18).fill(68),24]},
+ {title:'Salary',sheetId:202,widths:[24,78,78,78,79,79,24,65,65,66,98,98,24,65,65,65,65,66,66,24]},
  {title:'Lend & Borrow',sheetId:203,widths:[24,140,110,158,130,139,139,132,150,126,24]},
 ] as const;
 export type PremiumTab=typeof PREMIUM_TABS[number];
@@ -14,7 +14,7 @@ export function rgb(hex:string):Color{
  return {red:parseInt(hex.slice(1,3),16)/255,green:parseInt(hex.slice(3,5),16)/255,blue:parseInt(hex.slice(5,7),16)/255};
 }
 export const PALETTE={
- brand:rgb('#285C49'),canvas:rgb('#E3E9E5'),paper:rgb('#FFFFFF'),border:rgb('#C5D3CA'),
+ brand:rgb('#285C49'),canvas:rgb('#E3E9E5'),paper:rgb('#FFFFFF'),border:rgb('#B8CBC0'),heading:rgb('#D4E1D8'),
  line:rgb('#C5D3CA'),table:rgb('#CCDCD1'),group:rgb('#D9E5DD'),surface:rgb('#EDF2EE'),alternate:rgb('#E8EEE9'),
  text:rgb('#263B31'),green:rgb('#285C49'),red:rgb('#AD5555'),redSurface:rgb('#EEE5E3'),
  progress:rgb('#326B56'),muted:rgb('#687970'),blue:rgb('#527B96'),amber:rgb('#947344'),headerText:rgb('#CDE1D4')
@@ -55,7 +55,7 @@ export function formatRange(range:Range,format:Record<string,unknown>){
  return {repeatCell:{range,cell:{userEnteredFormat:format},fields:Object.keys(format).map(k=>'userEnteredFormat.'+k).join(',')}};
 }
 export function rowHeight(sheetId:number,startIndex:number,endIndex:number,pixelSize:number){
- if(![startIndex,endIndex,pixelSize].every(Number.isSafeInteger)||startIndex<0||endIndex<=startIndex||pixelSize<8||pixelSize>300)throw Error('invalid_row_height');
+ if(![startIndex,endIndex,pixelSize].every(Number.isSafeInteger)||startIndex<0||endIndex<=startIndex||pixelSize<6||pixelSize>300)throw Error('invalid_row_height');
  return {updateDimensionProperties:{range:{sheetId,dimension:'ROWS',startIndex,endIndex},properties:{pixelSize},fields:'pixelSize'}};
 }
 export function merge(range:Range){return {mergeCells:{range,mergeType:'MERGE_ALL'}};}
@@ -75,6 +75,8 @@ export function baseFormatting(tab:PremiumTab,rowCount=1000){
   rowHeight(sheetId,0,rowCount,28)
  ];
 }
+export const PANEL_HEADING_HEIGHT=28;
+export const PANEL_GAP=14;
 export const cellPadding={top:2,bottom:2,left:8,right:8};
 export function reportColumnWidths({sheetId,widths}:PremiumTab){
  return widths.map((pixelSize,startIndex)=>{
@@ -135,7 +137,7 @@ export function contentPanel(range:Range){
  return [formatRange(range,{backgroundColor:PALETTE.surface}),outline(range)];
 }
 export function panelHeading(range:Range,color=PALETTE.brand){
- return formatRange(range,{backgroundColor:PALETTE.surface,textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:color},padding:cellPadding,borders:{}});
+ return formatRange(range,{backgroundColor:PALETTE.heading,textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:color},padding:cellPadding});
 }
 export function tableBanding(range:Range){
  const requests:unknown[]=[];

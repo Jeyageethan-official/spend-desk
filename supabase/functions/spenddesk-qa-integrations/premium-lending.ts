@@ -1,7 +1,7 @@
 /** GS6.5: L1.3 unified lending statement. Pure report projection. */
 import type {Transaction,LendItem} from './finance.ts';
 import {buildSheetsPreview} from './mirror.ts';
-import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,panelHeading,contentPanel,accountingBorders,tableBanding,reportEnd,centeredSummary,cellPadding,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
+import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,panelHeading,PANEL_HEADING_HEIGHT,PANEL_GAP,outline,contentPanel,accountingBorders,tableBanding,reportEnd,centeredSummary,cellPadding,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
 const round=(n:number)=>Math.round(n*100)/100;
 function validDay(s:string){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
 export function lendingProjection(w:{transactions:Transaction[];lendItems:LendItem[]},today:string){
@@ -29,18 +29,18 @@ export function lendingInitialRequests(w:{transactions:Transaction[];lendItems:L
  for(const [i,s] of [p.lent,p.borrowed].entries()){
   const color=i?PALETTE.red:PALETTE.green;
   const labels=i?['Total borrowed','Repaid','Money to repay']:['Total lent','Received','Money to receive'];
-  const panelEnd=r+5+Math.max(1,s.records.length);
+  const panelEnd=r+4+Math.max(1,s.records.length);
   requests.push(...contentPanel(grid(id,r,panelEnd,1,end)));
   block(r,1,9,i?'Money Borrowed':'Money Lent');
   requests.push(panelHeading(grid(id,r,r+1,1,end),i?PALETTE.red:PALETTE.brand));
-  requests.push(rowHeight(id,r+1,r+2,30),rowHeight(id,r+2,r+3,42));
+  requests.push(rowHeight(id,r,r+1,PANEL_HEADING_HEIGHT),rowHeight(id,r+1,r+2,26),rowHeight(id,r+2,r+3,36));
   [s.total,s.paid,s.remaining].forEach((n,j)=>{
    const c=1+j*3;
    block(r+1,c,3,labels[j]);block(r+2,c,3,n);
    requests.push(...centeredSummary(id,r+1,c,c+3,j===2?color:PALETTE.text,false,i?PALETTE.redSurface:PALETTE.surface));
    if(j>0)requests.push({updateBorders:{range:grid(id,r+1,r+3,c,c+3),left:{style:'SOLID_MEDIUM',colorStyle:{rgbColor:PALETTE.border}}}});
   });
-  const header=r+4;
+  const header=r+3;
   requests.push(reportRows(id,header,1,[['Person','Date','Reason','Source','Amount',i?'Repaid':'Received','Remaining','Due date','Status']]),tableHeader(grid(id,header,header+1,1,end)),formatRange(grid(id,header,header+1,5,8),{horizontalAlignment:'RIGHT'}));
   requests.push(accountingBorders(grid(id,header,header+1,1,end)));
   for(const col of [2,8,9])requests.push(formatRange(grid(id,header,header+1,col,col+1),{horizontalAlignment:'CENTER'}));
@@ -52,16 +52,18 @@ export function lendingInitialRequests(w:{transactions:Transaction[];lendItems:L
    for(const col of [2,8,9])requests.push(formatRange(grid(id,header+1,header+1+body.length,col,col+1),{horizontalAlignment:'CENTER'}));
    s.records.forEach((l,j)=>requests.push(formatRange(grid(id,header+1+j,header+2+j,9,10),{textFormat:{fontFamily:'Arial',bold:true,foregroundColor:l.displayStatus==='Overdue'?PALETTE.red:PALETTE.amber}})));
   }else block(header+1,1,9,i?'No active borrowing records':'No active lending records',{textFormat:{foregroundColor:PALETTE.muted}});
-  r=header+Math.max(1,body.length)+3;
+  requests.push(outline(grid(id,r,panelEnd,1,end)),rowHeight(id,panelEnd-1,panelEnd,24),rowHeight(id,panelEnd,panelEnd+1,PANEL_GAP));
+  r=panelEnd+1;
  }
- const h=r+2;
+ const h=r+1;
  requests.push(...contentPanel(grid(id,r,h+1+Math.max(1,p.settled.length),1,end)));
  block(r,1,9,'Settlement History');
- requests.push(panelHeading(grid(id,r,r+1,1,end)),accountingBorders(grid(id,h,h+1+p.settled.length,1,end)));
+ requests.push(rowHeight(id,r,r+1,PANEL_HEADING_HEIGHT),panelHeading(grid(id,r,r+1,1,end)),accountingBorders(grid(id,h,h+1+p.settled.length,1,end)));
  for(const [c,width,label] of [[1,1,'Person'],[2,1,'Type'],[3,2,'Original date'],[5,2,'Amount'],[7,3,'Settled date']] as const)block(h,c,width,label);
  requests.push(tableHeader(grid(id,h,h+1,1,end)),formatRange(grid(id,h,h+1,5,7),{horizontalAlignment:'RIGHT'}));
  if(!p.settled.length)block(h+1,1,9,'No settled records',{textFormat:{foregroundColor:PALETTE.muted}});
  if(p.settled.length)requests.push(...tableBanding(grid(id,h+1,h+1+p.settled.length,1,end)));
  p.settled.forEach((l,i)=>{const row=h+1+i;block(row,1,1,l.personName);block(row,2,1,l.type==='lent'?'Lent':'Borrowed');block(row,3,2,l.date);block(row,5,2,l.amount,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT'});block(row,7,3,l.settledAt?.slice(0,10)||'—');});
+ requests.push(outline(grid(id,r,h+1+Math.max(1,p.settled.length),1,end)));
  checkRequestBudget(requests);return {rowCount,requests,projection:p};
 }

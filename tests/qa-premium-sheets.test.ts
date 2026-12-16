@@ -118,28 +118,31 @@ test('v2 visual upgrade applies matching report widths and never overwrites filt
    return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
   }));
  }
- assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='5'));
+ assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='6'));
  assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
 });
 
-test('v4 Native Premium upgrade preserves report column geometry and filters',()=>{
+test('v5 Structured Premium upgrade rebuilds owned panels while preserving filters',()=>{
  const existing=installed();
  for(const target of [existing,...existing.sheets]){
-  for(const metadata of target.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='4';
+  for(const metadata of target.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='5';
  }
  const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY).requests as any[];
- const interactive=[200,202];
- assert.ok(!requests.some(r=>interactive.includes((r.mergeCells??r.unmergeCells)?.range.sheetId)));
- assert.ok(!requests.some(r=>interactive.includes(r.updateDimensionProperties?.range.sheetId)&&r.updateDimensionProperties.range.dimension==='COLUMNS'));
+ const unmanaged=requests.flatMap(r=>[r.mergeCells?.range,r.unmergeCells?.range].filter(Boolean));
+ assert.ok(unmanaged.every(r=>r.sheetId!==77&&!(r.sheetId===200&&r.startRowIndex<11)&&!(r.sheetId===202&&r.startRowIndex<6)));
+ const chart=requests.find(r=>r.updateEmbeddedObjectPosition?.objectId===300).updateEmbeddedObjectPosition;
+ assert.equal(chart.newPosition.overlayPosition.widthPixels,596);
+ const breakdown=requests.find(r=>r.updateCells?.rows?.[0]?.values?.[0]?.userEnteredValue?.stringValue==='Remaining Salary Breakdown');
+ assert.equal(breakdown.updateCells.range.startRowIndex,18);
  assert.equal(requests.filter(r=>r.updateConditionalFormatRule).length,2);
  const transactionHeader=requests.find(r=>r.updateCells?.range.sheetId===201&&r.updateCells.range.startRowIndex===5);
  assert.deepEqual(transactionHeader.updateCells.rows[0].values.map((cell:any)=>cell.userEnteredValue.stringValue),
   ['Time','Type','Category','Note','Source','Payment','Amount','Balance','Out of Wallet','Card payment']);
  assert.equal(transactionHeader.updateCells.range.endColumnIndex,11);
  assert.ok(requests.every(r=>!JSON.stringify(r).includes('Transaction Details')&&!JSON.stringify(r).includes('Financial Details')));
- const tracks=requests.filter(r=>r.updateDimensionProperties?.properties.pixelSize===8);
+ const tracks=requests.filter(r=>r.updateDimensionProperties?.properties.pixelSize===6);
  assert.deepEqual(tracks.map(r=>[r.updateDimensionProperties.range.sheetId,r.updateDimensionProperties.range.startIndex]),
-  [[200,17],[200,20],[202,9],[202,14]]);
+  [[200,16],[200,21],[202,9],[202,14]]);
 
  const borderRanges=requests.flatMap(r=>r.updateBorders?[r.updateBorders.range]:[]);
  assert.ok(borderRanges.some(r=>r.sheetId===201&&r.startRowIndex>=7));
