@@ -33,3 +33,5 @@ jobs:
           node --test tests/release-entry.test.cjs
       - name: Verify bounded Sheets recovery
         run: node --import tsx --test tests/release-sheets-retry.test.ts tests/google-token-refresh.test.ts
+      - name: Verify deployed endpoints without credentials
+        run: npm run test:qa-endpoints

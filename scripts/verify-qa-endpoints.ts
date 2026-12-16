@@ -37,6 +37,14 @@ for(const action of ['telegram_phase2_preferences','sheets_attachment','sheets_r
   if(![401,403].includes(res.status))throw Error('QA Phase 2 action accepted without authentication: '+action);
   console.log('PASS QA Phase 2 requires authentication for '+action);passed++;
 }
-console.log('All '+passed+' live QA endpoint security checks passed.');
+const sheetsApi = await fetch(root+'google-sheets-api',{
+  method:'POST',
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({}),
+  signal:AbortSignal.timeout(15000),
+});
+if(sheetsApi.status!==401)throw Error('Sheets API did not require authentication: '+sheetsApi.status);
+console.log('PASS production Sheets API rejects missing authentication');passed++;
+console.log('All '+passed+' live endpoint security checks passed.');
 
 export {};
