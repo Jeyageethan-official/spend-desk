@@ -5,9 +5,9 @@ import {planCalculationRefresh} from './premium-refresh.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
 import {lendingInitialRequests} from './premium-lending.ts';
 import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
-import {dashboardDateFormatting,salaryFilterRequests} from './premium-filters.ts';
+import {dashboardDateFormatting,salaryFilterRequests,salaryMonthFormatting} from './premium-filters.ts';
 import {dashboardKpiBindings} from './premium-bindings.ts';
-import {dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
+import {dashboardCategoryBindings,salaryCategoryBindings,salaryKpiBindings} from './premium-salary-bindings.ts';
 import {premiumPresentationRequests,repairPremiumPresentation,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
 import {grid,checkRequestBudget,reportRows,premiumKpiHeights,localSyncTime,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
@@ -42,7 +42,7 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  }
  // Update header timestamps without touching user selectors or existing formulas.
  requests.push(reportRows(200,2,16,[[localSyncTime(syncedAt)]]),reportRows(202,2,16,[[localSyncTime(syncedAt)]]));
- if(repairPresentation||version===1)requests.push(...dashboardDateFormatting(),...premiumKpiHeights(),...dashboardKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
+ if(repairPresentation||version===1)requests.push(...dashboardDateFormatting(),...premiumKpiHeights(),...dashboardKpiBindings(),salaryMonthFormatting(),...salaryKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
  if(version===1){
   requests.push(...premiumPresentationRequests(book.sheets),{updateDeveloperMetadata:{
    dataFilters:[{developerMetadataLookup:{metadataKey:VERSION_KEY,metadataValue:'1',visibility:'PROJECT'}}],
