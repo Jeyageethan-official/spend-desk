@@ -1,4 +1,4 @@
-import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT} from './premium-format.ts';
+import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT,PREMIUM_TABS,brandFormatting,reportColumnWidths,centeredSummary,sectionHeading,cellPadding,numericRange} from './premium-format.ts';
 import {salaryMonthKey} from './premium-filters.ts';
 
 export const PRESENTATION_HELPER_COLUMNS=38;
@@ -19,7 +19,7 @@ function chart(id:number){
     domains:[{domain:source(start)}],series:[{series:source(start+1),targetAxis:'LEFT_AXIS',colorStyle:{rgbColor:PALETTE.green}}],
     axis:[{position:'BOTTOM_AXIS'},{position:'LEFT_AXIS',title:'LKR'}]}},
   position:{overlayPosition:{anchorCell:{sheetId:id,rowIndex:salary?40:24,columnIndex:salary?1:10},
-   offsetXPixels:4,offsetYPixels:4,widthPixels:salary?1278:638,heightPixels:salary?331:245}}
+   offsetXPixels:4,offsetYPixels:4,widthPixels:salary?1216:568,heightPixels:salary?331:245}}
  };
 }
 function chartRequests(id:number,sheets?:PresentationSheet[],correctedSource=false){
@@ -33,20 +33,69 @@ function chartRequests(id:number,sheets?:PresentationSheet[],correctedSource=fal
  return [{updateChartSpec:{chartId,spec:corrected.spec}},
   {updateEmbeddedObjectPosition:{objectId:chartId,newPosition:corrected.position,fields:'anchorCell,offsetXPixels,offsetYPixels,widthPixels,heightPixels'}}];
 }
-function kpiBorders(){
+const separator={style:'SOLID_MEDIUM',colorStyle:{rgbColor:PALETTE.paper}};
+export function premiumVisualPolish(firstApplication:boolean,categoryCapacity:number){
  const requests:unknown[]=[];
+ for(const tab of [PREMIUM_TABS[0],PREMIUM_TABS[2]]){
+  requests.push(...reportColumnWidths(tab),...brandFormatting(tab));
+ }
+ if(firstApplication){
+  // Keep every formula and value in its original top-left cell.
+  for(const [first,last,left,right] of [[7,9,13,19],[17,18,10,19],[18,20,14,19],[20,21,10,19]]){
+   requests.push({unmergeCells:{range:grid(200,first,last,left,right)}});
+   for(let row=first;row<last;row++)requests.push(merge(grid(200,row,row+1,left,right)));
+  }
+ }
  for(const [id,row] of [[200,7],[202,6]]){
+  requests.push(rowHeight(id,row,row+1,30),rowHeight(id,row+1,row+2,42),
+   rowHeight(id,row+2,row+3,16),formatRange(grid(id,row+2,row+3,1,19),{backgroundColor:PALETTE.paper,borders:{}}));
   for(const [index,col] of [1,7,13].entries()){
-   const range=grid(id,row,row+3,col,col+5);
-   const color=id===200&&index===2||id===202&&index===1?PALETTE.red:PALETTE.green;
-   requests.push(formatRange(range,{borders:{}}),
+   const end=id===200&&index===2?19:col+5;
+   const range=grid(id,row,row+2,col,end);
+   const color=(id===200&&index===2)||(id===202&&index===1)?PALETTE.red:PALETTE.green;
+   requests.push(formatRange(range,{borders:{}}),...centeredSummary(id,row,col,end,color,true),
     {updateBorders:{range,top:{style:'SOLID_MEDIUM',colorStyle:{rgbColor:color}}}});
   }
+ }
+ for(const [id,row,spans] of [[200,18,[[10,14],[14,19]]],[202,12,[[1,10],[10,19]]],[202,35,[[1,7],[7,13],[13,19]]]] as const){
+  requests.push(rowHeight(id,row,row+1,30),rowHeight(id,row+1,row+2,40));
+  for(const [i,[left,right]] of spans.entries()){
+   requests.push(...centeredSummary(id,row,left,right,PALETTE.green));
+   if(i>0)requests.push({updateBorders:{range:grid(id,row,row+2,left,right),left:separator}});
+  }
+ }
+ for(const [id,row,left,right] of [[200,17,10,19],[202,9,1,19]]){
+  const range=grid(id,row,row+1,left,right);
+  requests.push(rowHeight(id,row,row+1,20),formatRange(range,{backgroundColor:PALETTE.surface,padding:{top:3,bottom:3,left:0,right:0}}),
+   {updateBorders:{range,top:separator,bottom:separator}});
+ }
+ for(const [id,row,left,right] of [[200,11,1,9],[200,11,10,19],[200,22,1,9],[200,22,10,19],[202,10,1,19],[202,16,1,16],[202,33,1,19],[202,39,1,19],[202,54,1,9],[202,54,10,19]]){
+  requests.push(sectionHeading(grid(id,row,row+1,left,right)),rowHeight(id,row,row+1,34));
+ }
+ for(const [left,right] of [[6,9],[15,19]])requests.push(numericRange(grid(200,13,17,left,right)));
+ requests.push(formatRange(grid(200,13,17,1,6),{horizontalAlignment:'LEFT',padding:cellPadding}),
+  formatRange(grid(200,13,17,10,15),{horizontalAlignment:'LEFT',padding:cellPadding}),
+  formatRange(grid(200,24,25,5,7),{horizontalAlignment:'RIGHT',padding:cellPadding}),
+  formatRange(grid(202,16,17,16,19),{backgroundColor:PALETTE.surface,horizontalAlignment:'CENTER',padding:cellPadding}),
+  rowHeight(202,18,19,34),formatRange(grid(202,18,19,7,19),{horizontalAlignment:'RIGHT',padding:cellPadding}),
+  numericRange(grid(202,19,31,7,19)),
+  formatRange(grid(202,19,31,7,16),{textFormat:{fontFamily:'Arial',fontSize:10,foregroundColor:PALETTE.text}}),
+  formatRange(grid(202,19,31,16,19),{textFormat:{fontFamily:'Arial',fontSize:10,bold:true,foregroundColor:PALETTE.green}}),
+  formatRange(grid(202,56,60,1,4),{horizontalAlignment:'LEFT',padding:cellPadding}),
+  formatRange(grid(202,56,56+categoryCapacity,10,15),{horizontalAlignment:'LEFT',padding:cellPadding}),
+  numericRange(grid(202,56,60,6,9)),numericRange(grid(202,56,56+categoryCapacity,15,17)),
+  numericRange(grid(200,25,25+categoryCapacity,5,7)));
+ for(const [id,start,end,left,right] of [[200,25,25+categoryCapacity,7,9],[202,56,60,4,6],[202,56,56+categoryCapacity,17,19]]){
+  const range=grid(id,start,end,left,right);
+  const track=id===202&&left===4;
+  requests.push(rowHeight(id,start,end,24),
+   formatRange(range,{backgroundColor:track?PALETTE.surface:PALETTE.paper,padding:{top:4,bottom:4,left:0,right:0}}),
+   {updateBorders:{range,top:separator,bottom:separator,innerHorizontal:separator}});
  }
  return requests;
 }
 export function repairPremiumPresentation(sheets:PresentationSheet[]){
- return [...kpiBorders(),...chartRequests(200,sheets,true),...chartRequests(202,sheets,true)];
+ return [...chartRequests(200,sheets,true),...chartRequests(202,sheets,true)];
 }
 function chartSourceRequests(){
  const requests:unknown[]=[
@@ -64,7 +113,7 @@ function chartSourceRequests(){
  return requests;
 }
 export function premiumPresentationRequests(sheets?:PresentationSheet[]){
- const requests:unknown[]=[...chartSourceRequests(),...kpiBorders(),...chartRequests(200,sheets),...chartRequests(202,sheets)];
+ const requests:unknown[]=[...chartSourceRequests(),...chartRequests(200,sheets),...chartRequests(202,sheets)];
  for(const [id,start,end,left,right] of [[200,25,32,10,19],[202,41,53,1,3]]){
   requests.push({updateCells:{range:grid(id,start,end,left,right),rows:[],fields:'userEnteredValue'}});
  }

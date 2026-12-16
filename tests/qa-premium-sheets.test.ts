@@ -61,7 +61,7 @@ test('premium presentation repair corrects empty category slots without replacin
  const updates=(plan.requests as any[]).filter(r=>r.updateChartSpec).map(r=>r.updateChartSpec);
  assert.deepEqual(updates.map(r=>r.chartId),[300,302]);
  assert.ok(updates.every(r=>r.spec.basicChart.series[0].colorStyle.rgbColor.green>0));
- assert.equal((plan.requests as any[]).filter(r=>r.updateBorders).length,6);
+ assert.equal((plan.requests as any[]).filter(r=>[200,202].includes(r.updateBorders?.range.sheetId)&&r.updateBorders?.top?.style==='SOLID_MEDIUM'&&[6,7].includes(r.updateBorders.range.startRowIndex)).length,6);
  const formulas=(plan.requests as any[]).flatMap(r=>{
   const u=r.updateCells;
   return u?[{range:u.range,formula:u.rows?.[0]?.values?.[0]?.userEnteredValue?.formulaValue}]:[];
@@ -97,4 +97,26 @@ test('v1 workbooks upgrade atomically while preserving native chart IDs and filt
  }
  existing.sheets.find((s:any)=>s.properties.sheetId===200).charts=[];
  assert.throws(()=>planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY,true));
+});
+
+test('v2 visual upgrade applies matching report widths and never overwrites filters',()=>{
+ const existing=installed();
+ for(const target of [existing,...existing.sheets]){
+  for(const metadata of target.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='2';
+ }
+ const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY).requests as any[];
+ for(const [id,end] of [[200,19],[201,11],[202,19],[203,10]]){
+  const columns=requests.map(r=>r.updateDimensionProperties).filter(r=>r?.range.sheetId===id&&r.range.dimension==='COLUMNS'&&r.range.startIndex>0&&r.range.startIndex<end);
+  assert.equal(columns.reduce((width,r)=>width+r.properties.pixelSize,0),1224);
+ }
+ const rewrites=requests.filter(r=>r.updateCells?.range.sheetId===201);
+ assert.ok(rewrites.every(r=>!JSON.stringify(r).includes('All records')&&!JSON.stringify(r).includes('LKR')));
+ for(const [id,row,col] of [[200,4,4],[200,5,2],[200,5,5],[202,4,4],[202,16,16],[77,0,0]]){
+  assert.ok(!requests.some(r=>{
+   const range=r.updateCells?.range;
+   return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
+  }));
+ }
+ assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='3'));
+ assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
 });

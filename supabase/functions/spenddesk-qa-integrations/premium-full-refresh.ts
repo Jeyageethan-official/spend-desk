@@ -8,8 +8,8 @@ import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
 import {dashboardDateFormatting,salaryFilterRequests,salaryMonthFormatting} from './premium-filters.ts';
 import {dashboardKpiBindings} from './premium-bindings.ts';
 import {dashboardCategoryBindings,salaryCategoryBindings,salaryKpiBindings} from './premium-salary-bindings.ts';
-import {premiumPresentationRequests,repairPremiumPresentation,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
-import {grid,checkRequestBudget,reportRows,premiumKpiHeights,localSyncTime,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
+import {premiumPresentationRequests,repairPremiumPresentation,premiumVisualPolish,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
+import {grid,checkRequestBudget,reportRows,localSyncTime,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type OwnershipBook=Parameters<typeof assertPremiumOwnership>[0];
 type Book=Omit<OwnershipBook,'sheets'>&{sheets:Array<OwnershipBook['sheets'][number]&PresentationSheet&{properties:{gridProperties:{rowCount:number;columnCount:number}}}>};
@@ -42,15 +42,14 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  }
  // Update header timestamps without touching user selectors or existing formulas.
  requests.push(reportRows(200,2,16,[[localSyncTime(syncedAt)]]),reportRows(202,2,16,[[localSyncTime(syncedAt)]]));
- if(repairPresentation||version===1)requests.push(...dashboardDateFormatting(),...premiumKpiHeights(),...dashboardKpiBindings(),salaryMonthFormatting(),...salaryKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
- if(version===1){
-  requests.push(...premiumPresentationRequests(book.sheets),{updateDeveloperMetadata:{
-   dataFilters:[{developerMetadataLookup:{metadataKey:VERSION_KEY,metadataValue:'1',visibility:'PROJECT'}}],
-   developerMetadata:{metadataValue:String(PREMIUM_TEMPLATE_VERSION)},fields:'metadataValue'
-  }});
- }else if(repairPresentation){
-  requests.push(...repairPremiumPresentation(book.sheets));
- }
+ if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardDateFormatting(),...dashboardKpiBindings(),salaryMonthFormatting(),...salaryKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
+ if(version===1)requests.push(...premiumPresentationRequests(book.sheets));
+ else if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...repairPremiumPresentation(book.sheets));
+ if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...premiumVisualPolish(version<PREMIUM_TEMPLATE_VERSION,categoryCapacity));
+ if(version<PREMIUM_TEMPLATE_VERSION)requests.push({updateDeveloperMetadata:{
+  dataFilters:[{developerMetadataLookup:{metadataKey:VERSION_KEY,metadataValue:String(version),visibility:'PROJECT'}}],
+  developerMetadata:{metadataValue:String(PREMIUM_TEMPLATE_VERSION)},fields:'metadataValue'
+ }});
  if(cells>10000000)throw Error('spreadsheet_grid_limit');
  checkRequestBudget(requests);
  return {requests,mode:'premium_full_refresh' as const,firstMonth:calc.firstMonth};

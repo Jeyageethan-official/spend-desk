@@ -1,10 +1,10 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
-export const PREMIUM_TEMPLATE_VERSION=2;
+export const PREMIUM_TEMPLATE_VERSION=3;
 export const PREMIUM_TABS=[
- {title:'Dashboard',sheetId:200,widths:[24,...Array(18).fill(72),24]},
- {title:'Transactions',sheetId:201,widths:[24,100,80,115,145,240,125,110,120,120,130,130,24]},
- {title:'Salary',sheetId:202,widths:[24,...Array(18).fill(72),24]},
- {title:'Lend & Borrow',sheetId:203,widths:[24,180,120,230,115,125,125,125,120,110,24]},
+ {title:'Dashboard',sheetId:200,widths:[24,...Array(13).fill(72),66,66,66,66,24,24]},
+ {title:'Transactions',sheetId:201,widths:[24,72,112,122,235,111,105,119,116,116,116,24,24]},
+ {title:'Salary',sheetId:202,widths:[24,...Array(18).fill(68),24]},
+ {title:'Lend & Borrow',sheetId:203,widths:[24,140,110,158,130,139,139,132,150,126,24]},
 ] as const;
 export type PremiumTab=typeof PREMIUM_TABS[number];
 export type ReportCell=string|number|boolean|null;
@@ -44,9 +44,6 @@ export function rowHeight(sheetId:number,startIndex:number,endIndex:number,pixel
  if(![startIndex,endIndex,pixelSize].every(Number.isSafeInteger)||startIndex<0||endIndex<=startIndex||pixelSize<16||pixelSize>300)throw Error('invalid_row_height');
  return {updateDimensionProperties:{range:{sheetId,dimension:'ROWS',startIndex,endIndex},properties:{pixelSize},fields:'pixelSize'}};
 }
-export function premiumKpiHeights(){
- return [rowHeight(200,8,9,38),rowHeight(202,7,8,38),rowHeight(202,36,37,34)];
-}
 export function merge(range:Range){return {mergeCells:{range,mergeType:'MERGE_ALL'}};}
 /** Only for verified NEW presentation tabs. Existing tabs require separate migration checks. */
 export function newPremiumTab(tab:PremiumTab,rowCount=1000){
@@ -60,32 +57,54 @@ export function baseFormatting(tab:PremiumTab,rowCount=1000){
  if(!Number.isSafeInteger(rowCount)||rowCount<50||rowCount>100000||rowCount*columnCount>2000000)throw Error('invalid_report_grid');
  return [
   formatRange(grid(sheetId,0,rowCount,0,columnCount),{backgroundColor:PALETTE.paper,textFormat:{fontFamily:'Arial',fontSize:10,foregroundColor:PALETTE.text},verticalAlignment:'MIDDLE',wrapStrategy:'CLIP'}),
-  ...tab.widths.map((pixelSize,startIndex)=>({updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex,endIndex:startIndex+1},properties:{pixelSize},fields:'pixelSize'}})),
+  ...reportColumnWidths(tab),
   rowHeight(sheetId,0,rowCount,28)
+ ];
+}
+export const cellPadding={top:2,bottom:2,left:8,right:8};
+export function reportColumnWidths({sheetId,widths}:PremiumTab){
+ return widths.map((pixelSize,startIndex)=>({updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex,endIndex:startIndex+1},properties:{pixelSize},fields:'pixelSize'}}));
+}
+function brandBounds(tab:PremiumTab){
+ const end=tab.sheetId===201?11:tab.widths.length-1;
+ return {end,split:tab.widths.length-4};
+}
+export function brandFormatting(tab:PremiumTab){
+ const id=tab.sheetId,{end,split}=brandBounds(tab);
+ return [
+  rowHeight(id,1,2,44),rowHeight(id,2,3,28),
+  formatRange(grid(id,1,3,1,end),{backgroundColor:PALETTE.brand,textFormat:{fontFamily:'Arial',fontSize:10,foregroundColor:PALETTE.headerText},verticalAlignment:'MIDDLE',padding:cellPadding}),
+  formatRange(grid(id,1,2,1,split),{textFormat:{fontFamily:'Arial',fontSize:24,bold:true,foregroundColor:PALETTE.paper}}),
+  formatRange(grid(id,2,3,1,split),{textFormat:{fontFamily:'Arial',fontSize:11,foregroundColor:PALETTE.headerText}}),
+  formatRange(grid(id,1,3,split,end),{horizontalAlignment:'RIGHT'})
+ ];
+}
+export function centeredSummary(id:number,row:number,left:number,right:number,color:Color,main=false,surface=PALETTE.surface){
+ const middle={horizontalAlignment:'CENTER',verticalAlignment:'MIDDLE',padding:cellPadding};
+ return [
+  formatRange(grid(id,row,row+1,left,right),{...middle,backgroundColor:surface,textFormat:{fontFamily:'Arial',fontSize:11,foregroundColor:PALETTE.text}}),
+  formatRange(grid(id,row+1,row+2,left,right),{...middle,backgroundColor:surface,numberFormat:MONEY_FORMAT,textFormat:{fontFamily:'Arial',fontSize:main?22:16,bold:true,foregroundColor:color}})
  ];
 }
 /** A common two-line brand header matching all approved statements. */
 export function brandHeader(tab:PremiumTab,subtitle:string,syncedAt:string){
- const id=tab.sheetId,end=tab.widths.length-1,split=end-3;
+ const id=tab.sheetId,{end,split}=brandBounds(tab);
  return [
-  rowHeight(id,1,2,38),rowHeight(id,2,3,26),
   merge(grid(id,1,2,1,split)),merge(grid(id,2,3,1,split)),
   merge(grid(id,1,2,split,end)),merge(grid(id,2,3,split,end)),
-  formatRange(grid(id,1,3,1,end),{backgroundColor:PALETTE.brand,textFormat:{fontFamily:'Arial',fontSize:10,foregroundColor:PALETTE.headerText},verticalAlignment:'MIDDLE'}),
-  formatRange(grid(id,1,2,1,split),{textFormat:{fontFamily:'Arial',fontSize:22,bold:true,foregroundColor:PALETTE.paper}}),
-  formatRange(grid(id,1,3,split,end),{horizontalAlignment:'RIGHT'}),
+  ...brandFormatting(tab),
   reportRows(id,1,1,[['SpendDesk'],[subtitle]]),
   reportRows(id,1,split,[['LAST SYNCED'],[localSyncTime(syncedAt)]])
  ];
 }
 export function sectionHeading(range:Range){
- return formatRange(range,{textFormat:{fontFamily:'Arial',fontSize:13,bold:true,foregroundColor:PALETTE.text},borders:{bottom:{style:'SOLID',color:PALETTE.green}}});
+ return formatRange(range,{textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.text},borders:{bottom:{style:'SOLID',color:PALETTE.green}}});
 }
 export function tableHeader(range:Range){
- return formatRange(range,{backgroundColor:PALETTE.surface,textFormat:{fontFamily:'Arial',fontSize:10,bold:true,foregroundColor:PALETTE.green},verticalAlignment:'MIDDLE',wrapStrategy:'WRAP'});
+ return formatRange(range,{backgroundColor:PALETTE.surface,textFormat:{fontFamily:'Arial',fontSize:10,bold:true,foregroundColor:PALETTE.green},verticalAlignment:'MIDDLE',wrapStrategy:'WRAP',padding:cellPadding});
 }
 export function numericRange(range:Range){
- return formatRange(range,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT'});
+ return formatRange(range,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT',padding:cellPadding});
 }
 export function checkRequestBudget(requests:unknown[],maxBytes=900000){
  if(new TextEncoder().encode(JSON.stringify({requests})).length>maxBytes)throw Error('premium_template_too_large');
