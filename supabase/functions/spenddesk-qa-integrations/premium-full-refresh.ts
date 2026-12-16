@@ -3,17 +3,18 @@ import type {Transaction,LendItem} from './finance.ts';
 import {assertPremiumOwnership,VERSION_KEY} from './premium-ownership.ts';
 import {planCalculationRefresh} from './premium-refresh.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
+import {migrateSalaryHistory} from './premium-salary.ts';
 import {lendingInitialRequests} from './premium-lending.ts';
 import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
 import {dashboardDateFormatting,dashboardCompactSelector,salaryCurrentPeriod} from './premium-filters.ts';
 import {dashboardKpiBindings} from './premium-bindings.ts';
-import {dashboardCategoryBindings,salaryCategoryBindings,salaryKpiBindings} from './premium-salary-bindings.ts';
+import {dashboardCategoryBindings,salaryCategoryBindings,salaryKpiBindings,salaryHistoryBindings} from './premium-salary-bindings.ts';
 import {premiumPresentationRequests,repairPremiumPresentation,premiumVisualPolish,structuredCardGeometry,nativePremiumTheme,nativeCategoryPanels,upgradePremiumThemeRules,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
 import {grid,checkRequestBudget,reportRows,localSyncTime,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type OwnershipBook=Parameters<typeof assertPremiumOwnership>[0];
 type Book=Omit<OwnershipBook,'sheets'>&{sheets:Array<OwnershipBook['sheets'][number]&PresentationSheet&{properties:{gridProperties:{rowCount:number;columnCount:number}}}>};
-export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,installationId:string,today:string,syncedAt:string,categoryCapacity:number,repairPresentation=false){
+export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,installationId:string,today:string,syncedAt:string,categoryCapacity:number,repairPresentation=false,reuseSyncedTables=false){
  const {version}=assertPremiumOwnership(book,resourceId,installationId);
  const slots=Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size);
  if(!Number.isSafeInteger(categoryCapacity)||categoryCapacity<slots||categoryCapacity>500)throw Error('category_capacity_upgrade_required');
@@ -31,7 +32,9 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  const helper=get(204).properties,calc=planCalculationRefresh(w,helper,today);
  grow(204,calc.rowCount,Math.max(calc.columnCount,PRESENTATION_HELPER_COLUMNS));
  requests.push(...calc.requests.filter((r:any)=>!r.updateSheetProperties));
- for(const [id,p,width] of [[201,transactionsInitialRequests(w,syncedAt),13],[203,lendingInitialRequests(w,today,syncedAt),11]] as const){
+ for(const [id,width,build] of [[201,13,()=>transactionsInitialRequests(w,syncedAt)],[203,11,()=>lendingInitialRequests(w,today,syncedAt)]] as const){
+  if(repairPresentation&&reuseSyncedTables&&version>=7)continue;
+  const p=build();
   const s=get(id),g=s.properties.gridProperties;
   if(g.columnCount!==width)throw Error('report_grid_changed');
   const {nr}=grow(id,p.rowCount,width);
@@ -44,7 +47,10 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  if(version===1)requests.push(...premiumPresentationRequests(book.sheets));
  else if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...repairPremiumPresentation(book.sheets));
  if(version<3)requests.push(...premiumVisualPolish(true,categoryCapacity));
- if(version<PREMIUM_TEMPLATE_VERSION)requests.push(...structuredCardGeometry(),...dashboardCompactSelector(),...salaryCurrentPeriod());
+ if(version<7)requests.push(...dashboardCompactSelector(),...salaryCurrentPeriod());
+ if(version<PREMIUM_TEMPLATE_VERSION)requests.push(...structuredCardGeometry(),...migrateSalaryHistory(),...salaryHistoryBindings(),
+  {updateCells:{range:grid(202,58,60,1,9),rows:[],fields:'userEnteredValue'}});
+
  if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardKpiBindings(),...nativePremiumTheme(categoryCapacity));
  if(version>1&&version<PREMIUM_TEMPLATE_VERSION)requests.push(...upgradePremiumThemeRules(book.sheets));
  requests.push(...nativeCategoryPanels(categoryCapacity,calc.dashboardCategories,calc.salaryCategories));

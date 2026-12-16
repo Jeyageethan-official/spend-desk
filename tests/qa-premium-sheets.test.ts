@@ -118,7 +118,7 @@ test('v2 visual upgrade applies matching report widths and never overwrites filt
    return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
   }));
  }
- assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='7'));
+ assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='8'));
  assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
 });
 
@@ -154,4 +154,21 @@ test('v6 Desktop V2 upgrade matches the measured envelope and safely moves the D
  assert.ok(borderRanges.some(r=>r.sheetId===201&&r.startRowIndex>=7));
  assert.ok(borderRanges.every(r=>r.endRowIndex<150));
  assert.ok(!requests.some(r=>r.addSheet||r.deleteSheet));
+});
+
+test('v7 display cleanup preserves returned-principal accounting and leaves synced table tabs untouched',()=>{
+ const existing=installed();
+ for(const target of [existing,...existing.sheets]){
+  for(const metadata of target.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='7';
+ }
+ const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY,true,true).requests as any[];
+ const text=JSON.stringify(requests);
+ for(const label of ['Loan returned','Loan repayments received','Money lent','Repayments & settlements'])assert.ok(!text.includes(label));
+ assert.ok(!requests.some(r=>[201,203].includes((Object.values(r)[0] as {range?:{sheetId:number}})?.range?.sheetId)));
+ assert.ok(!requests.some(r=>r.copyPaste));
+ assert.ok(requests.some(r=>r.updateCells?.range.sheetId===204&&r.updateCells.range.startRowIndex===1&&r.updateCells.range.startColumnIndex===7));
+ const chart=requests.find(r=>r.updateEmbeddedObjectPosition?.objectId===302).updateEmbeddedObjectPosition.newPosition.overlayPosition;
+ assert.equal(chart.heightPixels,320);
+ assert.equal(chart.widthPixels,1104);
+ assert.ok(text.includes('SD Calc v1')&&text.includes('$H$2'));
 });

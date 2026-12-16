@@ -41,8 +41,8 @@ export function dailySnapshotRequests(w:Workspace,existingRows=0){
  const requests=[{updateCells:{range:grid(204,3,3+height,0,12),rows:[],fields:'userEnteredValue'}},reportRows(204,3,0,rows)];
  checkRequestBudget(requests);return {requests,rowCount:3+height,dataRows:rows.length-1};
 }
-function formula(r:number,c:number,value:string){
- return {updateCells:{range:grid(200,r,r+1,c,c+1),rows:[{values:[{userEnteredValue:{formulaValue:value}}]}],fields:'userEnteredValue'}};
+function formula(r:number,c:number,value:string,sheetId=200){
+ return {updateCells:{range:grid(sheetId,r,r+1,c,c+1),rows:[{values:[{userEnteredValue:{formulaValue:value}}]}],fields:'userEnteredValue'}};
 }
 /** Bind fixed KPI coordinates. No user-supplied value enters a formula string. */
 export function dashboardKpiBindings(){
@@ -56,10 +56,10 @@ export function dashboardKpiBindings(){
  [8,1,last('E',end,'<=')],[8,7,remaining],[8,13,period('C')+'+'+period('D')],
  [12,6,period('B')],[13,6,period('C')],[14,6,period('D')],[15,6,last('F',end,'<=')],
  [12,15,opening],[13,15,period('G')],[14,15,opening+'+'+period('G')+'+'+period('H')+'-'+remaining],
- [15,15,period('H')],[20,1,last('J',end,'<=')],[20,10,last('K',end,'<=')]
+ [20,1,last('J',end,'<=')],[20,10,last('K',end,'<=')]
  ];
  const requests=map.map(([r,c,e])=>formula(r,c,wrap(e)));
- // Always label returned principal when binding its value, including periods with zero returns.
- requests.push(reportRows(200,15,10,[['Loan repayments received']]) as any);
+ // Keep returned principal in the utilization denominator without displaying it.
+ requests.push(formula(1,7,wrap(period('H')),204));
  checkRequestBudget(requests);return requests;
 }

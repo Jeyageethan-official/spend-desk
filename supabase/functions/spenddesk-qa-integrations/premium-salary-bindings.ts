@@ -37,14 +37,14 @@ const monthKey=col('M'),yearKey=col('N');
 const selected=salaryMonthKey,year='VALUE($Q$17)';
 const lookup=(key:string,c:string)=>'IFNA(INDEX('+col(c)+',MATCH('+key+','+monthKey+',0)),NA())';
 export function salaryKpiBindings(){
- const map:[number,number,string][]=[[7,1,'T'],[7,7,'U'],[7,13,'V'],[13,1,'W'],[13,10,'X'],[56,6,'Y'],[57,6,'Z'],[58,6,'AA'],[59,6,'AB']];
+ const map:[number,number,string][]=[[7,1,'T'],[7,7,'U'],[7,13,'V'],[13,1,'W'],[13,10,'X'],[56,6,'Y'],[57,6,'Z']];
  const requests=map.map(([r,c,v])=>formula(202,r,c,'='+lookup(selected,v)));
  requests.push(formula(202,36,1,'=SUMIF('+yearKey+','+year+','+col('R')+')'));
  requests.push(formula(202,36,7,'=IFERROR(AVERAGEIFS('+col('R')+','+yearKey+','+year+','+col('R')+',">0"),0)'));
  requests.push(formula(202,36,13,'=IFERROR(MAX(FILTER('+col('R')+','+yearKey+'='+year+')),0)'));
  checkRequestBudget(requests);return requests;
 }
-/** History requires a fixed 12-row, seven-column layout (including returned principal)
+/** History requires a fixed 12-row, six-column display layout
  * before these bindings are applied. Blank months outside the snapshot stay blank. */
 export function salaryHistoryBindings(){
  const requests:unknown[]=[];
@@ -52,7 +52,7 @@ export function salaryHistoryBindings(){
   const key='TEXT(DATE('+year+','+(12-i)+',1),"yyyy-mm")';
   const present='COUNTIF('+monthKey+','+key+')';
   requests.push(formula(202,19+i,1,'=IF('+present+'=0,"",TEXT(DATE('+year+','+(12-i)+',1),"mmmm"))'));
-  for(const [c,v] of [[3,'P'],[7,'Q'],[10,'R'],[12,'S'],[14,'U'],[16,'V']] as const)requests.push(formula(202,19+i,c,'=IF('+present+'=0,"",'+lookup(key,v)+')'));
+  for(const [c,v] of [[3,'P'],[7,'Q'],[10,'R'],[13,'U'],[16,'V']] as const)requests.push(formula(202,19+i,c,'=IF('+present+'=0,"",'+lookup(key,v)+')'));
  }
  checkRequestBudget(requests);return requests;
 }

@@ -19,7 +19,7 @@ function chart(id:number){
     domains:[{domain:source(start)}],series:[{series:source(start+1),targetAxis:'LEFT_AXIS',colorStyle:{rgbColor:PALETTE.progress}}],
     axis:[{position:'BOTTOM_AXIS'},{position:'LEFT_AXIS',title:'LKR'}]}},
   position:{overlayPosition:{anchorCell:{sheetId:id,rowIndex:salary?40:24,columnIndex:salary?1:10},
-   offsetXPixels:16,offsetYPixels:4,widthPixels:salary?1104:528,heightPixels:salary?138:124}}
+   offsetXPixels:16,offsetYPixels:4,widthPixels:salary?1104:528,heightPixels:salary?320:124}}
  };
 }
 function chartRequests(id:number,sheets?:PresentationSheet[],correctedSource=false){
@@ -85,7 +85,7 @@ export function premiumVisualPolish(firstApplication:boolean,categoryCapacity:nu
   formatRange(grid(202,56,56+categoryCapacity,10,15),{horizontalAlignment:'LEFT',padding:cellPadding}),
   numericRange(grid(202,56,60,6,9)),numericRange(grid(202,56,56+categoryCapacity,15,17)),
   numericRange(grid(200,25,25+categoryCapacity,5,7)));
- for(const [id,start,end,left,right] of [[200,25,25+categoryCapacity,7,9],[202,56,60,4,6],[202,56,56+categoryCapacity,17,19]]){
+ for(const [id,start,end,left,right] of [[200,25,25+categoryCapacity,7,9],[202,56,58,4,6],[202,56,56+categoryCapacity,17,19]]){
   const range=grid(id,start,end,left,right);
   const track=id===202&&left===4;
   requests.push(rowHeight(id,start,end,24),
@@ -131,10 +131,10 @@ export function structuredCardGeometry(){
  for(const [i,label] of ['Cash In','Cash Spent','Card & Digital','Out of Wallet'].entries()){
   block(12+i,1,6,label);block(12+i,6,9);
  }
- for(const [i,label] of ['Previous salary balance','Salary received','Salary used','Loan repayments received'].entries()){
+ for(const [i,label] of ['Previous salary balance','Salary received','Salary used'].entries()){
   block(12+i,10,15,label);block(12+i,15,19);
  }
- block(16,10,19);block(18,1,19,'Remaining Salary Breakdown');
+ block(15,10,19,'Salary utilization');block(16,10,19);block(18,1,19,'Remaining Salary Breakdown');
  block(19,1,9,'Salary Cash');block(19,10,19,'Salary in Bank');
  block(20,1,9);block(20,10,19);block(21,1,19);
  block(23,1,9,'Spending by Category');block(23,10,19,'Spending by Weekday');
@@ -174,21 +174,22 @@ export function nativePremiumTheme(categoryCapacity:number){
   requests.push(...contentPanel(grid(200,start,end,left,right)),panelHeading(grid(200,start,start+1,left,right)));
  }
  for(const [left,right,amount] of [[1,9,6],[10,19,15]]){
-  const values=grid(200,12,16,amount,right);
-  requests.push(accountingBorders(grid(200,12,16,left,right),false),
-   formatRange(grid(200,12,16,left,amount),{padding:cellPadding,horizontalAlignment:'LEFT'}),
+  const values=grid(200,12,left===10?15:16,amount,right);
+  requests.push(accountingBorders(grid(200,12,left===10?15:16,left,right),false),
+   formatRange(grid(200,12,left===10?15:16,left,amount),{padding:cellPadding,horizontalAlignment:'LEFT'}),
    numericRange(values),formatRange(values,{textFormat:{fontFamily:'Arial',fontSize:12,bold:true,foregroundColor:PALETTE.text}}));
  }
+ requests.push(formatRange(grid(200,15,16,10,19),{padding:cellPadding,horizontalAlignment:'LEFT'}));
  requests.push(...centeredSummary(200,19,1,9,PALETTE.green),...centeredSummary(200,19,10,19,PALETTE.green),
   rowHeight(200,9,11,14),rowHeight(200,12,16,34),rowHeight(200,17,18,PANEL_GAP),
   rowHeight(200,19,20,45),rowHeight(200,20,21,50),rowHeight(200,22,23,PANEL_GAP),rowHeight(200,24,25,34));
- for(const [start,end,left,right] of [[10,15,1,19],[16,31,1,19],[33,38,1,19],[39,53,1,19],[54,60,1,9]]){
+ for(const [start,end,left,right] of [[10,15,1,19],[16,31,1,19],[33,38,1,19],[39,53,1,19],[54,58,1,9]]){
   requests.push(...contentPanel(grid(202,start,end,left,right)),panelHeading(grid(202,start,start+1,left,start===16?16:right)));
  }
  for(const [id,rows] of [[200,[11,18,23]],[202,[10,16,33,39,54]]] as const){
   for(const row of rows)requests.push(rowHeight(id,row,row+1,PANEL_HEADING_HEIGHT));
  }
- for(const [first,last,height] of [[8,9,16],[11,12,12],[12,13,38],[13,14,45],[15,16,28],[18,31,34],[31,33,14],[34,35,8],[35,36,27],[36,37,32],[37,38,17],[38,39,28],[40,52,11],[52,53,14],[53,54,28],[55,56,9]]){
+ for(const [first,last,height] of [[8,9,16],[11,12,12],[12,13,38],[13,14,45],[15,16,28],[18,31,34],[31,33,14],[34,35,8],[35,36,27],[36,37,32],[37,38,17],[38,39,28],[40,52,25],[52,53,28],[53,54,28],[55,56,9]]){
   requests.push(rowHeight(202,first,last,height));
  }
  requests.push(formatRange(grid(202,16,17,16,19),{backgroundColor:PALETTE.heading}),ink(grid(202,16,17,16,19),PALETTE.heading),
@@ -200,9 +201,11 @@ export function nativePremiumTheme(categoryCapacity:number){
  }
  requests.push(formatRange(grid(200,24,25,5,7),{horizontalAlignment:'RIGHT'}),numericRange(grid(200,25,25+categoryCapacity,5,7)));
  const history=grid(202,19,31,1,19);
- requests.push(...tableBanding(history),accountingBorders(history),...nativeProgressBars(categoryCapacity));
+ requests.push(formatRange(grid(202,18,19,7,19),{horizontalAlignment:'RIGHT'}),
+  numericRange(grid(202,19,31,7,19)),
+  ...tableBanding(history),accountingBorders(history),...nativeProgressBars(categoryCapacity));
  for(const [start,end,left,right] of dashboardPanels)requests.push(outline(grid(200,start,end,left,right)));
- for(const [start,end,left,right] of [[10,15,1,19],[16,31,1,19],[33,38,1,19],[39,53,1,19],[54,60,1,9]]){
+ for(const [start,end,left,right] of [[10,15,1,19],[16,31,1,19],[33,38,1,19],[39,53,1,19],[54,58,1,9]]){
   requests.push(outline(grid(202,start,end,left,right)));
  }
  return requests;
@@ -211,7 +214,7 @@ export function nativeCategoryPanels(capacity:number,dashboardCategories:number,
  const requests:unknown[]=[];
  const dashboardEnd=Math.max(31,25+dashboardCategories);
  for(const [id,head,first,left,right,end,count] of [
-  [200,23,25,1,9,dashboardEnd,dashboardCategories],[202,54,56,10,19,Math.max(60,56+salaryCategories),salaryCategories]
+  [200,23,25,1,9,dashboardEnd,dashboardCategories],[202,54,56,10,19,Math.max(58,56+salaryCategories),salaryCategories]
  ]){
   requests.push(formatRange(grid(id,first,first+capacity,left,right),{backgroundColor:PALETTE.canvas,borders:{}}),
    formatRange(grid(id,first,end,left,right),{backgroundColor:PALETTE.surface}),
@@ -238,20 +241,20 @@ function nativeProgressBars(capacity:number){
   }),formula(id,row,col,guarded(max,spark)));
  }
  for(const [id,row,left,right,height,amount,max] of [
-  [200,16,10,19,24,'P15','MAX(1,SUM(P13:P14,P16))'],
+  [200,16,10,19,24,'P15',"MAX(1,SUM(P13:P14,'SD Calc v1'!$H$2))"],
   [202,9,1,19,35,'H8','MAX(1,B8)']
  ] as const){
   requests.push(rowHeight(id,row,row+1,height),formatRange(grid(id,row,row+1,left,right),{backgroundColor:id===202?PALETTE.canvas:PALETTE.surface}),
    formula(id,row,left,slimProgressFormula(amount,max,true)));
  }
- for(const [id,start,end,left,right] of [[200,25,25+capacity,7,9],[202,56,60,4,6],[202,56,56+capacity,17,19]]){
+ for(const [id,start,end,left,right] of [[200,25,25+capacity,7,9],[202,56,58,4,6],[202,56,56+capacity,17,19]]){
   const range=grid(id,start,end,left,right);
   requests.push(rowHeight(id,start,end,id===200?18:30),formatRange(range,{padding:{top:5,right:0,bottom:5,left:0}}));
   if(id===202&&left===4){
    requests.push(formatRange(range,{backgroundColor:PALETTE.surface,borders:{}}));
   }
  }
- for(let row=56;row<60;row++){
+ for(let row=56;row<58;row++){
   const amount='G'+(row+1);
   requests.push(formula(202,row,4,slimProgressFormula(amount,'MAX(1,$B$8,'+amount+')',true)));
  }
@@ -292,7 +295,7 @@ export function premiumPresentationRequests(sheets?:PresentationSheet[]){
   {addConditionalFormatRule:{index:0,rule:customDateRule()}});
  // Free two columns beside each Salary Usage label while retaining the original amount cells.
  requests.push({unmergeCells:{range:grid(202,56,60,1,6)}});
- for(let row=56;row<60;row++){
+ for(let row=56;row<58;row++){
   requests.push(merge(grid(202,row,row+1,1,4)),merge(grid(202,row,row+1,4,6)),
    formatRange(grid(202,row,row+1,4,6),{backgroundColor:PALETTE.surface}),
    formatRange(grid(202,row,row+1,6,9),{numberFormat:MONEY_FORMAT}),

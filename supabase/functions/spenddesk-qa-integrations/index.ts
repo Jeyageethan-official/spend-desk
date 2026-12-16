@@ -240,7 +240,7 @@ Deno.serve(async(req:Request)=>{
         const today=reportDay(now),identity=await premiumIdentity(existing.resource_id);
         let install=true;
         try{assertPremiumInstallAvailable(actual,existing.resource_id);}catch{install=false;}
-        const plan=install?planOwnedPremiumInstallation(rows(current),actual,existing.resource_id,identity,today,now.toISOString()):planFullPremiumRefresh(rows(current),actual,existing.resource_id,identity,today,now.toISOString(),PREMIUM_CATEGORY_CAPACITY,true);
+        const plan=install?planOwnedPremiumInstallation(rows(current),actual,existing.resource_id,identity,today,now.toISOString()):planFullPremiumRefresh(rows(current),actual,existing.resource_id,identity,today,now.toISOString(),PREMIUM_CATEGORY_CAPACITY,true,existing.revision===body.expectedHash);
         const latest=await get('sheets'),latestConnection=await googleConnection();
         if(latest?.resource_id!==existing.resource_id||latest?.state!=='ready'||latest?.sheet_attached===false||latestConnection?.status!=='connected'||latestConnection.revision!==connection.revision||await hash(await read())!==body.expectedHash)return reply({error:'preflight_stale'},409);
         return reply({mode:'read_only_preflight',templateVersion:PREMIUM_TEMPLATE_VERSION,requestCount:plan.requests.length,operation:install?'install':'refresh',activationReady:false});
@@ -364,7 +364,7 @@ Deno.serve(async(req:Request)=>{
         if(premium){
           if(origin!==QA_ORIGIN||Deno.env.get('SPENDDESK_QA_PREMIUM_ENABLED')!=='true'){await finish('sheets','review',id,locked.revision);return 'review';}
           const now=new Date();
-          try{requests.push(...planFullPremiumRefresh(rows(current),sheet,id,await premiumIdentity(id),reportDay(now),now.toISOString(),PREMIUM_CATEGORY_CAPACITY,repairPremium).requests);}
+          try{requests.push(...planFullPremiumRefresh(rows(current),sheet,id,await premiumIdentity(id),reportDay(now),now.toISOString(),PREMIUM_CATEGORY_CAPACITY,repairPremium,locked.revision===revision).requests);}
           catch{await finish('sheets',repairPremium?'ready':'review',id,locked.revision);return repairPremium?'repair_rejected':'review';}
         }else for(let i=0;i<preview.tabs.length;i++){
           const tab=preview.tabs[i];const props=sheet.sheets?.find((x:any)=>x.properties?.sheetId===100+i)?.properties;

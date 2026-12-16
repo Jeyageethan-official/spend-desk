@@ -49,7 +49,7 @@ export function dashboardInitialRequests(w:{transactions:Transaction[];lendItems
  const salary=[['Previous salary balance',p.opening],['Salary received',p.salaryReceived],['Salary used',p.salaryUsed]] as const;
  flow.forEach(([label,n],i)=>{block(13+i,1,5,label);amount(13+i,6,3,n);});
  salary.forEach(([label,n],i)=>{block(13+i,10,5,label);amount(13+i,15,4,n);});
- block(16,10,5,'Loan repayments received');amount(16,15,4,p.loanReceived);
+
  for(const [i,a] of ([['Salary Cash',p.salaryCash],['Salary in Bank',p.salaryBank]] as const).entries()){const c=10+i*4;requests.push(formatRange(grid(id,18,20,c,c+4),{backgroundColor:PALETTE.surface}));block(18,c,4,a[0],{horizontalAlignment:'CENTER'});amount(19,c,4,a[1],PALETTE.green,16);requests.push(formatRange(grid(id,19,20,c,c+4),{horizontalAlignment:'CENTER'}));}
  block(22,1,8,'Spending by Category');block(22,10,9,'Spending by Weekday');requests.push(sectionHeading(grid(id,22,23,1,9)),sectionHeading(grid(id,22,23,10,19)));
  block(24,1,4,'Category');block(24,5,2,'Amount');block(24,7,2,'Spending');requests.push(tableHeader(grid(id,24,25,1,9)));

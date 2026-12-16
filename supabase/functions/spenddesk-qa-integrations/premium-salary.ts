@@ -5,6 +5,22 @@ import {salaryLedger} from './salaryLedger.ts';
 import {salaryMonthKey} from './premium-filters.ts';
 import {isCarryForwardTransaction} from './calculations.ts';
 import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,sectionHeading,tableHeader,checkRequestBudget} from './premium-format.ts';
+export const SALARY_HISTORY_COLUMNS = [
+ [1,3,'Month'],[3,7,'Received dates'],[7,10,'Previous balance'],[10,13,'Salary received'],
+ [13,16,'Salary used'],[16,19,'Remaining salary']
+] as const;
+export function migrateSalaryHistory(){
+ const id=202,range=grid(id,18,31,10,16);
+ const requests:unknown[]=[
+  {unmergeCells:{range}},{updateCells:{range,rows:[],fields:'userEnteredValue,userEnteredFormat'}}
+ ];
+ for(const [left,right,title] of SALARY_HISTORY_COLUMNS.filter(column=>column[0]>=10&&column[1]<=16)){
+  requests.push(reportRows(id,18,left,[[title]]));
+  for(let row=18;row<31;row++)requests.push(merge(grid(id,row,row+1,left,right)));
+ }
+ requests.push(formatRange(range,{verticalAlignment:'MIDDLE',horizontalAlignment:'RIGHT',wrapStrategy:'WRAP',numberFormat:MONEY_FORMAT}));
+ return requests;
+}
 const round=(n:number)=>Math.round(n*100)/100;
 const names=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const validMonth=(m:string)=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)&&Number(m.slice(0,4))>=2000&&Number(m.slice(0,4))<=2100;
@@ -49,16 +65,14 @@ export function salaryInitialRequests(w:{transactions:Transaction[];lendItems:Le
  heading(10,1,18,'Remaining Salary Breakdown');
  for(const [i,a] of ([['Salary Cash',s.cash],['Salary in Bank',s.bank]] as const).entries()){const c=1+i*9;requests.push(formatRange(grid(id,12,14,c,c+9),{backgroundColor:PALETTE.surface}));block(12,c,9,a[0],{horizontalAlignment:'CENTER'});amount(13,c,9,a[1],PALETTE.green,18);requests.push(formatRange(grid(id,13,14,c,c+9),{horizontalAlignment:'CENTER'}));}
  heading(16,1,15,'Monthly Salary History');block(16,16,3,String(year),{horizontalAlignment:'RIGHT'});
- // A repayment column is conditional, so the statement reconciles without treating returned principal as salary earned.
- const showReceived=true; // Stable coordinates for interactive year switching.
- const cols=showReceived?[1,3,7,10,12,14,16]:[1,4,8,11,14,16];
- const widths=showReceived?[2,4,3,2,2,2,3]:[3,4,3,3,2,3];
- const labels=showReceived?['Month','Received dates','Previous balance','Salary received','Loan returned','Salary used','Remaining salary']:['Month','Received dates','Previous balance','Salary received','Salary used','Remaining salary'];
- labels.forEach((label,i)=>block(18,cols[i],widths[i],label));requests.push(tableHeader(grid(id,18,19,1,19)));
+ const cols=SALARY_HISTORY_COLUMNS.map(([left])=>left);
+ const widths=SALARY_HISTORY_COLUMNS.map(([left,right])=>right-left);
+ SALARY_HISTORY_COLUMNS.forEach(([left,right,title])=>block(18,left,right-left,title));
+ requests.push(tableHeader(grid(id,18,19,1,19)));
  const history=Array.from({length:12},(_,i)=>p.history.find(m=>Number(m.month.slice(5))===12-i));
  history.forEach((m,i)=>{const r=19+i;
  block(r,cols[0],widths[0],m?names[Number(m.month.slice(5))-1]:'');block(r,cols[1],widths[1],m?(m.dates.join(', ')||'—'):'',{wrapStrategy:'WRAP'});
- const values=m?[m.opening,m.earned,m.received,m.used,m.remaining]:[0,0,0,0,0];
+ const values=m?[m.opening,m.earned,m.used,m.remaining]:[0,0,0,0];
  values.forEach((n,j)=>amount(r,cols[j+2],widths[j+2],n,j===values.length-1?PALETTE.green:PALETTE.text));});
  requests.push({addConditionalFormatRule:{index:0,rule:{ranges:[grid(id,19,31,1,19)],booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=AND($B20<>"",'+salaryMonthKey+'=TEXT(DATE(VALUE($Q$17),32-ROW(),1),"yyyy-mm"))'}]},format:{backgroundColor:PALETTE.group}}}}});
  heading(33,1,18,'Annual Salary Summary');
@@ -69,7 +83,7 @@ export function salaryInitialRequests(w:{transactions:Transaction[];lendItems:Le
  for(let i=0;i<12;i++){const m=p.history.find(x=>Number(x.month.slice(5))===i+1);requests.push(reportRows(id,41+i,1,[[names[i],m?.earned??null]]));}
  requests.push({addChart:{chart:{spec:{title:'Salary received',basicChart:{chartType:'COLUMN',legendPosition:'NO_LEGEND',axis:[{position:'BOTTOM_AXIS'},{position:'LEFT_AXIS',title:'LKR'}],domains:[{domain:{sourceRange:{sources:[grid(id,41,53,1,2)]}}}],series:[{series:{sourceRange:{sources:[grid(id,41,53,2,3)]}},targetAxis:'LEFT_AXIS',color:PALETTE.green}],headerCount:0}},position:{overlayPosition:{anchorCell:{sheetId:id,rowIndex:40,columnIndex:4},widthPixels:1000,heightPixels:310}}}}});
  heading(54,1,8,'Salary Usage');heading(54,10,9,'Salary Spending by Category');
- ([['Cash expenses',s.cashSpent],['Card expenses',s.cardSpent],['Money lent',s.lent],['Repayments & settlements',s.repay]] as const).forEach(([label,n],i)=>{block(56+i,1,5,label);amount(56+i,6,3,n);});
+ ([['Cash expenses',s.cashSpent],['Card expenses',s.cardSpent]] as const).forEach(([label,n],i)=>{block(56+i,1,5,label);amount(56+i,6,3,n);});
  s.categories.forEach((a,i)=>{block(56+i,10,5,a.name);amount(56+i,15,4,a.amount);});
  if(!s.categories.length)block(56,10,9,'No salary expenses in this period');
  checkRequestBudget(requests);return {rowCount,requests,projection:p};
