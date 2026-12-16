@@ -61,6 +61,5 @@ export function dashboardKpiBindings(){
  const requests=map.map(([r,c,e])=>formula(r,c,wrap(e)));
  // Always label returned principal when binding its value, including periods with zero returns.
  requests.push(reportRows(200,16,10,[['Loan repayments received']]) as any);
- for(let i=0;i<7;i++)requests.push(formula(25+i,13,wrap('SUMIFS('+col('C')+','+dates+',">="&'+start+','+dates+',"<="&'+end+','+col('L')+','+(i+1)+')+SUMIFS('+col('D')+','+dates+',">="&'+start+','+dates+',"<="&'+end+','+col('L')+','+(i+1)+')')));
  checkRequestBudget(requests);return requests;
 }

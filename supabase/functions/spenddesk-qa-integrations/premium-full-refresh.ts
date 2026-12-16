@@ -1,6 +1,6 @@
 /** Refresh existing premium reports only after server-side ownership verification. */
 import type {Transaction,LendItem} from './finance.ts';
-import {assertPremiumOwnership} from './premium-ownership.ts';
+import {assertPremiumOwnership,VERSION_KEY} from './premium-ownership.ts';
 import {planCalculationRefresh} from './premium-refresh.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
 import {lendingInitialRequests} from './premium-lending.ts';
@@ -8,12 +8,13 @@ import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
 import {dashboardDateFormatting,salaryFilterRequests} from './premium-filters.ts';
 import {dashboardKpiBindings} from './premium-bindings.ts';
 import {dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
-import {grid,checkRequestBudget,reportRows,premiumKpiHeights} from './premium-format.ts';
+import {premiumPresentationRequests,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
+import {grid,checkRequestBudget,reportRows,premiumKpiHeights,localSyncTime,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type OwnershipBook=Parameters<typeof assertPremiumOwnership>[0];
-type Book=Omit<OwnershipBook,'sheets'>&{sheets:Array<OwnershipBook['sheets'][number]&{properties:{gridProperties:{rowCount:number;columnCount:number}}}>};
+type Book=Omit<OwnershipBook,'sheets'>&{sheets:Array<OwnershipBook['sheets'][number]&PresentationSheet&{properties:{gridProperties:{rowCount:number;columnCount:number}}}>};
 export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,installationId:string,today:string,syncedAt:string,categoryCapacity:number,repairPresentation=false){
- assertPremiumOwnership(book,resourceId,installationId);
+ const {version}=assertPremiumOwnership(book,resourceId,installationId);
  const slots=Math.max(1,new Set(w.transactions.map(t=>t.category||'Other')).size);
  if(!Number.isSafeInteger(categoryCapacity)||categoryCapacity<slots||categoryCapacity>500)throw Error('category_capacity_upgrade_required');
  const get=(id:number)=>{const s=book.sheets.find(s=>s.properties.sheetId===id);const g=s?.properties.gridProperties;if(!s||!g||!Number.isSafeInteger(g.rowCount)||!Number.isSafeInteger(g.columnCount)||g.rowCount<1||g.columnCount<1||g.rowCount*g.columnCount>2000000)throw Error('managed_grid_invalid');return s;};
@@ -28,7 +29,7 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
   requests.push({updateCells:{...data,range:grid(id,0,nr,0,nc)}});
  }
  const helper=get(204).properties,calc=planCalculationRefresh(w,helper,today);
- grow(204,calc.rowCount,calc.columnCount);
+ grow(204,calc.rowCount,Math.max(calc.columnCount,PRESENTATION_HELPER_COLUMNS));
  requests.push(...calc.requests.filter((r:any)=>!r.updateSheetProperties));
  // Refresh validation choices, not the selected month or year.
  requests.push(...salaryFilterRequests(calc.firstMonth,today).filter(r=>'setDataValidation' in r));
@@ -40,8 +41,14 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
   requests.push({unmergeCells:{range:grid(id,0,g.rowCount,0,width)}},{updateCells:{range:grid(id,0,nr,0,width),rows:[],fields:'userEnteredValue,userEnteredFormat'}},...p.requests);
  }
  // Update header timestamps without touching user selectors or existing formulas.
- requests.push(reportRows(200,2,16,[[syncedAt]]),reportRows(202,2,16,[[syncedAt]]));
- if(repairPresentation)requests.push(...dashboardDateFormatting(),...premiumKpiHeights(),...dashboardKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
+ requests.push(reportRows(200,2,16,[[localSyncTime(syncedAt)]]),reportRows(202,2,16,[[localSyncTime(syncedAt)]]));
+ if(repairPresentation||version===1)requests.push(...dashboardDateFormatting(),...premiumKpiHeights(),...dashboardKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
+ if(version===1){
+  requests.push(...premiumPresentationRequests(book.sheets),{updateDeveloperMetadata:{
+   dataFilters:[{developerMetadataLookup:{metadataKey:VERSION_KEY,metadataValue:'1',visibility:'PROJECT'}}],
+   developerMetadata:{metadataValue:String(PREMIUM_TEMPLATE_VERSION)},fields:'metadataValue'
+  }});
+ }
  if(cells>10000000)throw Error('spreadsheet_grid_limit');
  checkRequestBudget(requests);
  return {requests,mode:'premium_full_refresh' as const,firstMonth:calc.firstMonth};

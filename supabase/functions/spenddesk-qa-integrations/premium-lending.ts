@@ -30,11 +30,11 @@ export function lendingInitialRequests(w:{transactions:Transaction[];lendItems:L
   const color=i?PALETTE.red:PALETTE.green;
   const labels=i?['Total borrowed','Repaid','Money to repay']:['Total lent','Received','Money to receive'];
   block(r,1,9,i?'Money Borrowed':'Money Lent',{textFormat:{fontFamily:'Arial',fontSize:16,bold:true,foregroundColor:PALETTE.text},borders:{top:{style:'SOLID_MEDIUM',color}}});
-  requests.push(formatRange(grid(id,r+1,r+3,1,10),{backgroundColor:PALETTE.surface}));
+  requests.push(formatRange(grid(id,r+1,r+3,1,10),{backgroundColor:i?PALETTE.redSurface:PALETTE.surface}));
   requests.push(rowHeight(id,r+2,r+3,38));
-  [s.total,s.paid,s.remaining].forEach((n,j)=>{const c=1+j*3;block(r+1,c,3,labels[j]);block(r+2,c,3,n,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT',textFormat:{fontFamily:'Arial',fontSize:j===2?22:18,bold:true,foregroundColor:j===2?color:PALETTE.text}});});
+  [s.total,s.paid,s.remaining].forEach((n,j)=>{const c=1+j*3;block(r+1,c,3,labels[j],{horizontalAlignment:'CENTER'});block(r+2,c,3,n,{numberFormat:MONEY_FORMAT,horizontalAlignment:'CENTER',textFormat:{fontFamily:'Arial',fontSize:j===2?22:18,bold:true,foregroundColor:j===2?color:PALETTE.text}});});
   const header=r+4;
-  requests.push(reportRows(id,header,1,[['Person','Date','Reason','Source','Amount',i?'Repaid':'Received','Remaining','Due date','Status']]),tableHeader(grid(id,header,header+1,1,10)));
+  requests.push(reportRows(id,header,1,[['Person','Date','Reason','Source','Amount',i?'Repaid':'Received','Remaining','Due date','Status']]),tableHeader(grid(id,header,header+1,1,10)),formatRange(grid(id,header,header+1,5,8),{horizontalAlignment:'RIGHT'}));
   const body=s.records.map(l=>[l.personName,l.date,l.thingsOrReason||'',l.salarySource??'—',l.amount,l.paid,l.remaining,l.dueDate??'—',l.displayStatus] as ReportCell[]);
   if(body.length){
    requests.push(reportRows(id,header+1,1,body),numericRange(grid(id,header+1,header+1+body.length,5,8)),formatRange(grid(id,header+1,header+1+body.length,3,4),{wrapStrategy:'WRAP'}),formatRange(grid(id,header+1,header+1+body.length,7,8),{textFormat:{fontFamily:'Arial',bold:true,foregroundColor:color}}));
@@ -47,6 +47,6 @@ export function lendingInitialRequests(w:{transactions:Transaction[];lendItems:L
  for(const [c,width,label] of [[1,1,'Person'],[2,1,'Type'],[3,2,'Original date'],[5,2,'Amount'],[7,3,'Settled date']] as const)block(h,c,width,label);
  requests.push(tableHeader(grid(id,h,h+1,1,10)));
  if(!p.settled.length)block(h+1,1,9,'No settled records',{textFormat:{foregroundColor:PALETTE.muted}});
- p.settled.forEach((l,i)=>{const row=h+1+i;block(row,1,1,l.personName);block(row,2,1,l.type==='lent'?'Lent':'Borrowed');block(row,3,2,l.date);block(row,5,2,l.amount,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT'});block(row,7,3,l.settledAt||'—');});
+ p.settled.forEach((l,i)=>{const row=h+1+i;block(row,1,1,l.personName);block(row,2,1,l.type==='lent'?'Lent':'Borrowed');block(row,3,2,l.date);block(row,5,2,l.amount,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT'});block(row,7,3,l.settledAt?.slice(0,10)||'—');});
  checkRequestBudget(requests);return {rowCount,requests,projection:p};
 }

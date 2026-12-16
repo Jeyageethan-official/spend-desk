@@ -1,7 +1,7 @@
 /** GS6.6.4b: trusted salary month and category bindings; staged, no provider calls. */
 import type {Transaction,LendItem} from './finance.ts';
 import {salaryMonthProjection} from './premium-salary.ts';
-import {salarySelectorOptions} from './premium-filters.ts';
+import {salarySelectorOptions,salaryMonthKey} from './premium-filters.ts';
 import {buildSheetsPreview} from './mirror.ts';
 import {grid,reportRows,checkRequestBudget,type ReportCell} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
@@ -16,7 +16,7 @@ export function monthlySnapshot(w:Workspace,today:string){
  const categories:ReportCell[][]=[['Month','Category','Salary expense']];
  for(const m of months){
   const p=salaryMonthProjection(w.transactions,m,today);
-  rows.push([m,Number(m.slice(0,4)),Number(m.slice(5)),p.dates.join(', ')||'—',p.opening,p.earned,p.received,p.available,p.used,p.remaining,p.cash,p.bank,p.cashSpent,p.cardSpent,p.lent,p.repay]);
+  rows.push([m,Number(m.slice(0,4)),Number(m.slice(5)),p.dates.map(date=>new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric'}).format(new Date(date+'T00:00:00Z'))).join(', ')||'—',p.opening,p.earned,p.received,p.available,p.used,p.remaining,p.cash,p.bank,p.cashSpent,p.cardSpent,p.lent,p.repay]);
   for(const c of p.categories)categories.push([m,c.name,c.amount]);
  }
  return {rows,categories,firstMonth:months[0]};
@@ -33,8 +33,8 @@ function formula(id:number,r:number,c:number,value:string){
 }
 const h="'SD Calc v1'!";
 const col=(c:string)=>h+'$'+c+'$5:$'+c;
-const monthKey=col('M'),yearKey=col('N'),monthNumber=col('O');
-const selected='TO_TEXT($E$5)',year='VALUE($Q$17)';
+const monthKey=col('M'),yearKey=col('N');
+const selected=salaryMonthKey,year='VALUE($Q$17)';
 const lookup=(key:string,c:string)=>'IFNA(INDEX('+col(c)+',MATCH('+key+','+monthKey+',0)),NA())';
 export function salaryKpiBindings(){
  const map:[number,number,string][]=[[7,1,'T'],[7,7,'U'],[7,13,'V'],[13,1,'W'],[13,10,'X'],[56,6,'Y'],[57,6,'Z'],[58,6,'AA'],[59,6,'AB']];
@@ -42,7 +42,6 @@ export function salaryKpiBindings(){
  requests.push(formula(202,36,1,'=SUMIF('+yearKey+','+year+','+col('R')+')'));
  requests.push(formula(202,36,7,'=IFERROR(AVERAGEIFS('+col('R')+','+yearKey+','+year+','+col('R')+',">0"),0)'));
  requests.push(formula(202,36,13,'=IFERROR(MAX(FILTER('+col('R')+','+yearKey+'='+year+')),0)'));
- for(let i=0;i<12;i++)requests.push(formula(202,41+i,2,'=IF(COUNTIFS('+yearKey+','+year+','+monthNumber+','+(i+1)+')=0,"",SUMIFS('+col('R')+','+yearKey+','+year+','+monthNumber+','+(i+1)+'))'));
  checkRequestBudget(requests);return requests;
 }
 /** History requires a fixed 12-row, seven-column layout (including returned principal)
@@ -64,7 +63,8 @@ export function salaryCategoryBindings(slots:number){
  const requests:unknown[]=[];
  const query='SORT(FILTER({'+col('AD')+','+col('AE')+'},'+col('AC')+'='+selected+'),2,FALSE,1,TRUE)';
  for(let i=0;i<slots;i++){
-  requests.push(formula(202,56+i,10,'=IFERROR(INDEX('+query+','+(i+1)+',1),"")'));
+  const empty=i===0?'No salary spending in this period':'';
+  requests.push(formula(202,56+i,10,'=IFERROR(INDEX('+query+','+(i+1)+',1),"'+empty+'")'));
   requests.push(formula(202,56+i,15,'=IFERROR(INDEX('+query+','+(i+1)+',2),"")'));
   requests.push(formula(202,56+i,17,'=IFERROR(IF(P'+(57+i)+'="","",SPARKLINE(P'+(57+i)+',{"charttype","bar";"max",MAX(1,SUM($P$57:$P$'+(56+slots)+'));"color1","#28634e"})),"")'));
  }

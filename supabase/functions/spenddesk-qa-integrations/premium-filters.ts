@@ -38,9 +38,12 @@ export function salarySelectorOptions(firstMonth:string,today:string){
  while(y*100+m<=Number(today.slice(0,7).replace('-',''))){months.push(y+'-'+String(m).padStart(2,'0'));if(++m===13){m=1;y++;}if(months.length>1212)throw Error('salary_history_limit');}
  return {months:months.reverse(),years:[...new Set(months.map(x=>x.slice(0,4)))]};
 }
+const monthNames=['January','February','March','April','May','June','July','August','September','October','November','December'];
+export const salaryMonthKey='IF(ISNUMBER($E$5),TEXT($E$5,"yyyy-mm"),IF(REGEXMATCH(TO_TEXT($E$5),"^[0-9]{4}-[0-9]{2}$"),TO_TEXT($E$5),TEXT(DATEVALUE("1 "&TO_TEXT($E$5)),"yyyy-mm")))';
+const monthLabel=(month:string)=>monthNames[Number(month.slice(5))-1]+' '+month.slice(0,4);
 export function salaryFilterRequests(firstMonth:string,today:string){
  const options=salarySelectorOptions(firstMonth,today);
  // ONE_OF_LIST validation has a practical size limit; a managed range is needed for longer histories.
  if(options.months.length>500)throw Error('salary_selector_range_required');
- return [reportRows(202,4,4,[[today.slice(0,7)]]),dropdown(202,4,4,options.months),reportRows(202,16,16,[[today.slice(0,4)]]),dropdown(202,16,16,options.years)];
+ return [reportRows(202,4,4,[[monthLabel(today.slice(0,7))]]),dropdown(202,4,4,options.months.map(monthLabel)),reportRows(202,16,16,[[today.slice(0,4)]]),dropdown(202,16,16,options.years)];
 }

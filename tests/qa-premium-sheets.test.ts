@@ -69,3 +69,27 @@ test('premium presentation repair corrects empty category slots without replacin
  }
  assert.ok((plan.requests as any[]).every(r=>!r.addSheet&&!r.deleteSheet));
 });
+test('v1 workbooks upgrade atomically while preserving native chart IDs and filters',()=>{
+ const existing=installed();
+ for(const item of [existing,...existing.sheets]){
+  for(const metadata of item.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='1';
+ }
+ for(const id of [200,202]){
+  const sheet=existing.sheets.find((s:any)=>s.properties.sheetId===id);
+  sheet.charts=[{chartId:id+100, spec:{basicChart:{domains:[{domain:{sourceRange:{sources:[{sheetId:id}]}}}]}}}];
+  if(id===202)sheet.conditionalFormats=[{booleanRule:{condition:{values:[{userEnteredValue:'=AND($B20<>"",TO_TEXT($E$5)=TEXT(DATE(VALUE($Q$17),32-ROW(),1),"yyyy-mm"))'}]}}}];
+ }
+ const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY,true).requests as any[];
+ assert.equal(requests.filter(r=>r.updateChartSpec).length,2);
+ assert.ok(requests.filter(r=>r.updateChartSpec).every(r=>r.updateChartSpec.spec.basicChart.domains[0].domain.sourceRange.sources[0].sheetId===204));
+ assert.equal(requests.filter(r=>r.updateDeveloperMetadata).length,1);
+ assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
+ for(const [id,row,col] of [[200,4,4],[200,5,2],[200,5,5],[202,4,4],[202,16,16],[77,0,0]]){
+  assert.ok(!requests.some(r=>{
+   const range=r.updateCells?.range;
+   return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
+  }));
+ }
+ existing.sheets.find((s:any)=>s.properties.sheetId===200).charts=[];
+ assert.throws(()=>planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY,true));
+});

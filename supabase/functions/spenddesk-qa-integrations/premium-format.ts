@@ -1,5 +1,5 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
-export const PREMIUM_TEMPLATE_VERSION=1;
+export const PREMIUM_TEMPLATE_VERSION=2;
 export const PREMIUM_TABS=[
  {title:'Dashboard',sheetId:200,widths:[24,...Array(18).fill(72),24]},
  {title:'Transactions',sheetId:201,widths:[24,100,80,115,145,240,125,110,120,120,130,130,24]},
@@ -13,8 +13,13 @@ export function rgb(hex:string):Color{
  if(!/^#[0-9a-f]{6}$/i.test(hex))throw Error('invalid_color');
  return {red:parseInt(hex.slice(1,3),16)/255,green:parseInt(hex.slice(3,5),16)/255,blue:parseInt(hex.slice(5,7),16)/255};
 }
-export const PALETTE={brand:rgb('#285C49'),paper:rgb('#FFFFFF'),surface:rgb('#EDF2EE'),text:rgb('#26372E'),muted:rgb('#687970'),green:rgb('#28634E'),red:rgb('#B34C4C'),blue:rgb('#527B96'),amber:rgb('#947344'),line:rgb('#DCE5DF'),group:rgb('#E0EBE3'),headerText:rgb('#CDE1D4')};
-export const MONEY_FORMAT={type:'NUMBER',pattern:'"Rs "#,##0.00;-"Rs "#,##0.00;"Rs "0.00'};
+export const PALETTE={brand:rgb('#285C49'),paper:rgb('#FFFFFF'),surface:rgb('#EDF2EE'),text:rgb('#26372E'),muted:rgb('#687970'),green:rgb('#28634E'),red:rgb('#B34C4C'),redSurface:rgb('#F6EEEE'),blue:rgb('#527B96'),amber:rgb('#947344'),line:rgb('#DCE5DF'),group:rgb('#E0EBE3'),headerText:rgb('#CDE1D4')};
+export const MONEY_FORMAT={type:'NUMBER',pattern:'"Rs "#,##0.00;-"Rs "#,##0.00;"—"'};
+export function localSyncTime(iso:string){
+ const date=new Date(iso);
+ if(!Number.isFinite(date.valueOf()))throw Error('invalid_sync_timestamp');
+ return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Colombo',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(date).replace(',',' ·')+' SLST';
+}
 export const DATE_FORMAT={type:'DATE',pattern:'dd mmm yyyy'};
 type Range={sheetId:number;startRowIndex:number;endRowIndex:number;startColumnIndex:number;endColumnIndex:number};
 export function grid(sheetId:number,r0:number,r1:number,c0:number,c1:number):Range{
@@ -70,7 +75,7 @@ export function brandHeader(tab:PremiumTab,subtitle:string,syncedAt:string){
   formatRange(grid(id,1,2,1,split),{textFormat:{fontFamily:'Arial',fontSize:22,bold:true,foregroundColor:PALETTE.paper}}),
   formatRange(grid(id,1,3,split,end),{horizontalAlignment:'RIGHT'}),
   reportRows(id,1,1,[['SpendDesk'],[subtitle]]),
-  reportRows(id,1,split,[['LAST SYNCED'],[syncedAt]])
+  reportRows(id,1,split,[['LAST SYNCED'],[localSyncTime(syncedAt)]])
  ];
 }
 export function sectionHeading(range:Range){

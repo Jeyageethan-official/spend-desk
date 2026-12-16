@@ -3,7 +3,7 @@
  * semantics are implemented and tested. Never delete or replace user tabs. */
 import type {Transaction,LendItem} from './finance.ts';
 import {MIRROR_TABS,buildSheetsPreview} from './mirror.ts';
-import {PREMIUM_TABS,newPremiumTab,checkRequestBudget,grid,merge,formatRange,MONEY_FORMAT,premiumKpiHeights} from './premium-format.ts';
+import {PREMIUM_TABS,newPremiumTab,checkRequestBudget,grid,merge,formatRange,MONEY_FORMAT,premiumKpiHeights,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
 import {dashboardInitialRequests} from './premium-dashboard.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
 import {salaryInitialRequests} from './premium-salary.ts';
@@ -12,6 +12,7 @@ import {CALC_TAB,dashboardKpiBindings} from './premium-bindings.ts';
 import {planCalculationRefresh} from './premium-refresh.ts';
 import {dashboardFilterRequests,salaryFilterRequests} from './premium-filters.ts';
 import {salaryKpiBindings,salaryHistoryBindings,dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
+import {premiumPresentationRequests,PRESENTATION_HELPER_COLUMNS} from './premium-presentation.ts';
 import {assertPremiumInstallAvailable,ownershipRequests} from './premium-ownership.ts';
 export const PREMIUM_CATEGORY_CAPACITY=64;
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
@@ -23,7 +24,7 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  for(const [i,title] of MIRROR_TABS.entries())if(!sheets.some(s=>s.properties.sheetId===100+i&&s.properties.title===title))throw Error('managed_tab_missing');
  for(const t of PREMIUM_TABS)if(ids.has(t.sheetId)||titles.has(t.title.toLowerCase()))throw Error('premium_tab_conflict_or_existing');
  if(ids.has(CALC_TAB.sheetId)||titles.has(CALC_TAB.title.toLowerCase()))throw Error('calculation_tab_conflict');
- const helper={...CALC_TAB,hidden:true,gridProperties:{rowCount:1000,columnCount:34}};
+ const helper={...CALC_TAB,hidden:true,gridProperties:{rowCount:1000,columnCount:PRESENTATION_HELPER_COLUMNS}};
  const refresh=planCalculationRefresh(w,helper,today);
  const preview=buildSheetsPreview(w);if(preview.warnings.length)throw Error('ledger_review');
  const plans=[dashboardInitialRequests(w,'All time',today,syncedAt),transactionsInitialRequests(w,syncedAt),salaryInitialRequests(w,today.slice(0,7),Number(today.slice(0,4)),today,syncedAt),lendingInitialRequests(w,today,syncedAt)];
@@ -43,10 +44,10 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
   if(r!==g.rowCount||c!==g.columnCount)requests.push({updateSheetProperties:{properties:{sheetId:id,gridProperties:{rowCount:r,columnCount:c}},fields:'gridProperties(rowCount,columnCount)'}});
   requests.push({updateCells:{range:{sheetId:id,startRowIndex:0,endRowIndex:r,startColumnIndex:0,endColumnIndex:c},rows:t.rows.map(row=>({values:row.map(value=>({userEnteredValue:typeof value==='number'?{numberValue:value}:typeof value==='boolean'?{boolValue:value}:{stringValue:value}}))})),fields:'userEnteredValue'}});
  }
- cells+=refresh.rowCount*34;
+ cells+=refresh.rowCount*PRESENTATION_HELPER_COLUMNS;
  if(cells>10000000)throw Error('spreadsheet_grid_limit');
- requests.push({addSheet:{properties:{...CALC_TAB,hidden:true,gridProperties:{rowCount:refresh.rowCount,columnCount:34}}}});
- for(const p of plans)requests.push(...p.requests);
+ requests.push({addSheet:{properties:{...CALC_TAB,hidden:true,gridProperties:{rowCount:refresh.rowCount,columnCount:PRESENTATION_HELPER_COLUMNS}}}});
+ for(const p of plans)requests.push(...p.requests.filter(request=>!(request as {addChart?:unknown}).addChart));
  requests.push(...premiumKpiHeights());
  // Replace only the initial category regions, preserving all neighbouring panels.
  const slots=PREMIUM_CATEGORY_CAPACITY;
@@ -73,9 +74,10 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  // Refresh planner assumes its initial grid; creation already allocates final size.
  requests.push(...refresh.requests.filter((r:any)=>!r.updateSheetProperties));
  requests.push(...dashboardFilterRequests(today,CALC_TAB.sheetId),...salaryFilterRequests(refresh.firstMonth,today),...dashboardKpiBindings(),...salaryKpiBindings(),...salaryHistoryBindings());
+ requests.push(...premiumPresentationRequests());
  for(const [i] of MIRROR_TABS.entries())requests.push({updateSheetProperties:{properties:{sheetId:100+i,hidden:true},fields:'hidden'}});
  checkRequestBudget(requests);
- return {requests,templateVersion:1,mode:'initial_install_only' as const};
+ return {requests,templateVersion:PREMIUM_TEMPLATE_VERSION,mode:'initial_install_only' as const};
 }
 
 /** Prepare the installation with server-issued identity; caller persists it

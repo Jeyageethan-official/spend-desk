@@ -2,6 +2,7 @@
 import type {Transaction,LendItem} from './finance.ts';
 import {buildSheetsPreview} from './mirror.ts';
 import {salaryLedger} from './salaryLedger.ts';
+import {salaryMonthKey} from './premium-filters.ts';
 import {isCarryForwardTransaction} from './calculations.ts';
 import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,sectionHeading,tableHeader,checkRequestBudget} from './premium-format.ts';
 const round=(n:number)=>Math.round(n*100)/100;
@@ -59,7 +60,7 @@ export function salaryInitialRequests(w:{transactions:Transaction[];lendItems:Le
  block(r,cols[0],widths[0],m?names[Number(m.month.slice(5))-1]:'');block(r,cols[1],widths[1],m?(m.dates.join(', ')||'—'):'',{wrapStrategy:'WRAP'});
  const values=m?[m.opening,m.earned,m.received,m.used,m.remaining]:[0,0,0,0,0];
  values.forEach((n,j)=>amount(r,cols[j+2],widths[j+2],n,j===values.length-1?PALETTE.green:PALETTE.text));});
- requests.push({addConditionalFormatRule:{index:0,rule:{ranges:[grid(id,19,31,1,19)],booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=AND($B20<>"",TO_TEXT($E$5)=TEXT(DATE(VALUE($Q$17),32-ROW(),1),"yyyy-mm"))'}]},format:{backgroundColor:PALETTE.group}}}}});
+ requests.push({addConditionalFormatRule:{index:0,rule:{ranges:[grid(id,19,31,1,19)],booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=AND($B20<>"",'+salaryMonthKey+'=TEXT(DATE(VALUE($Q$17),32-ROW(),1),"yyyy-mm"))'}]},format:{backgroundColor:PALETTE.group}}}}});
  heading(33,1,18,'Annual Salary Summary');
  ([['Total salary received',p.total],['Average monthly salary',p.average],['Highest monthly salary',p.highest]] as const).forEach(([label,n],i)=>{const c=1+i*6;requests.push(formatRange(grid(id,35,37,c,c+6),{backgroundColor:PALETTE.surface}));block(35,c,6,label);amount(36,c,6,n,PALETTE.green,18);});
  block(37,1,18,'Average based on months with salary received.');

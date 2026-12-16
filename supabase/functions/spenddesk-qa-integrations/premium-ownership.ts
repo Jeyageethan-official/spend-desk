@@ -31,7 +31,9 @@ function matches(list:Metadata[]|undefined,key:string,value:string,location:{she
  return 'sheetId'in location?l.sheetId===location.sheetId&&l.spreadsheet!==true:l.spreadsheet===true&&l.sheetId===undefined;
 }
 export function assertPremiumOwnership(book:Workbook,resourceId:string,installationId:string){
- const owner=identity(resourceId,installationId),version=String(PREMIUM_TEMPLATE_VERSION);
+ const owner=identity(resourceId,installationId);
+ const version=book.developerMetadata?.find(m=>m.metadataKey===VERSION_KEY)?.metadataValue;
+ if(version!=='1'&&version!==String(PREMIUM_TEMPLATE_VERSION))throw Error('premium_unknown_version');
  if(book.spreadsheetId!==resourceId||!Array.isArray(book.sheets))throw Error('premium_resource_mismatch');
  const ids=book.sheets.map(s=>s.properties.sheetId),titles=book.sheets.map(s=>s.properties.title.toLowerCase());
  if(new Set(ids).size!==ids.length||new Set(titles).size!==titles.length)throw Error('ambiguous_sheet_metadata');
@@ -46,7 +48,7 @@ export function assertPremiumOwnership(book:Workbook,resourceId:string,installat
  }
  // Reject stray premium markers on unrelated user tabs.
  for(const s of book.sheets)if(!targets.some(t=>t.sheetId===s.properties.sheetId)&&s.developerMetadata?.some(m=>m.metadataKey===OWNER_KEY||m.metadataKey===VERSION_KEY))throw Error('unexpected_premium_marker');
- return {version:PREMIUM_TEMPLATE_VERSION,managedIds:targets.map(t=>t.sheetId)};
+ return {version:Number(version),managedIds:targets.map(t=>t.sheetId)};
 }
 /** Before initial installation, fail closed on any reserved title, ID or marker. */
 export function assertPremiumInstallAvailable(book:Workbook,resourceId:string){
