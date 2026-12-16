@@ -3,7 +3,7 @@ import type {Transaction,LendItem} from './finance.ts';
 import {salaryMonthProjection} from './premium-salary.ts';
 import {salarySelectorOptions,salaryMonthKey} from './premium-filters.ts';
 import {buildSheetsPreview} from './mirror.ts';
-import {grid,reportRows,checkRequestBudget,PROGRESS_COLOR,type ReportCell} from './premium-format.ts';
+import {grid,reportRows,checkRequestBudget,slimProgressFormula,type ReportCell} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 const round=(n:number)=>Math.round(n*100)/100;
 const serial=(s:string)=>{const d=new Date(s+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(d.valueOf())||d.toISOString().slice(0,10)!==s)throw Error('invalid_report_date');return d.valueOf()/86400000+25569;};
@@ -66,7 +66,7 @@ export function salaryCategoryBindings(slots:number){
   const empty=i===0?'No salary spending in this period':'';
   requests.push(formula(202,56+i,10,'=IFERROR(INDEX('+query+','+(i+1)+',1),"'+empty+'")'));
   requests.push(formula(202,56+i,15,'=IFERROR(INDEX('+query+','+(i+1)+',2),"")'));
-  requests.push(formula(202,56+i,17,'=IFERROR(IF(P'+(57+i)+'="","",SPARKLINE(P'+(57+i)+',{"charttype","bar";"max",MAX(1,SUM($P$57:$P$'+(56+slots)+'));"color1","'+PROGRESS_COLOR+'"})),"")'));
+  requests.push(formula(202,56+i,17,slimProgressFormula('P'+(57+i),'MAX(1,SUM($P$57:$P$'+(56+slots)+'))')));
  }
  checkRequestBudget(requests);return requests;
 }
@@ -93,7 +93,7 @@ export function dashboardCategoryBindings(slots:number){
  for(let i=0;i<slots;i++){
   const r=25+i;
   for(const [c,n] of [[1,1],[5,2]] as const)requests.push(formula(200,r,c,'=IF('+valid+',IFERROR(INDEX('+q+','+(i+1)+','+n+'),""),NA())'));
-  requests.push(formula(200,r,7,'=IFERROR(IF(F'+(r+1)+'="","",SPARKLINE(F'+(r+1)+',{"charttype","bar";"max",MAX(1,$N$9);"color1","'+PROGRESS_COLOR+'"})),"")'));
+  requests.push(formula(200,r,7,slimProgressFormula('F'+(r+1),'MAX(1,$N$9)')));
  }
  checkRequestBudget(requests);return requests;
 }

@@ -21,6 +21,13 @@ export const PALETTE={
 };
 export const PROGRESS_COLOR='#326B56';
 export const DISTRIBUTION_COLOR='#A1BBAC';
+// A native line sparkline caps the visible stroke at six pixels in rows shared with labels.
+export function slimProgressFormula(amount:string,max:string,showEmptyTrack=false){
+ const line=(data:string,color:string)=>'SPARKLINE('+data+',{"charttype","line";"ymin",0;"ymax",2;"linewidth",6;"color","'+color+'"})';
+ const progress='ARRAYFORMULA(IF(SEQUENCE(1,101,0,1)<=ROUND(100*MIN(1,'+amount+'/'+max+')),1,-100))';
+ const empty=showEmptyTrack?line('{1,1}','#C5D3CA'):'""';
+ return '=IFERROR(IF('+amount+'>0,'+line(progress,PROGRESS_COLOR)+','+empty+'),"")';
+}
 export const MONEY_FORMAT={type:'NUMBER',pattern:'"Rs "#,##0.00;-"Rs "#,##0.00;"—"'};
 export function localSyncTime(iso:string){
  const date=new Date(iso);

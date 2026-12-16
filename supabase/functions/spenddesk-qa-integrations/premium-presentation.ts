@@ -1,4 +1,4 @@
-import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT,PREMIUM_TABS,brandFormatting,reportColumnWidths,centeredSummary,sectionHeading,panelHeading,contentPanel,tableBanding,PROGRESS_COLOR,DISTRIBUTION_COLOR,outline,accountingBorders,cellPadding,numericRange} from './premium-format.ts';
+import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT,PREMIUM_TABS,brandFormatting,reportColumnWidths,centeredSummary,sectionHeading,panelHeading,contentPanel,tableBanding,PROGRESS_COLOR,DISTRIBUTION_COLOR,slimProgressFormula,outline,accountingBorders,cellPadding,numericRange} from './premium-format.ts';
 import {salaryMonthKey} from './premium-filters.ts';
 
 export const PRESENTATION_HELPER_COLUMNS=38;
@@ -189,18 +189,16 @@ function nativeProgressBars(capacity:number){
    backgroundColor:PALETTE.table,padding:{top:0,right:0,bottom:0,left:0},borders:{}
   }),formula(id,row,col,guarded(max,spark)));
  }
- const mask={style:'SOLID_THICK',colorStyle:{rgbColor:PALETTE.surface}};
  for(const [id,start,end,left,right] of [[200,25,25+capacity,7,9],[202,56,60,4,6],[202,56,56+capacity,17,19]]){
   const range=grid(id,start,end,left,right);
   requests.push(rowHeight(id,start,end,20),formatRange(range,{padding:{top:5,right:0,bottom:5,left:0}}));
   if(id===202&&left===4){
-   requests.push(formatRange(range,{backgroundColor:PALETTE.table}),
-    {updateBorders:{range,top:mask,bottom:mask,innerHorizontal:mask}});
+   requests.push(formatRange(range,{backgroundColor:PALETTE.surface,borders:{}}));
   }
  }
  for(let row=56;row<60;row++){
   const amount='G'+(row+1);
-  requests.push(formula(202,row,4,guarded(amount,single(amount,'MAX(1,$B$8,'+amount+')'))));
+  requests.push(formula(202,row,4,slimProgressFormula(amount,'MAX(1,$B$8,'+amount+')',true)));
  }
  return requests;
 }
