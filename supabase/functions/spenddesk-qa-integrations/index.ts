@@ -26,7 +26,7 @@ const same=(a:any,b:any)=>canon(a)===canon(b);
 // Stable identity derived from the already server-owned resource and QA user.
 // Metadata is a consistency guard, not an authorization credential.
 const premiumIdentity=async(id:string)=>(await hash(['spenddesk-qa-premium-v1',QA_ID,id])).slice(0,32);
-const premiumFields='spreadsheetId,developerMetadata,sheets(properties(sheetId,title,hidden,gridProperties),developerMetadata,charts(chartId,spec(basicChart(domains)),position),conditionalFormats)';
+const premiumFields='spreadsheetId,developerMetadata,sheets(properties(sheetId,title,hidden,gridProperties),developerMetadata,charts(chartId,spec(altText,basicChart(domains)),position),conditionalFormats)';
 const reportDay=(d:Date)=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);return ['year','month','day'].map(k=>p.find(x=>x.type===k)!.value).join('-');};
 const isObj=(v:any):v is Obj=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const isId=(v:any)=>typeof v==='string'&&v.length>0&&v.length<=256;

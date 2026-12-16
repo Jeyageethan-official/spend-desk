@@ -17,6 +17,7 @@ function installed():any{
  const b=book(),plan=planOwnedPremiumInstallation(w,b,resource,identity,today,stamp);
  for(const r of plan.requests as any[]){
   if(r.addSheet)b.sheets.push({properties:r.addSheet.properties});
+  if(r.addChart){const chart=r.addChart.chart;const target=b.sheets.find((s:any)=>s.properties.sheetId===chart.position.overlayPosition.anchorCell.sheetId);(target.charts??=[]).push({...chart,chartId:target.properties.sheetId+100});}
   if(r.createDeveloperMetadata){const m=r.createDeveloperMetadata.developerMetadata,target=m.location.spreadsheet?b:b.sheets.find((s:any)=>s.properties.sheetId===m.location.sheetId);(target.developerMetadata??=[]).push(m);}
  }
  return b;
@@ -57,6 +58,10 @@ test('partial and overdue loan values reconcile',()=>{
 });
 test('premium presentation repair corrects empty category slots without replacing selectors or user tabs',()=>{
  const plan=planFullPremiumRefresh(w,installed(),resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY,true);
+ const updates=(plan.requests as any[]).filter(r=>r.updateChartSpec).map(r=>r.updateChartSpec);
+ assert.deepEqual(updates.map(r=>r.chartId),[300,302]);
+ assert.ok(updates.every(r=>r.spec.basicChart.series[0].colorStyle.rgbColor.green>0));
+ assert.equal((plan.requests as any[]).filter(r=>r.updateBorders).length,6);
  const formulas=(plan.requests as any[]).flatMap(r=>{
   const u=r.updateCells;
   return u?[{range:u.range,formula:u.rows?.[0]?.values?.[0]?.userEnteredValue?.formulaValue}]:[];

@@ -8,7 +8,7 @@ import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
 import {dashboardDateFormatting,salaryFilterRequests} from './premium-filters.ts';
 import {dashboardKpiBindings} from './premium-bindings.ts';
 import {dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
-import {premiumPresentationRequests,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
+import {premiumPresentationRequests,repairPremiumPresentation,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
 import {grid,checkRequestBudget,reportRows,premiumKpiHeights,localSyncTime,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type OwnershipBook=Parameters<typeof assertPremiumOwnership>[0];
@@ -48,6 +48,8 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
    dataFilters:[{developerMetadataLookup:{metadataKey:VERSION_KEY,metadataValue:'1',visibility:'PROJECT'}}],
    developerMetadata:{metadataValue:String(PREMIUM_TEMPLATE_VERSION)},fields:'metadataValue'
   }});
+ }else if(repairPresentation){
+  requests.push(...repairPremiumPresentation(book.sheets));
  }
  if(cells>10000000)throw Error('spreadsheet_grid_limit');
  checkRequestBudget(requests);

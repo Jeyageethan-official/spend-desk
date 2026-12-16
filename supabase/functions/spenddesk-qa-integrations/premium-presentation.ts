@@ -2,7 +2,7 @@ import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT} from '
 import {salaryMonthKey} from './premium-filters.ts';
 
 export const PRESENTATION_HELPER_COLUMNS=38;
-type Chart={chartId:number;spec?:{basicChart?:{domains?:{domain?:{sourceRange?:{sources?:{sheetId:number}[]}}}[]}}};
+type Chart={chartId:number;spec?:{altText?:string;basicChart?:{domains?:{domain?:{sourceRange?:{sources?:{sheetId:number}[]}}}[]}}};
 type Rule={booleanRule?:{condition?:{values?:{userEnteredValue?:string}[]}}};
 export type PresentationSheet={properties:{sheetId:number};charts?:Chart[];conditionalFormats?:Rule[]};
 function formula(id:number,row:number,column:number,formulaValue:string){
@@ -16,21 +16,37 @@ function chart(id:number){
   spec:{title:salary?'Salary received':'',altText:salary?'SpendDesk monthly salary trend':'SpendDesk spending by weekday',
    hiddenDimensionStrategy:'SHOW_ALL',backgroundColor:PALETTE.paper,
    basicChart:{chartType:'COLUMN',legendPosition:'NO_LEGEND',headerCount:0,
-    domains:[{domain:source(start)}],series:[{series:source(start+1),targetAxis:'LEFT_AXIS',color:PALETTE.green}],
+    domains:[{domain:source(start)}],series:[{series:source(start+1),targetAxis:'LEFT_AXIS',colorStyle:{rgbColor:PALETTE.green}}],
     axis:[{position:'BOTTOM_AXIS'},{position:'LEFT_AXIS',title:'LKR'}]}},
   position:{overlayPosition:{anchorCell:{sheetId:id,rowIndex:salary?40:24,columnIndex:salary?1:10},
    offsetXPixels:4,offsetYPixels:4,widthPixels:salary?1278:638,heightPixels:salary?331:245}}
  };
 }
-function chartRequests(id:number,sheets?:PresentationSheet[]){
+function chartRequests(id:number,sheets?:PresentationSheet[],correctedSource=false){
  const corrected=chart(id);
  if(!sheets)return [{addChart:{chart:corrected}}];
  const candidates=sheets.find(s=>s.properties.sheetId===id)?.charts?.filter(c=>
-  c.spec?.basicChart?.domains?.some(d=>d.domain?.sourceRange?.sources?.some(source=>source.sheetId===id)));
+  (!correctedSource||c.spec?.altText===corrected.spec.altText)&&
+  c.spec?.basicChart?.domains?.some(d=>d.domain?.sourceRange?.sources?.some(source=>source.sheetId===(correctedSource?204:id))));
  if(candidates?.length!==1||!Number.isSafeInteger(candidates[0].chartId))throw Error('premium_chart_identity_unverified');
  const chartId=candidates[0].chartId;
  return [{updateChartSpec:{chartId,spec:corrected.spec}},
   {updateEmbeddedObjectPosition:{objectId:chartId,newPosition:corrected.position,fields:'anchorCell,offsetXPixels,offsetYPixels,widthPixels,heightPixels'}}];
+}
+function kpiBorders(){
+ const requests:unknown[]=[];
+ for(const [id,row] of [[200,7],[202,6]]){
+  for(const [index,col] of [1,7,13].entries()){
+   const range=grid(id,row,row+3,col,col+5);
+   const color=id===200&&index===2||id===202&&index===1?PALETTE.red:PALETTE.green;
+   requests.push(formatRange(range,{borders:{}}),
+    {updateBorders:{range,top:{style:'SOLID_MEDIUM',colorStyle:{rgbColor:color}}}});
+  }
+ }
+ return requests;
+}
+export function repairPremiumPresentation(sheets:PresentationSheet[]){
+ return [...kpiBorders(),...chartRequests(200,sheets,true),...chartRequests(202,sheets,true)];
 }
 function chartSourceRequests(){
  const requests:unknown[]=[
@@ -48,7 +64,7 @@ function chartSourceRequests(){
  return requests;
 }
 export function premiumPresentationRequests(sheets?:PresentationSheet[]){
- const requests:unknown[]=[...chartSourceRequests(),...chartRequests(200,sheets),...chartRequests(202,sheets)];
+ const requests:unknown[]=[...chartSourceRequests(),...kpiBorders(),...chartRequests(200,sheets),...chartRequests(202,sheets)];
  for(const [id,start,end,left,right] of [[200,25,32,10,19],[202,41,53,1,3]]){
   requests.push({updateCells:{range:grid(id,start,end,left,right),rows:[],fields:'userEnteredValue'}});
  }
