@@ -4,16 +4,27 @@ import { createClient, type SupabaseClient, type User } from '@supabase/supabase
 import { DEFAULT_BUDGET_CONFIG } from '../lib/storage';
 import type { CloudWorkspace } from '../lib/cloudWorkspace';
 import type { RuntimeWorkspace } from './contracts';
+import { getStoredSupabaseConfig, getSupabase } from '../lib/supabase';
+import { isProductionWorkspaceUrl, productionSupabaseKey, productionSupabaseUrl, productionWorkspaceRoot } from './production-workspace';
 
+export const productionWorkspaceBuild = import.meta.env?.MODE === 'production-rollout';
 export const isDraftStage = () => isAuthStage() && new URLSearchParams(location.search).get('draft') === '1';
 export const isAuthStage = () => new URLSearchParams(location.search).get('stage') === 'auth';
-const project = 'https://nlomzcogrzaejbwnhmjx.supabase.co';
 // Public browser key only. RLS, not secrecy of this key, protects user rows.
-const publishableKey = 'sb_publishable_uuEEz0Pmx_1t9Z7_VHHJeQ_vgF5LHm2';
 let client: SupabaseClient | undefined;
-export const stageClient = () => client ??= createClient(project, publishableKey, {
-  auth: { storageKey: 'spenddesk_v202_stage_auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
-});
+export const stageClient = () => {
+  if (productionWorkspaceBuild) {
+    const configuredUrl = new URL(getStoredSupabaseConfig().url);
+    if (!isProductionWorkspaceUrl(new URL(location.href)) ||
+        configuredUrl.href !== productionSupabaseUrl + '/') {
+      throw Error('Production workspace configuration is unavailable.');
+    }
+    return getSupabase();
+  }
+  return client ??= createClient(productionSupabaseUrl, productionSupabaseKey, {
+    auth: { storageKey: 'spenddesk_v202_stage_auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+  });
+};
 export function stageUrl(page: 'auth' | 'shell', reset = false) {
   const url = new URL(page === 'auth' ? './authentication.html' : './native-shell-preview.html', location.href);
   url.search = 'stage=auth';
@@ -22,7 +33,7 @@ export function stageUrl(page: 'auth' | 'shell', reset = false) {
   return url;
 }
 export const enterStageShell = () => location.replace(stageUrl('shell').href);
-export const enterStageAuth = () => location.replace(stageUrl('auth').href);
+export const enterStageAuth = () => location.replace(productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth').href);
 export async function stageSignOut() {
   // Do not invoke legacy signOutSupabase: that also deletes a Google token row.
   const { error } = await stageClient().auth.signOut({ scope: 'local' });

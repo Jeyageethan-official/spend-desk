@@ -404,12 +404,23 @@ const releaseRehearsalEntry = {
     },
   },
 };
+const productionRolloutEntry = {
+  name: 'spenddesk-production-rollout-entry',
+  transformIndexHtml: {
+    order: 'pre' as const,
+    handler(html: string, context: { path: string }) {
+      if (context.path !== '/index.html') return html;
+      return html.replace('/src/main.tsx', '/src/html-runtime/production-entry.tsx');
+    },
+  },
+};
 
 export default defineConfig(({ mode, command }) => {
   const releaseRehearsal = command === 'build' && mode === 'release-rehearsal';
+  const productionRollout = command === 'build' && mode === 'production-rollout';
   return {
-    base: mode === 'production' || releaseRehearsal ? './' : '/',
-    plugins: [releaseRehearsal && releaseRehearsalEntry, nativeStageDevEntry, react(), nativeShellPreview, nativeDashboardRuntime, nativeRecordsRuntime, nativeAnalyticsRuntime, nativeLendingRuntime, nativeSettingsRuntime, nativeIntegrationsRuntime, nativeAuthenticationRuntime],
+    base: mode === 'production' || releaseRehearsal || productionRollout ? './' : '/',
+    plugins: [releaseRehearsal && releaseRehearsalEntry, productionRollout && productionRolloutEntry, nativeStageDevEntry, react(), nativeShellPreview, nativeDashboardRuntime, nativeRecordsRuntime, nativeAnalyticsRuntime, nativeLendingRuntime, nativeSettingsRuntime, nativeIntegrationsRuntime, nativeAuthenticationRuntime],
     build: {
       // The existing React entry remains the rollback/regression path. The
       // native entry proves Vite can ship a direct HTML screen without React.

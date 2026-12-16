@@ -9,7 +9,8 @@ import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidat
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
-import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl } from './auth-stage';
+import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild } from './auth-stage';
+import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
 import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
 import { installNativeDataStates } from './native-data-states';
@@ -206,6 +207,11 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
 }
 
 async function start() {
+  if (productionWorkspaceBuild &&
+      (!isProductionWorkspaceUrl(new URL(location.href)) ||
+        import.meta.env.VITE_WORKSPACE_CANDIDATE !== 'true' || !isDraftStage())) {
+    throw Error('Production workspace entry is unavailable.');
+  }
   const stage = isAuthStage();
   let draft = isDraftStage();
   let draftLockUnavailable=false;
@@ -235,20 +241,25 @@ async function start() {
     if(draft){
       releaseLock=(await tryAcquireDraftLock(loaded.user.id))??undefined;
       if(stageInvalidated){releaseLock?.();return;}
+      if(productionWorkspaceBuild&&!releaseLock){
+        loaded.dispose();
+        throw Error('The production workspace is already open in another editing tab.');
+      }
       if(!releaseLock){draft=false;draftLockUnavailable=true;}
     }
     if(draft){
       try{
         stageOwner=loaded.user;stageBaseHash=await snapshotHash(loaded.remote);
         journal=new StageOfflineJournal(loaded.user,loaded.remote,stageBaseHash,localStorage);
-        const qaCandidate = isQAIdentity(loaded.user)
+        const qaCandidate = !productionWorkspaceBuild && isQAIdentity(loaded.user)
           && location.origin === 'https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app'
           && new URLSearchParams(location.search).get('qaCandidate') === '1';
         if (qaCandidate) candidateEndpoint = 'spenddesk-workspace-qa-canary';
         workspaceAccess=await resolveWorkspaceAccess(loaded.user,qaCandidate || import.meta.env.VITE_WORKSPACE_CANDIDATE==='true',async()=>{
           const {data,error}=await stageClient().functions.invoke(candidateEndpoint,{body:{action:'capabilities'}});
           if(error)throw error;return data;
-        },async()=>{const {data,error}=await stageClient().auth.getUser();if(error)throw error;return data.user?.id||null;},qaCandidate);
+        },async()=>{const {data,error}=await stageClient().auth.getUser();if(error)throw error;return data.user?.id||null;},qaCandidate || productionWorkspaceBuild);
+        if(productionWorkspaceBuild&&workspaceAccess!=='candidate')throw Error('Production workspace enrollment is unavailable.');
         if(workspaceAccess!=='local')workspaceSave=new StagePersistence(loaded.user,loaded.remote,workspaceAccess==='qa'?validatedQAStageTransport():validatedWorkspaceCandidateTransport(candidateEndpoint));
         if(stageInvalidated){releaseLock?.();return;}
         engine.workspace.initializeDraft(loaded.user,journal.restore(loaded.workspace),loaded.remote);
@@ -1426,5 +1437,9 @@ void start().catch(error => {
   console.error(error);
   document.documentElement.dataset.nativeShellError = 'true';
   const status=document.getElementById('sd112-startup');
-  if(status){status.setAttribute('role','alert');status.querySelector('span')!.textContent=isAuthStage()?'Unable to load your cloud workspace safely. Close other draft tabs, check internet/storage, then reload.':'Unable to load SpendDesk. Please reload.';status.querySelector('button')!.hidden=false;}
+  if(status){status.setAttribute('role','alert');status.querySelector('span')!.textContent=isAuthStage()?'Unable to load your cloud workspace safely. Close other draft tabs, check internet/storage, then reload.':'Unable to load SpendDesk. Please reload.';status.querySelector('button')!.hidden=false;
+    if(productionWorkspaceBuild&&isProductionWorkspaceUrl(new URL(location.href))){
+      const fallback=document.createElement('a');fallback.href=productionWorkspaceRoot+'?workspace=legacy';fallback.textContent='Open existing workspace';status.append(fallback);
+    }
+  }
 });

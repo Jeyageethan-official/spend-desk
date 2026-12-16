@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { productionWorkspaceDestination, productionWorkspaceRoot } from '../src/html-runtime/production-workspace.ts';
+import { resolveWorkspaceAccess } from '../src/html-runtime/stage-release-access.ts';
+
+test('only the real app base path can route to the production workspace', () => {
+  assert.equal(productionWorkspaceDestination(new URL(productionWorkspaceRoot))?.href,
+    productionWorkspaceRoot + 'native-shell-preview.html?stage=auth&draft=1');
+  for (const url of [
+    'https://jeyageethan-official.github.io/',
+    'https://jeyageethan-official.github.io/spend-desk-fake/',
+    'https://spenddesk-staging.vercel.app/spend-desk/',
+    productionWorkspaceRoot + '?workspace=legacy',
+    productionWorkspaceRoot + '?code=synthetic-code',
+    productionWorkspaceRoot + '?type=recovery',
+    productionWorkspaceRoot + '#access_token=synthetic-token',
+  ]) {
+    assert.equal(productionWorkspaceDestination(new URL(url)), null);
+  }
+});
+
+test('production opt-in requires a capability bound to the current owner', async () => {
+  const owner = { id: 'owner-a', email: 'pilot@example.invalid' };
+  const capability = {
+    protocol: 'workspace-v1', ownerId: owner.id, workspaceSave: true, settings: true, integrations: false,
+  };
+  assert.equal(await resolveWorkspaceAccess(owner, true, async () => capability, async () => owner.id, true), 'candidate');
+  assert.equal(await resolveWorkspaceAccess(owner, true, async () => ({ ...capability, ownerId: 'owner-b' }), async () => owner.id, true), 'local');
+  assert.equal(await resolveWorkspaceAccess(owner, true, async () => { throw Error('not enrolled'); }, async () => owner.id, true), 'local');
+
+  let reads = 0;
+  assert.equal(await resolveWorkspaceAccess(owner, true, async () => capability,
+    async () => reads++ === 0 ? owner.id : 'owner-b', true), 'local');
+});

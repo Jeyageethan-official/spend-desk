@@ -22,3 +22,14 @@ test('regular build keeps its current entry while rehearsal opens authenticated 
     assert.equal(destination, root + 'authentication.html?stage=auth&draft=1&page=signin');
   }
 });
+
+test('production rollout build mounts the existing app and includes the guarded native route', () => {
+  const root = 'dist-production-rollout/';
+  const html = readFileSync(root + 'index.html', 'utf8');
+  const entry = html.match(/src="\.\/(assets\/app-[^"]+\.js)"/)?.[1];
+  assert.ok(entry);
+  const javascript = readFileSync(root + entry, 'utf8');
+  assert.match(javascript, /spenddesk-workspace-candidate/);
+  assert.match(javascript, /This build is configured for the SpendDesk production site/);
+  assert.ok(readFileSync(root + 'native-shell-preview.html', 'utf8'));
+});

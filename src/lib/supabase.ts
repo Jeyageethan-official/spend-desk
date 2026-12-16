@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { GOOGLE_GESTURE_BLOCKED_MESSAGE, hasFreshUserGesture } from './userGesture';
 import { beginGoogleRedirect, failAuthPhase, isAuthPhaseInFlight, pushAuthTrace } from './authPhase';
+import { productionSupabaseKey, productionSupabaseUrl } from '../html-runtime/production-workspace';
 
 const SUPABASE_URL_KEY = 'spenddesk_supabase_url';
 const SUPABASE_ANON_KEY = 'spenddesk_supabase_anon_key';
@@ -14,8 +15,9 @@ const LOCAL_ISOLATION_ANON_KEY = 'sb_publishable_local_isolation_only';
 // production project URL or key: an explicit environment value is required
 // outside the local profile, and the local fallback can only reach loopback.
 const runtimeEnv = (import.meta.env || {}) as Record<string, string | undefined>;
-const DEFAULT_SUPABASE_URL = runtimeEnv.VITE_SUPABASE_URL || LOCAL_ISOLATION_URL;
-const DEFAULT_SUPABASE_ANON_KEY = runtimeEnv.VITE_SUPABASE_ANON_KEY || LOCAL_ISOLATION_ANON_KEY;
+const productionWorkspaceBuild = runtimeEnv.MODE === 'production-rollout';
+const DEFAULT_SUPABASE_URL = runtimeEnv.VITE_SUPABASE_URL || (productionWorkspaceBuild ? productionSupabaseUrl : LOCAL_ISOLATION_URL);
+const DEFAULT_SUPABASE_ANON_KEY = runtimeEnv.VITE_SUPABASE_ANON_KEY || (productionWorkspaceBuild ? productionSupabaseKey : LOCAL_ISOLATION_ANON_KEY);
 
 /**
  * Task 9C guard: local UI work must never inherit an old production endpoint

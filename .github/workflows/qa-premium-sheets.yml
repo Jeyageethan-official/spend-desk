@@ -30,7 +30,11 @@ jobs:
       - name: Verify the authenticated entry in a production-style build
         run: |
           npm exec --offline -- vite build --mode release-rehearsal --outDir dist-rehearsal
+      - name: Compile and verify the production workspace rollout path
+        run: |
+          VITE_WORKSPACE_CANDIDATE=true npm exec --offline -- vite build --mode production-rollout --outDir dist-production-rollout
           node --test tests/release-entry.test.cjs
+          node --import tsx --test tests/production-workspace-entry.test.ts
       - name: Verify bounded Sheets recovery
         run: node --import tsx --test tests/release-sheets-retry.test.ts tests/google-token-refresh.test.ts
       - name: Verify deployed endpoints without credentials
