@@ -390,10 +390,26 @@ const nativeStageDevEntry = {name:'spenddesk-stage-dev-entry',configureServer(se
     next();
   });
 }};
-export default defineConfig(({ mode }) => {
+const releaseRehearsalEntry = {
+  name: 'spenddesk-release-rehearsal-entry',
+  transformIndexHtml: {
+    order: 'pre' as const,
+    handler(html: string, context: { path: string }) {
+      if (context.path !== '/index.html') return html;
+      return html.replace(
+        '<script type="module" src="/src/main.tsx"></script>',
+        '<a href="./authentication.html?stage=auth&amp;draft=1&amp;page=signin">Open SpendDesk</a>' +
+          '<script>location.replace(new URL("./authentication.html?stage=auth&draft=1&page=signin", location.href).href)</script>',
+      );
+    },
+  },
+};
+
+export default defineConfig(({ mode, command }) => {
+  const releaseRehearsal = command === 'build' && mode === 'release-rehearsal';
   return {
-    base: mode === 'production' ? './' : '/',
-    plugins: [nativeStageDevEntry, react(), nativeShellPreview, nativeDashboardRuntime, nativeRecordsRuntime, nativeAnalyticsRuntime, nativeLendingRuntime, nativeSettingsRuntime, nativeIntegrationsRuntime, nativeAuthenticationRuntime],
+    base: mode === 'production' || releaseRehearsal ? './' : '/',
+    plugins: [releaseRehearsal && releaseRehearsalEntry, nativeStageDevEntry, react(), nativeShellPreview, nativeDashboardRuntime, nativeRecordsRuntime, nativeAnalyticsRuntime, nativeLendingRuntime, nativeSettingsRuntime, nativeIntegrationsRuntime, nativeAuthenticationRuntime],
     build: {
       // The existing React entry remains the rollback/regression path. The
       // native entry proves Vite can ship a direct HTML screen without React.

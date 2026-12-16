@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - qa/scoped-live-candidate
+      - qa/production-release-rehearsal
 permissions:
   contents: read
 jobs:
@@ -26,3 +27,9 @@ jobs:
         run: npm run lint
       - name: Compile app without live endpoint probes or deployment
         run: npm exec --offline -- vite build
+      - name: Verify the authenticated entry in a production-style build
+        run: |
+          npm exec --offline -- vite build --mode release-rehearsal --outDir dist-rehearsal
+          node --test tests/release-entry.test.cjs
+      - name: Verify bounded Sheets recovery
+        run: node --import tsx --test tests/release-sheets-retry.test.ts

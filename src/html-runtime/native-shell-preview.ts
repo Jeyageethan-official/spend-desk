@@ -10,6 +10,7 @@ import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, build
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl } from './auth-stage';
+import { retrySheetsDelivery } from './stage-sheets-retry';
 import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
 import { installNativeDataStates } from './native-data-states';
 import './dashboard-refinements.css';
@@ -425,33 +426,33 @@ async function start() {
       return inlineAction(root,trigger,message,()=>root===roots.integrations?window.__spendDeskIntegrationsC1?.snapshot().page||'':window.__spendDeskSettingsC1?.snapshot().page||'');
     };
     const canDeliverRevision=(revision:string)=>!stageInvalidated&&!signOutBusy&&navigator.onLine&&stageBaseHash===revision;
-    const retrySheets=(revision:string, telegram:string, attempt=0)=>{
-      const delay=[1500,5000][attempt];
-      if(delay===undefined)return;
-      window.setTimeout(()=>{
-        if(!canDeliverRevision(revision))return;
-        void qaInvoke('sheets_retry',{expectedHash:revision}).then(async result=>{
-          if(!canDeliverRevision(revision))return;
-          if(result.sheets==='retry_required'){retrySheets(revision,telegram,attempt+1);return;}
-          if(['synced','already_synced'].includes(result.sheets)){
-            deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+telegram;
-            await refreshIntegrationStatus?.();
-          }
-        }).catch(()=>{if(canDeliverRevision(revision))retrySheets(revision,telegram,attempt+1);});
-      },delay);
+    const retrySheets=async(revision:string, telegram:string)=>{
+      const status=await retrySheetsDelivery({
+        isCurrent:()=>canDeliverRevision(revision),
+        send:async()=>(await qaInvoke('sheets_retry',{expectedHash:revision})).sheets,
+        wait:delay=>new Promise(resolve=>window.setTimeout(resolve,delay)),
+      });
+      if(status==='synced'||status==='already_synced'){
+        deliveryNotice.textContent='Sheets: '+status+' · Telegram: '+telegram;
+        await refreshIntegrationStatus?.().catch(()=>undefined);
+      }
     };
     const queueDelivery=(revision:string)=>{
       if(!canUseQAIntegrations(workspaceAccess))return;
       deliveryChain=deliveryChain.then(async()=>{
         if(!canDeliverRevision(revision))return;
-        try{
-          const result=await qaInvoke('after_save',{expectedHash:revision});
-          if(!canDeliverRevision(revision))return;
-          deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+result.telegram;
-          if(result.sheets==='retry_required')retrySheets(revision,result.telegram);
-          await refreshIntegrationStatus?.();
-          if(['retry_required','review','unavailable'].includes(result.sheets)||result.telegram==='review')deliveryNotice.textContent='Cloud saved. Integration delivery needs attention.';
-        }catch{if(!stageInvalidated)deliveryNotice.textContent='Cloud saved · integration delivery not confirmed. Check status separately.';}
+        const result=await qaInvoke('after_save',{expectedHash:revision}).catch(()=>null);
+        if(!canDeliverRevision(revision))return;
+        if(!result){
+          deliveryNotice.textContent='Cloud saved · integration delivery not confirmed. Check status separately.';
+          void retrySheets(revision,'unconfirmed');
+          return;
+        }
+        deliveryNotice.textContent='Sheets: '+result.sheets+' · Telegram: '+result.telegram;
+        if(['retry_required','review','unavailable'].includes(result.sheets)||result.telegram==='review')
+          deliveryNotice.textContent='Cloud saved. Integration delivery needs attention.';
+        if(result.sheets==='retry_required')void retrySheets(revision,result.telegram);
+        await refreshIntegrationStatus?.().catch(()=>undefined);
       });
     };
     const syncTrigger=shell.querySelector<HTMLElement>('.ns-header [data-pop="sync"]')!;
