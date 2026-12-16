@@ -26,7 +26,7 @@ const same=(a:any,b:any)=>canon(a)===canon(b);
 // Stable identity derived from the already server-owned resource and QA user.
 // Metadata is a consistency guard, not an authorization credential.
 const premiumIdentity=async(id:string)=>(await hash(['spenddesk-qa-premium-v1',QA_ID,id])).slice(0,32);
-const premiumFields='spreadsheetId,developerMetadata,sheets(properties(sheetId,title,hidden,gridProperties),developerMetadata,charts(chartId,spec(altText,basicChart(domains)),position),conditionalFormats)';
+const premiumFields='spreadsheetId,developerMetadata,sheets(properties(sheetId,title,hidden,gridProperties),developerMetadata,charts(chartId,spec(basicChart(domains)),position),conditionalFormats)';
 const reportDay=(d:Date)=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);return ['year','month','day'].map(k=>p.find(x=>x.type===k)!.value).join('-');};
 const isObj=(v:any):v is Obj=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const isId=(v:any)=>typeof v==='string'&&v.length>0&&v.length<=256;
@@ -240,7 +240,7 @@ Deno.serve(async(req:Request)=>{
         const today=reportDay(now),identity=await premiumIdentity(existing.resource_id);
         let install=true;
         try{assertPremiumInstallAvailable(actual,existing.resource_id);}catch{install=false;}
-        const plan=install?planOwnedPremiumInstallation(rows(current),actual,existing.resource_id,identity,today,now.toISOString()):planFullPremiumRefresh(rows(current),actual,existing.resource_id,identity,today,now.toISOString(),PREMIUM_CATEGORY_CAPACITY);
+        const plan=install?planOwnedPremiumInstallation(rows(current),actual,existing.resource_id,identity,today,now.toISOString()):planFullPremiumRefresh(rows(current),actual,existing.resource_id,identity,today,now.toISOString(),PREMIUM_CATEGORY_CAPACITY,true);
         const latest=await get('sheets'),latestConnection=await googleConnection();
         if(latest?.resource_id!==existing.resource_id||latest?.state!=='ready'||latest?.sheet_attached===false||latestConnection?.status!=='connected'||latestConnection.revision!==connection.revision||await hash(await read())!==body.expectedHash)return reply({error:'preflight_stale'},409);
         return reply({mode:'read_only_preflight',templateVersion:PREMIUM_TEMPLATE_VERSION,requestCount:plan.requests.length,operation:install?'install':'refresh',activationReady:false});
@@ -365,7 +365,7 @@ Deno.serve(async(req:Request)=>{
           if(origin!==QA_ORIGIN||Deno.env.get('SPENDDESK_QA_PREMIUM_ENABLED')!=='true'){await finish('sheets','review',id,locked.revision);return 'review';}
           const now=new Date();
           try{requests.push(...planFullPremiumRefresh(rows(current),sheet,id,await premiumIdentity(id),reportDay(now),now.toISOString(),PREMIUM_CATEGORY_CAPACITY,repairPremium).requests);}
-          catch{await finish('sheets','review',id,locked.revision);return 'review';}
+          catch{await finish('sheets',repairPremium?'ready':'review',id,locked.revision);return repairPremium?'repair_rejected':'review';}
         }else for(let i=0;i<preview.tabs.length;i++){
           const tab=preview.tabs[i];const props=sheet.sheets?.find((x:any)=>x.properties?.sheetId===100+i)?.properties;
           if(props?.title!==tab.title||!props.gridProperties)throw Error('managed_tab_missing');

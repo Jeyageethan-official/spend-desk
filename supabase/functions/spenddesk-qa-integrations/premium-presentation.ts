@@ -2,7 +2,7 @@ import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT} from '
 import {salaryMonthKey} from './premium-filters.ts';
 
 export const PRESENTATION_HELPER_COLUMNS=38;
-type Chart={chartId:number;spec?:{altText?:string;basicChart?:{domains?:{domain?:{sourceRange?:{sources?:{sheetId:number}[]}}}[]}}};
+type Chart={chartId:number;spec?:{basicChart?:{domains?:{domain?:{sourceRange?:{sources?:{sheetId:number;startColumnIndex?:number}[]}}}[]}}};
 type Rule={booleanRule?:{condition?:{values?:{userEnteredValue?:string}[]}}};
 export type PresentationSheet={properties:{sheetId:number};charts?:Chart[];conditionalFormats?:Rule[]};
 function formula(id:number,row:number,column:number,formulaValue:string){
@@ -26,8 +26,8 @@ function chartRequests(id:number,sheets?:PresentationSheet[],correctedSource=fal
  const corrected=chart(id);
  if(!sheets)return [{addChart:{chart:corrected}}];
  const candidates=sheets.find(s=>s.properties.sheetId===id)?.charts?.filter(c=>
-  (!correctedSource||c.spec?.altText===corrected.spec.altText)&&
-  c.spec?.basicChart?.domains?.some(d=>d.domain?.sourceRange?.sources?.some(source=>source.sheetId===(correctedSource?204:id))));
+  c.spec?.basicChart?.domains?.some(d=>d.domain?.sourceRange?.sources?.some(source=>
+   correctedSource?source.sheetId===204&&source.startColumnIndex===(id===202?36:34):source.sheetId===id)));
  if(candidates?.length!==1||!Number.isSafeInteger(candidates[0].chartId))throw Error('premium_chart_identity_unverified');
  const chartId=candidates[0].chartId;
  return [{updateChartSpec:{chartId,spec:corrected.spec}},
