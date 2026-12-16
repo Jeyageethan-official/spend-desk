@@ -1,4 +1,4 @@
-import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT,PREMIUM_TABS,brandFormatting,reportColumnWidths,centeredSummary,sectionHeading,cellPadding,numericRange} from './premium-format.ts';
+import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT,PREMIUM_TABS,brandFormatting,reportColumnWidths,centeredSummary,sectionHeading,sectionBand,whitePanel,outline,accountingBorders,cellPadding,numericRange} from './premium-format.ts';
 import {salaryMonthKey} from './premium-filters.ts';
 
 export const PRESENTATION_HELPER_COLUMNS=38;
@@ -94,6 +94,81 @@ export function premiumVisualPolish(firstApplication:boolean,categoryCapacity:nu
  }
  return requests;
 }
+const customDateCondition='=$E$5<>"Custom"';
+const salaryHighlightCondition='=AND($B20<>"",'+salaryMonthKey+'=TEXT(DATE(VALUE($Q$17),32-ROW(),1),"yyyy-mm"))';
+function customDateRule(){
+ return {ranges:[grid(200,5,6,2,3),grid(200,5,6,5,6)],
+  booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:customDateCondition}]},
+   format:{textFormat:{foregroundColor:PALETTE.canvas}}}};
+}
+function salaryHighlightRule(){
+ return {ranges:[grid(202,19,31,1,19)],
+  booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:salaryHighlightCondition}]},
+   format:{backgroundColor:PALETTE.group}}};
+}
+export function upgradePremiumThemeRules(sheets:PresentationSheet[]){
+ const requests:unknown[]=[];
+ for(const [sheetId,expression,rule] of [[200,customDateCondition,customDateRule()],[202,salaryHighlightCondition,salaryHighlightRule()]] as const){
+  const rules=sheets.find(sheet=>sheet.properties.sheetId===sheetId)?.conditionalFormats??[];
+  const index=rules.findIndex(item=>item.booleanRule?.condition?.values?.[0]?.userEnteredValue===expression);
+  if(index<0)throw Error('premium_theme_rule_unverified');
+  requests.push({updateConditionalFormatRule:{sheetId,index,rule}});
+ }
+ return requests;
+}
+export function executiveTheme(){
+ const requests:unknown[]=[];
+ const ink=(range:ReturnType<typeof grid>,foregroundColor=PALETTE.text)=>({
+  repeatCell:{range,cell:{userEnteredFormat:{textFormat:{foregroundColor}}},fields:'userEnteredFormat.textFormat.foregroundColor'}
+ });
+ // Recolour only managed report surfaces. Preserve every value, merge and dimension.
+ for(const id of [200,202]){
+  const row=id===200?7:6;
+  requests.push(formatRange(grid(id,0,1000,0,20),{backgroundColor:PALETTE.canvas}));
+  requests.push(ink(grid(id,4,1000,1,19)),formatRange(grid(id,1,3,1,19),{backgroundColor:PALETTE.brand}),
+   formatRange(grid(id,4,5,4,id===200?9:10),{backgroundColor:PALETTE.surface}));
+  for(const [index,col] of [1,7,13].entries()){
+   const end=id===200&&index===2?19:col+5;
+   const red=(id===200&&index===2)||(id===202&&index===1);
+   const range=grid(id,row,row+2,col,end);
+   requests.push(formatRange(range,{backgroundColor:PALETTE.paper}),
+    ink(grid(id,row+1,row+2,col,end),red?PALETTE.red:PALETTE.green),outline(range,{style:'SOLID_MEDIUM',colorStyle:{rgbColor:red?PALETTE.red:PALETTE.green}}));
+  }
+ }
+ for(const [id,start,end,left,right] of [
+  [200,11,17,1,9],[200,11,21,10,19],[200,22,34,10,19],
+  [202,10,15,1,19],[202,16,31,1,19],[202,33,38,1,19],
+  [202,39,53,1,19],[202,54,60,1,9]
+ ]){
+  requests.push(...whitePanel(grid(id,start,end,left,right)));
+  requests.push(sectionBand(grid(id,start,start+1,left,id===202&&start===16?16:right)));
+ }
+ requests.push(sectionBand(grid(200,22,23,1,9)),sectionBand(grid(202,54,55,10,19)));
+ for(const [left,right] of [[1,9],[10,19]])requests.push(accountingBorders(grid(200,13,17,left,right),false));
+ for(const [id,first,last,left,right] of [
+  [200,17,20,10,19],[202,9,10,1,19],[202,12,14,1,19],[202,35,37,1,19],[202,56,60,4,6],[202,16,17,16,19]
+ ])requests.push(formatRange(grid(id,first,last,left,right),{backgroundColor:PALETTE.surface}));
+ for(const [id,row,left,right] of [[200,24,1,9],[202,18,1,19]]){
+  requests.push(formatRange(grid(id,row,row+1,left,right),{backgroundColor:PALETTE.table}),ink(grid(id,row,row+1,left,right),PALETTE.green),accountingBorders(grid(id,row,row+1,left,right)));
+ }
+ for(const [id,row,left,right] of [[200,19,10,19],[202,13,1,19],[202,36,1,19],[202,19,16,19]]){
+  requests.push(ink(grid(id,row,id===202&&row===19?31:row+1,left,right),PALETTE.green));
+ }
+ requests.push(accountingBorders(grid(202,19,31,1,19)));
+ return requests;
+}
+export function executiveCategoryPanels(capacity:number,dashboardCategories:number,salaryCategories:number){
+ const requests:unknown[]=[];
+ for(const [id,first,left,right,count] of [[200,25,1,9,dashboardCategories],[202,56,10,19,salaryCategories]]){
+  const slots=grid(id,first,first+capacity,left,right);
+  requests.push(formatRange(slots,{backgroundColor:PALETTE.canvas,borders:{}}));
+  const used=grid(id,first,first+Math.max(1,count),left,right);
+  requests.push(...whitePanel(used));
+  if(id===200)requests.push(accountingBorders(used,count>0));
+ }
+ requests.push(...whitePanel(grid(200,23,24,1,9)),...whitePanel(grid(202,55,56,10,19)));
+ return requests;
+}
 export function repairPremiumPresentation(sheets:PresentationSheet[]){
  return [...chartRequests(200,sheets,true),...chartRequests(202,sheets,true)];
 }
@@ -126,9 +201,7 @@ export function premiumPresentationRequests(sheets?:PresentationSheet[]){
  }
  // Custom selectors stay editable and retain their values. Sheets formulas cannot hide rows on selection.
  requests.push(formula(200,5,1,'=IF($E$5="Custom","From","")'),formula(200,5,4,'=IF($E$5="Custom","To","")'),
-  {addConditionalFormatRule:{index:0,rule:{ranges:[grid(200,5,6,2,3),grid(200,5,6,5,6)],
-   booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=$E$5<>"Custom"'}]},
-    format:{textFormat:{foregroundColor:PALETTE.paper}}}}}});
+  {addConditionalFormatRule:{index:0,rule:customDateRule()}});
  // Free two columns beside each Salary Usage label while retaining the original amount cells.
  requests.push({unmergeCells:{range:grid(202,56,60,1,6)}});
  for(let row=56;row<60;row++){
@@ -142,8 +215,8 @@ export function premiumPresentationRequests(sheets?:PresentationSheet[]){
   const old="=AND($B20<>\"\",TO_TEXT($E$5)=TEXT(DATE(VALUE($Q$17),32-ROW(),1),\"yyyy-mm\"))";
   const index=salary?.conditionalFormats?.findIndex(rule=>rule.booleanRule?.condition?.values?.[0]?.userEnteredValue===old)??-1;
   if(index<0)throw Error('premium_salary_highlight_unverified');
-  requests.push({updateConditionalFormatRule:{sheetId:202,index,rule:{ranges:[grid(202,19,31,1,19)],
-   booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=AND($B20<>"",'+salaryMonthKey+'=TEXT(DATE(VALUE($Q$17),32-ROW(),1),"yyyy-mm"))'}]},format:{backgroundColor:PALETTE.group}}}}});
+  requests.push({updateConditionalFormatRule:{sheetId:202,index,rule:salaryHighlightRule()}});
+
  }
  return requests;
 }

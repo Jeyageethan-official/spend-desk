@@ -1,5 +1,5 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
-export const PREMIUM_TEMPLATE_VERSION=3;
+export const PREMIUM_TEMPLATE_VERSION=4;
 export const PREMIUM_TABS=[
  {title:'Dashboard',sheetId:200,widths:[24,...Array(13).fill(72),50,50,78,86,24,24]},
  {title:'Transactions',sheetId:201,widths:[24,72,112,122,235,111,105,119,116,116,116,24,24]},
@@ -13,7 +13,12 @@ export function rgb(hex:string):Color{
  if(!/^#[0-9a-f]{6}$/i.test(hex))throw Error('invalid_color');
  return {red:parseInt(hex.slice(1,3),16)/255,green:parseInt(hex.slice(3,5),16)/255,blue:parseInt(hex.slice(5,7),16)/255};
 }
-export const PALETTE={brand:rgb('#285C49'),paper:rgb('#FFFFFF'),surface:rgb('#EDF2EE'),text:rgb('#26372E'),muted:rgb('#687970'),green:rgb('#28634E'),red:rgb('#B34C4C'),redSurface:rgb('#F6EEEE'),blue:rgb('#527B96'),amber:rgb('#947344'),line:rgb('#DCE5DF'),group:rgb('#E0EBE3'),headerText:rgb('#CDE1D4')};
+export const PALETTE={
+ brand:rgb('#285C49'),canvas:rgb('#F1F5F2'),paper:rgb('#FFFFFF'),border:rgb('#CBD8D0'),
+ line:rgb('#DCE5DF'),table:rgb('#E4EDE7'),group:rgb('#DCE8DF'),surface:rgb('#EDF2EE'),
+ text:rgb('#263B31'),green:rgb('#285C49'),red:rgb('#B64B4B'),redSurface:rgb('#F5ECEC'),
+ borrowHeader:rgb('#A84B4B'),muted:rgb('#687970'),blue:rgb('#527B96'),amber:rgb('#947344'),headerText:rgb('#CDE1D4')
+};
 export const MONEY_FORMAT={type:'NUMBER',pattern:'"Rs "#,##0.00;-"Rs "#,##0.00;"—"'};
 export function localSyncTime(iso:string){
  const date=new Date(iso);
@@ -56,7 +61,7 @@ export function baseFormatting(tab:PremiumTab,rowCount=1000){
  const sheetId=tab.sheetId,columnCount=tab.widths.length;
  if(!Number.isSafeInteger(rowCount)||rowCount<50||rowCount>100000||rowCount*columnCount>2000000)throw Error('invalid_report_grid');
  return [
-  formatRange(grid(sheetId,0,rowCount,0,columnCount),{backgroundColor:PALETTE.paper,textFormat:{fontFamily:'Arial',fontSize:10,foregroundColor:PALETTE.text},verticalAlignment:'MIDDLE',wrapStrategy:'CLIP'}),
+  formatRange(grid(sheetId,0,rowCount,0,columnCount),{backgroundColor:PALETTE.canvas,textFormat:{fontFamily:'Arial',fontSize:10,foregroundColor:PALETTE.text},verticalAlignment:'MIDDLE',wrapStrategy:'CLIP'}),
   ...reportColumnWidths(tab),
   rowHeight(sheetId,0,rowCount,28)
  ];
@@ -98,10 +103,25 @@ export function brandHeader(tab:PremiumTab,subtitle:string,syncedAt:string){
  ];
 }
 export function sectionHeading(range:Range){
- return formatRange(range,{textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.text},borders:{bottom:{style:'SOLID',color:PALETTE.green}}});
+ return formatRange(range,{textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.text},borders:{}});
 }
 export function tableHeader(range:Range){
- return formatRange(range,{backgroundColor:PALETTE.surface,textFormat:{fontFamily:'Arial',fontSize:10,bold:true,foregroundColor:PALETTE.green},verticalAlignment:'MIDDLE',wrapStrategy:'WRAP',padding:cellPadding});
+ return formatRange(range,{backgroundColor:PALETTE.table,textFormat:{fontFamily:'Arial',fontSize:10,bold:true,foregroundColor:PALETTE.green},verticalAlignment:'MIDDLE',wrapStrategy:'WRAP',padding:cellPadding});
+}
+const thin=(color:Color)=>({style:'SOLID',colorStyle:{rgbColor:color}});
+export function outline(range:Range,top=thin(PALETTE.border)){
+ const edge=thin(PALETTE.border);
+ return {updateBorders:{range,top,bottom:edge,left:edge,right:edge}};
+}
+export function accountingBorders(range:Range,vertical=true){
+ const edge=thin(PALETTE.border);
+ return {updateBorders:{...outline(range).updateBorders,innerHorizontal:thin(PALETTE.line),...(vertical?{innerVertical:edge}:{})}};
+}
+export function whitePanel(range:Range){
+ return [formatRange(range,{backgroundColor:PALETTE.paper}),outline(range)];
+}
+export function sectionBand(range:Range,color=PALETTE.brand){
+ return formatRange(range,{backgroundColor:color,textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.paper},padding:cellPadding,borders:{}});
 }
 export function numericRange(range:Range){
  return formatRange(range,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT',padding:cellPadding});

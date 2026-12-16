@@ -26,7 +26,7 @@ export function monthlySnapshotRequests(w:Workspace,today:string,previousHeight=
  const p=monthlySnapshot(w,today),height=Math.max(2,previousHeight,p.rows.length,p.categories.length);
  if(!Number.isSafeInteger(height)||height>99997)throw Error('snapshot_grid_limit');
  const requests=[{updateCells:{range:grid(204,3,3+height,12,31),rows:[],fields:'userEnteredValue'}},reportRows(204,3,12,p.rows),reportRows(204,3,28,p.categories)];
- checkRequestBudget(requests);return {requests,rowCount:3+height,columnCount:31,firstMonth:p.firstMonth};
+ checkRequestBudget(requests);return {requests,rowCount:3+height,columnCount:31,firstMonth:p.firstMonth,categoryCount:new Set(p.categories.slice(1).map(row=>row[1])).size};
 }
 function formula(id:number,r:number,c:number,value:string){
  return {updateCells:{range:grid(id,r,r+1,c,c+1),rows:[{values:[{userEnteredValue:{formulaValue:value}}]}],fields:'userEnteredValue'}};
@@ -83,7 +83,7 @@ export function dashboardCategorySnapshotRequests(w:Workspace,previousHeight=0){
  const rows=dashboardCategorySnapshot(w),height=Math.max(rows.length,previousHeight,2);
  if(!Number.isSafeInteger(height)||height>99997)throw Error('snapshot_grid_limit');
  const requests=[{updateCells:{range:grid(204,3,3+height,31,34),rows:[],fields:'userEnteredValue'}},reportRows(204,3,31,rows)];
- checkRequestBudget(requests);return {requests,rowCount:3+height,columnCount:34};
+ checkRequestBudget(requests);return {requests,rowCount:3+height,columnCount:34,categoryCount:new Set(rows.slice(1).map(row=>row[1])).size};
 }
 export function dashboardCategoryBindings(slots:number){
  if(!Number.isSafeInteger(slots)||slots<1||slots>500)throw Error('category_slot_limit');

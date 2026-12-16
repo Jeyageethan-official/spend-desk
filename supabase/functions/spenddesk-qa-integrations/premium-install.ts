@@ -12,7 +12,7 @@ import {CALC_TAB,dashboardKpiBindings} from './premium-bindings.ts';
 import {planCalculationRefresh} from './premium-refresh.ts';
 import {dashboardFilterRequests,salaryFilterRequests} from './premium-filters.ts';
 import {salaryKpiBindings,salaryHistoryBindings,dashboardCategoryBindings,salaryCategoryBindings} from './premium-salary-bindings.ts';
-import {premiumPresentationRequests,premiumVisualPolish,PRESENTATION_HELPER_COLUMNS} from './premium-presentation.ts';
+import {premiumPresentationRequests,premiumVisualPolish,executiveTheme,executiveCategoryPanels,PRESENTATION_HELPER_COLUMNS} from './premium-presentation.ts';
 import {assertPremiumInstallAvailable,ownershipRequests} from './premium-ownership.ts';
 export const PREMIUM_CATEGORY_CAPACITY=64;
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
@@ -73,7 +73,8 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  // Refresh planner assumes its initial grid; creation already allocates final size.
  requests.push(...refresh.requests.filter((r:any)=>!r.updateSheetProperties));
  requests.push(...dashboardFilterRequests(today,CALC_TAB.sheetId),...salaryFilterRequests(refresh.firstMonth,today),...dashboardKpiBindings(),...salaryKpiBindings(),...salaryHistoryBindings());
- requests.push(...premiumPresentationRequests(),...premiumVisualPolish(true,slots));
+ requests.push(...premiumPresentationRequests(),...premiumVisualPolish(true,slots),...executiveTheme(),
+  ...executiveCategoryPanels(slots,refresh.dashboardCategories,refresh.salaryCategories));
  for(const [i] of MIRROR_TABS.entries())requests.push({updateSheetProperties:{properties:{sheetId:100+i,hidden:true},fields:'hidden'}});
  checkRequestBudget(requests);
  return {requests,templateVersion:PREMIUM_TEMPLATE_VERSION,mode:'initial_install_only' as const};

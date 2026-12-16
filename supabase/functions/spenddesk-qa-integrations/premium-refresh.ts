@@ -31,5 +31,5 @@ export function planCalculationRefresh(w:Workspace,helper:Helper,today:string){
  // D2 is the as-of date; A2:C2 are period formulas and are never rewritten.
  requests.push(reportRows(204,1,3,[[day]]));
  checkRequestBudget(requests);
- return {requests,rowCount,columnCount:g.columnCount,firstMonth:monthly.firstMonth,mode:'calculation_refresh_only' as const};
+ return {requests,rowCount,columnCount:g.columnCount,firstMonth:monthly.firstMonth,dashboardCategories:categories.categoryCount,salaryCategories:monthly.categoryCount,mode:'calculation_refresh_only' as const};
 }

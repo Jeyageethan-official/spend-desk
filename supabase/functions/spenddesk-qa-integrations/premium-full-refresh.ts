@@ -8,7 +8,7 @@ import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
 import {dashboardDateFormatting,salaryFilterRequests,salaryMonthFormatting} from './premium-filters.ts';
 import {dashboardKpiBindings} from './premium-bindings.ts';
 import {dashboardCategoryBindings,salaryCategoryBindings,salaryKpiBindings} from './premium-salary-bindings.ts';
-import {premiumPresentationRequests,repairPremiumPresentation,premiumVisualPolish,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
+import {premiumPresentationRequests,repairPremiumPresentation,premiumVisualPolish,executiveTheme,executiveCategoryPanels,upgradePremiumThemeRules,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
 import {grid,checkRequestBudget,reportRows,localSyncTime,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type OwnershipBook=Parameters<typeof assertPremiumOwnership>[0];
@@ -45,7 +45,10 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardDateFormatting(),...dashboardKpiBindings(),salaryMonthFormatting(),...salaryKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
  if(version===1)requests.push(...premiumPresentationRequests(book.sheets));
  else if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...repairPremiumPresentation(book.sheets));
- if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...premiumVisualPolish(version<PREMIUM_TEMPLATE_VERSION,categoryCapacity));
+ if(version<3)requests.push(...premiumVisualPolish(true,categoryCapacity));
+ if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...executiveTheme());
+ if(version>1&&version<PREMIUM_TEMPLATE_VERSION)requests.push(...upgradePremiumThemeRules(book.sheets));
+ requests.push(...executiveCategoryPanels(categoryCapacity,calc.dashboardCategories,calc.salaryCategories));
  if(version<PREMIUM_TEMPLATE_VERSION)requests.push({updateDeveloperMetadata:{
   dataFilters:[{developerMetadataLookup:{metadataKey:VERSION_KEY,metadataValue:String(version),visibility:'PROJECT'}}],
   developerMetadata:{metadataValue:String(PREMIUM_TEMPLATE_VERSION)},fields:'metadataValue'

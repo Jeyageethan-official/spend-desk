@@ -18,6 +18,7 @@ function installed():any{
  for(const r of plan.requests as any[]){
   if(r.addSheet)b.sheets.push({properties:r.addSheet.properties});
   if(r.addChart){const chart=r.addChart.chart;const target=b.sheets.find((s:any)=>s.properties.sheetId===chart.position.overlayPosition.anchorCell.sheetId);(target.charts??=[]).push({...chart,chartId:target.properties.sheetId+100});}
+  if(r.addConditionalFormatRule){const rule=r.addConditionalFormatRule.rule;const target=b.sheets.find((s:any)=>s.properties.sheetId===rule.ranges[0].sheetId);(target.conditionalFormats??=[]).splice(r.addConditionalFormatRule.index,0,rule);}
   if(r.createDeveloperMetadata){const m=r.createDeveloperMetadata.developerMetadata,target=m.location.spreadsheet?b:b.sheets.find((s:any)=>s.properties.sheetId===m.location.sheetId);(target.developerMetadata??=[]).push(m);}
  }
  return b;
@@ -117,6 +118,22 @@ test('v2 visual upgrade applies matching report widths and never overwrites filt
    return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
   }));
  }
- assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='3'));
+ assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='4'));
  assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
+});
+
+test('v3 Executive Ledger upgrade is styling-only on interactive report grids',()=>{
+ const existing=installed();
+ for(const target of [existing,...existing.sheets]){
+  for(const metadata of target.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='3';
+ }
+ const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY).requests as any[];
+ const interactive=[200,202];
+ assert.ok(!requests.some(r=>interactive.includes((r.mergeCells??r.unmergeCells)?.range.sheetId)));
+ assert.ok(!requests.some(r=>interactive.includes(r.updateDimensionProperties?.range.sheetId)));
+ assert.equal(requests.filter(r=>r.updateConditionalFormatRule).length,2);
+ const borderRanges=requests.flatMap(r=>r.updateBorders?[r.updateBorders.range]:[]);
+ assert.ok(borderRanges.some(r=>r.sheetId===201&&r.startRowIndex>=7));
+ assert.ok(borderRanges.every(r=>r.endRowIndex<150));
+ assert.ok(!requests.some(r=>r.addSheet||r.deleteSheet));
 });

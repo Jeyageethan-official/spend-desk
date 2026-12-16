@@ -1,7 +1,7 @@
 /** GS6.5: L1.3 unified lending statement. Pure report projection. */
 import type {Transaction,LendItem} from './finance.ts';
 import {buildSheetsPreview} from './mirror.ts';
-import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,centeredSummary,cellPadding,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
+import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,sectionBand,whitePanel,accountingBorders,centeredSummary,cellPadding,tableHeader,numericRange,rowHeight,checkRequestBudget,type ReportCell} from './premium-format.ts';
 const round=(n:number)=>Math.round(n*100)/100;
 function validDay(s:string){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
 export function lendingProjection(w:{transactions:Transaction[];lendItems:LendItem[]},today:string){
@@ -29,8 +29,10 @@ export function lendingInitialRequests(w:{transactions:Transaction[];lendItems:L
  for(const [i,s] of [p.lent,p.borrowed].entries()){
   const color=i?PALETTE.red:PALETTE.green;
   const labels=i?['Total borrowed','Repaid','Money to repay']:['Total lent','Received','Money to receive'];
-  block(r,1,9,i?'Money Borrowed':'Money Lent',{textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.text},borders:{top:{style:'SOLID_MEDIUM',color}}});
-  requests.push(formatRange(grid(id,r+1,r+3,1,10),{backgroundColor:i?PALETTE.redSurface:PALETTE.surface}));
+  const panelEnd=r+5+Math.max(1,s.records.length);
+  requests.push(...whitePanel(grid(id,r,panelEnd,1,10)));
+  block(r,1,9,i?'Money Borrowed':'Money Lent');
+  requests.push(sectionBand(grid(id,r,r+1,1,10),i?PALETTE.borrowHeader:PALETTE.brand));
   requests.push(rowHeight(id,r+1,r+2,30),rowHeight(id,r+2,r+3,42));
   [s.total,s.paid,s.remaining].forEach((n,j)=>{
    const c=1+j*3;
@@ -40,18 +42,21 @@ export function lendingInitialRequests(w:{transactions:Transaction[];lendItems:L
   });
   const header=r+4;
   requests.push(reportRows(id,header,1,[['Person','Date','Reason','Source','Amount',i?'Repaid':'Received','Remaining','Due date','Status']]),tableHeader(grid(id,header,header+1,1,10)),formatRange(grid(id,header,header+1,5,8),{horizontalAlignment:'RIGHT'}));
+  requests.push(accountingBorders(grid(id,header,header+1,1,10)));
   for(const col of [2,8,9])requests.push(formatRange(grid(id,header,header+1,col,col+1),{horizontalAlignment:'CENTER'}));
   const body=s.records.map(l=>[l.personName,l.date,l.thingsOrReason||'',l.salarySource??'—',l.amount,l.paid,l.remaining,l.dueDate??'—',l.displayStatus] as ReportCell[]);
   if(body.length){
-   requests.push(reportRows(id,header+1,1,body),numericRange(grid(id,header+1,header+1+body.length,5,8)),formatRange(grid(id,header+1,header+1+body.length,3,4),{wrapStrategy:'WRAP'}),formatRange(grid(id,header+1,header+1+body.length,7,8),{textFormat:{fontFamily:'Arial',bold:true,foregroundColor:color}}));
+   requests.push(accountingBorders(grid(id,header+1,header+1+body.length,1,10)),reportRows(id,header+1,1,body),numericRange(grid(id,header+1,header+1+body.length,5,8)),formatRange(grid(id,header+1,header+1+body.length,3,4),{wrapStrategy:'WRAP'}),formatRange(grid(id,header+1,header+1+body.length,7,8),{textFormat:{fontFamily:'Arial',bold:true,foregroundColor:color}}));
    requests.push(formatRange(grid(id,header+1,header+1+body.length,1,10),{padding:cellPadding}));
    for(const col of [2,8,9])requests.push(formatRange(grid(id,header+1,header+1+body.length,col,col+1),{horizontalAlignment:'CENTER'}));
    s.records.forEach((l,j)=>requests.push(formatRange(grid(id,header+1+j,header+2+j,9,10),{textFormat:{fontFamily:'Arial',bold:true,foregroundColor:l.displayStatus==='Overdue'?PALETTE.red:PALETTE.amber}})));
   }else block(header+1,1,9,i?'No active borrowing records':'No active lending records',{textFormat:{foregroundColor:PALETTE.muted}});
   r=header+Math.max(1,body.length)+3;
  }
- block(r,1,9,'Settlement History',{textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.text},borders:{bottom:{style:'SOLID',color:PALETTE.green}}});
  const h=r+2;
+ requests.push(...whitePanel(grid(id,r,h+1+Math.max(1,p.settled.length),1,10)));
+ block(r,1,9,'Settlement History');
+ requests.push(sectionBand(grid(id,r,r+1,1,10)),accountingBorders(grid(id,h,h+1+p.settled.length,1,10)));
  for(const [c,width,label] of [[1,1,'Person'],[2,1,'Type'],[3,2,'Original date'],[5,2,'Amount'],[7,3,'Settled date']] as const)block(h,c,width,label);
  requests.push(tableHeader(grid(id,h,h+1,1,10)),formatRange(grid(id,h,h+1,5,7),{horizontalAlignment:'RIGHT'}));
  if(!p.settled.length)block(h+1,1,9,'No settled records',{textFormat:{foregroundColor:PALETTE.muted}});
