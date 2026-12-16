@@ -19,7 +19,7 @@ function chart(id:number){
     domains:[{domain:source(start)}],series:[{series:source(start+1),targetAxis:'LEFT_AXIS',colorStyle:{rgbColor:PALETTE.progress}}],
     axis:[{position:'BOTTOM_AXIS'},{position:'LEFT_AXIS',title:'LKR'}]}},
   position:{overlayPosition:{anchorCell:{sheetId:id,rowIndex:salary?40:24,columnIndex:salary?1:10},
-   offsetXPixels:4,offsetYPixels:4,widthPixels:salary?1216:596,heightPixels:salary?331:200}}
+   offsetXPixels:16,offsetYPixels:4,widthPixels:salary?1104:528,heightPixels:salary?138:124}}
  };
 }
 function chartRequests(id:number,sheets?:PresentationSheet[],correctedSource=false){
@@ -152,13 +152,22 @@ export function nativePremiumTheme(categoryCapacity:number){
   const row=id===200?7:6;
   requests.push(formatRange(grid(id,0,1000,0,20),{backgroundColor:PALETTE.canvas,borders:{}}),
    ink(grid(id,4,1000,1,19)),formatRange(grid(id,1,3,1,19),{backgroundColor:PALETTE.brand}),
-   formatRange(grid(id,4,5,4,id===200?9:10),{backgroundColor:PALETTE.surface}));
+   reportRows(id,2,1,[[id===200?'Dashboard':'Salary']]),
+   rowHeight(id,3,4,id===200?24:12),rowHeight(id,4,5,id===200?32:34),
+   rowHeight(id,5,id===200?7:6,id===200?11:16),
+   rowHeight(id,row,row+1,46),rowHeight(id,row+1,row+2,60));
+  if(id===200){
+   requests.push(formatRange(grid(id,4,5,16,19),{backgroundColor:PALETTE.surface,horizontalAlignment:'LEFT',padding:cellPadding}),ink(grid(id,4,5,4,5),PALETTE.canvas));
+  }else{
+   requests.push(formatRange(grid(id,4,5,1,4),{textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.brand},horizontalAlignment:'LEFT'}),
+    ink(grid(id,4,5,4,10),PALETTE.canvas),ink(grid(id,4,5,16,19),PALETTE.canvas));
+  }
   for(const [index,col] of [1,7,13].entries()){
    const end=index===2?19:col+5;
    const red=(id===200&&index===2)||(id===202&&index===1);
    const range=grid(id,row,row+2,col,end);
    requests.push(...centeredSummary(id,row,col,end,red?PALETTE.red:PALETTE.green,true,
-    red&&id===200?PALETTE.redSurface:PALETTE.surface),outline(range));
+    red?PALETTE.redSurface:PALETTE.surface),outline(range,{style:'SOLID_MEDIUM',colorStyle:{rgbColor:red?PALETTE.red:PALETTE.green}}));
   }
  }
  for(const [start,end,left,right] of dashboardPanels){
@@ -171,18 +180,20 @@ export function nativePremiumTheme(categoryCapacity:number){
    numericRange(values),formatRange(values,{textFormat:{fontFamily:'Arial',fontSize:12,bold:true,foregroundColor:PALETTE.text}}));
  }
  requests.push(...centeredSummary(200,19,1,9,PALETTE.green),...centeredSummary(200,19,10,19,PALETTE.green),
-  rowHeight(200,10,11,PANEL_GAP),rowHeight(200,12,16,26),rowHeight(200,17,18,PANEL_GAP),
-  rowHeight(200,19,20,26),rowHeight(200,20,21,34),rowHeight(200,22,23,PANEL_GAP),rowHeight(200,24,25,26));
+  rowHeight(200,9,11,14),rowHeight(200,12,16,34),rowHeight(200,17,18,PANEL_GAP),
+  rowHeight(200,19,20,45),rowHeight(200,20,21,50),rowHeight(200,22,23,PANEL_GAP),rowHeight(200,24,25,34));
  for(const [start,end,left,right] of [[10,15,1,19],[16,31,1,19],[33,38,1,19],[39,53,1,19],[54,60,1,9]]){
   requests.push(...contentPanel(grid(202,start,end,left,right)),panelHeading(grid(202,start,start+1,left,start===16?16:right)));
  }
  for(const [id,rows] of [[200,[11,18,23]],[202,[10,16,33,39,54]]] as const){
   for(const row of rows)requests.push(rowHeight(id,row,row+1,PANEL_HEADING_HEIGHT));
  }
- for(const [first,last,height] of [[11,12,8],[15,16,14],[17,18,8],[31,33,8],[34,35,8],[38,39,14],[53,54,14],[55,56,8]]){
+ for(const [first,last,height] of [[8,9,16],[11,12,12],[12,13,38],[13,14,45],[15,16,28],[18,31,34],[31,33,14],[34,35,8],[35,36,27],[36,37,32],[37,38,17],[38,39,28],[40,52,11],[52,53,14],[53,54,28],[55,56,9]]){
   requests.push(rowHeight(202,first,last,height));
  }
- requests.push(formatRange(grid(202,16,17,16,19),{backgroundColor:PALETTE.heading,horizontalAlignment:'RIGHT',padding:cellPadding}));
+ requests.push(formatRange(grid(202,16,17,16,19),{backgroundColor:PALETTE.heading}),ink(grid(202,16,17,16,19),PALETTE.heading),
+  {updateDimensionProperties:{range:{sheetId:202,dimension:'ROWS',startIndex:17,endIndex:18},properties:{hiddenByUser:true},fields:'hiddenByUser'}});
+
  for(const [id,row,left,right] of [[200,24,1,9],[202,18,1,19]]){
   const header=grid(id,row,row+1,left,right);
   requests.push(tableHeader(header),accountingBorders(header));
@@ -198,7 +209,7 @@ export function nativePremiumTheme(categoryCapacity:number){
 }
 export function nativeCategoryPanels(capacity:number,dashboardCategories:number,salaryCategories:number){
  const requests:unknown[]=[];
- const dashboardEnd=Math.max(34,25+dashboardCategories);
+ const dashboardEnd=Math.max(31,25+dashboardCategories);
  for(const [id,head,first,left,right,end,count] of [
   [200,23,25,1,9,dashboardEnd,dashboardCategories],[202,54,56,10,19,Math.max(60,56+salaryCategories),salaryCategories]
  ]){
@@ -216,22 +227,26 @@ export function nativeCategoryPanels(capacity:number,dashboardCategories:number,
 }
 function nativeProgressBars(capacity:number){
  const requests:unknown[]=[];
- const single=(amount:string,max:string)=>'SPARKLINE('+amount+',{"charttype","bar";"max",'+max+';"color1","'+PROGRESS_COLOR+'"})';
  const pair=(cash:string,bank:string)=>'SPARKLINE({'+cash+','+bank+'},{"charttype","bar";"max",'+cash+'+'+bank+';"color1","'+PROGRESS_COLOR+'";"color2","'+DISTRIBUTION_COLOR+'"})';
  const guarded=(max:string,spark:string)=>'=IFERROR(IF('+max+'>0,'+spark+',"") ,"")';
  for(const [id,row,col,end,max,spark] of [
-  [200,16,10,19,'SUM(P13:P14,P16)',single('P15','SUM(P13:P14,P16)')],
   [200,21,1,19,'B21+K21',pair('B21','K21')],
-  [202,9,1,19,'B8',single('H8','B8')],
   [202,14,1,19,'B14+K14',pair('B14','K14')]
  ] as const){
-  requests.push(rowHeight(id,row,row+1,6),formatRange(grid(id,row,row+1,col,end),{
+  requests.push(rowHeight(id,row,row+1,7),formatRange(grid(id,row,row+1,col,end),{
    backgroundColor:PALETTE.table,padding:{top:0,right:0,bottom:0,left:0},borders:{}
   }),formula(id,row,col,guarded(max,spark)));
  }
+ for(const [id,row,left,right,height,amount,max] of [
+  [200,16,10,19,24,'P15','MAX(1,SUM(P13:P14,P16))'],
+  [202,9,1,19,35,'H8','MAX(1,B8)']
+ ] as const){
+  requests.push(rowHeight(id,row,row+1,height),formatRange(grid(id,row,row+1,left,right),{backgroundColor:id===202?PALETTE.canvas:PALETTE.surface}),
+   formula(id,row,left,slimProgressFormula(amount,max,true)));
+ }
  for(const [id,start,end,left,right] of [[200,25,25+capacity,7,9],[202,56,60,4,6],[202,56,56+capacity,17,19]]){
   const range=grid(id,start,end,left,right);
-  requests.push(rowHeight(id,start,end,20),formatRange(range,{padding:{top:5,right:0,bottom:5,left:0}}));
+  requests.push(rowHeight(id,start,end,id===200?18:30),formatRange(range,{padding:{top:5,right:0,bottom:5,left:0}}));
   if(id===202&&left===4){
    requests.push(formatRange(range,{backgroundColor:PALETTE.surface,borders:{}}));
   }

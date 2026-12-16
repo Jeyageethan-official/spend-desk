@@ -1,10 +1,10 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
-export const PREMIUM_TEMPLATE_VERSION=6;
+export const PREMIUM_TEMPLATE_VERSION=7;
 export const PREMIUM_TABS=[
- {title:'Dashboard',sheetId:200,widths:[24,79,79,79,79,80,18,95,95,16,95,95,18,66,66,66,66,66,66,24]},
- {title:'Transactions',sheetId:201,widths:[24,72,112,122,235,111,105,119,116,116,116,24,24]},
- {title:'Salary',sheetId:202,widths:[24,78,78,78,79,79,24,65,65,66,98,98,24,65,65,65,65,66,66,24]},
- {title:'Lend & Borrow',sheetId:203,widths:[24,140,110,158,130,139,139,132,150,126,24]},
+ {title:'Dashboard',sheetId:200,widths:[32,74,74,74,73,73,16,88,88,16,88,88,16,50,60,62,72,62,62,32]},
+ {title:'Transactions',sheetId:201,widths:[32,64,120,118,190,96,86,115,115,116,116,32,24]},
+ {title:'Salary',sheetId:202,widths:[32,65,65,82,78,78,16,88,88,16,88,88,16,84,54,60,56,57,57,32]},
+ {title:'Lend & Borrow',sheetId:203,widths:[32,127,99,153,106,136,136,132,125,122,32]},
 ] as const;
 export type PremiumTab=typeof PREMIUM_TABS[number];
 export type ReportCell=string|number|boolean|null;
@@ -75,8 +75,8 @@ export function baseFormatting(tab:PremiumTab,rowCount=1000){
   rowHeight(sheetId,0,rowCount,28)
  ];
 }
-export const PANEL_HEADING_HEIGHT=28;
-export const PANEL_GAP=14;
+export const PANEL_HEADING_HEIGHT=42;
+export const PANEL_GAP=28;
 export const cellPadding={top:2,bottom:2,left:8,right:8};
 export function reportColumnWidths({sheetId,widths}:PremiumTab){
  return widths.map((pixelSize,startIndex)=>{
@@ -93,7 +93,7 @@ function brandBounds(tab:PremiumTab){
 export function brandFormatting(tab:PremiumTab){
  const id=tab.sheetId,{end,split}=brandBounds(tab);
  return [
-  rowHeight(id,1,2,44),rowHeight(id,2,3,28),
+  rowHeight(id,0,1,24),rowHeight(id,1,2,58),rowHeight(id,2,3,36),
   formatRange(grid(id,1,3,1,end),{backgroundColor:PALETTE.brand,textFormat:{fontFamily:'Arial',fontSize:10,foregroundColor:PALETTE.headerText},verticalAlignment:'MIDDLE',padding:cellPadding}),
   formatRange(grid(id,1,2,1,split),{textFormat:{fontFamily:'Arial',fontSize:24,bold:true,foregroundColor:PALETTE.paper}}),
   formatRange(grid(id,2,3,1,split),{textFormat:{fontFamily:'Arial',fontSize:11,foregroundColor:PALETTE.headerText}}),

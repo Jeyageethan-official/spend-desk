@@ -38,15 +38,27 @@ export function salarySelectorOptions(firstMonth:string,today:string){
  while(y*100+m<=Number(today.slice(0,7).replace('-',''))){months.push(y+'-'+String(m).padStart(2,'0'));if(++m===13){m=1;y++;}if(months.length>1212)throw Error('salary_history_limit');}
  return {months:months.reverse(),years:[...new Set(months.map(x=>x.slice(0,4)))]};
 }
-const monthNames=['January','February','March','April','May','June','July','August','September','October','November','December'];
 export const salaryMonthKey='IF(ISNUMBER($E$5),TEXT($E$5,"yyyy-mm"),IF(REGEXMATCH(TO_TEXT($E$5),"^[0-9]{4}-[0-9]{2}$"),TO_TEXT($E$5),TEXT(DATEVALUE("1 "&TO_TEXT($E$5)),"yyyy-mm")))';
-const monthLabel=(month:string)=>monthNames[Number(month.slice(5))-1]+' '+month.slice(0,4);
-export function salaryMonthFormatting(){
- return formatRange(grid(202,4,5,4,10),{numberFormat:{type:'DATE',pattern:'mmmm yyyy'},horizontalAlignment:'LEFT'});
+const currentDate="MAX(TODAY(),'SD Calc v1'!$D$2)";
+export function salaryCurrentPeriod(){
+ return [
+  {setDataValidation:{range:grid(202,4,5,4,5)}},
+  {setDataValidation:{range:grid(202,16,17,16,17)}},
+  formula(202,4,4,'=DATE(YEAR('+currentDate+'),MONTH('+currentDate+'),1)'),
+  formula(202,4,1,'=TEXT(E5,"mmmm yyyy")'),
+  formula(202,16,16,'=YEAR(E5)'),
+  formula(202,16,1,'="Monthly Salary History — "&Q17')
+ ];
 }
-export function salaryFilterRequests(firstMonth:string,today:string){
- const options=salarySelectorOptions(firstMonth,today);
- // ONE_OF_LIST validation has a practical size limit; a managed range is needed for longer histories.
- if(options.months.length>500)throw Error('salary_selector_range_required');
- return [salaryMonthFormatting(),reportRows(202,4,4,[[serial(today.slice(0,7)+'-01')]]),dropdown(202,4,4,options.months.map(monthLabel)),reportRows(202,16,16,[[today.slice(0,4)]]),dropdown(202,16,16,options.years)];
+export function dashboardCompactSelector(){
+ const old=grid(200,4,5,4,5),target=grid(200,4,5,16,17);
+ return [
+  {unmergeCells:{range:grid(200,4,5,1,19)}},
+  {copyPaste:{source:old,destination:target,pasteType:'PASTE_VALUES',pasteOrientation:'NORMAL'}},
+  {setDataValidation:{range:old}},
+  {updateCells:{range:grid(200,4,5,1,16),rows:[],fields:'userEnteredValue'}},
+  {mergeCells:{range:grid(200,4,5,16,19),mergeType:'MERGE_ALL'}},
+  dropdown(200,4,16,DASHBOARD_PERIODS),
+  formula(200,4,4,'=Q5')
+ ];
 }

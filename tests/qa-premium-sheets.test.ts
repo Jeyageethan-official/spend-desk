@@ -62,7 +62,7 @@ test('premium presentation repair corrects empty category slots without replacin
  const updates=(plan.requests as any[]).filter(r=>r.updateChartSpec).map(r=>r.updateChartSpec);
  assert.deepEqual(updates.map(r=>r.chartId),[300,302]);
  assert.ok(updates.every(r=>r.spec.basicChart.series[0].colorStyle.rgbColor.green>0));
- assert.equal((plan.requests as any[]).filter(r=>[200,202].includes(r.updateBorders?.range.sheetId)&&r.updateBorders?.top?.style==='SOLID'&&[6,7].includes(r.updateBorders.range.startRowIndex)).length,6);
+ assert.equal((plan.requests as any[]).filter(r=>[200,202].includes(r.updateBorders?.range.sheetId)&&r.updateBorders?.top?.style==='SOLID_MEDIUM'&&[6,7].includes(r.updateBorders.range.startRowIndex)).length,6);
  const formulas=(plan.requests as any[]).flatMap(r=>{
   const u=r.updateCells;
   return u?[{range:u.range,formula:u.rows?.[0]?.values?.[0]?.userEnteredValue?.formulaValue}]:[];
@@ -90,7 +90,7 @@ test('v1 workbooks upgrade atomically while preserving native chart IDs and filt
  assert.ok(requests.filter(r=>r.updateChartSpec).every(r=>r.updateChartSpec.spec.basicChart.domains[0].domain.sourceRange.sources[0].sheetId===204));
  assert.equal(requests.filter(r=>r.updateDeveloperMetadata).length,1);
  assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
- for(const [id,row,col] of [[200,4,4],[200,5,2],[200,5,5],[202,4,4],[202,16,16],[77,0,0]]){
+ for(const [id,row,col] of [[200,5,2],[200,5,5],[77,0,0]]){
   assert.ok(!requests.some(r=>{
    const range=r.updateCells?.range;
    return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
@@ -108,30 +108,36 @@ test('v2 visual upgrade applies matching report widths and never overwrites filt
  const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY).requests as any[];
  for(const [id,end] of [[200,19],[201,11],[202,19],[203,10]]){
   const columns=requests.map(r=>r.updateDimensionProperties).filter(r=>r?.range.sheetId===id&&r.range.dimension==='COLUMNS'&&r.range.startIndex>0&&r.range.startIndex<end);
-  assert.equal(columns.reduce((width,r)=>width+r.properties.pixelSize,0),1224);
+  assert.equal(columns.reduce((width,r)=>width+r.properties.pixelSize,0),1136);
  }
  const rewrites=requests.filter(r=>r.updateCells?.range.sheetId===201);
  assert.ok(rewrites.every(r=>!JSON.stringify(r).includes('All records')&&!JSON.stringify(r).includes('LKR')));
- for(const [id,row,col] of [[200,4,4],[200,5,2],[200,5,5],[202,4,4],[202,16,16],[77,0,0]]){
+ for(const [id,row,col] of [[200,5,2],[200,5,5],[77,0,0]]){
   assert.ok(!requests.some(r=>{
    const range=r.updateCells?.range;
    return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
   }));
  }
- assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='6'));
+ assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='7'));
  assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
 });
 
-test('v5 Structured Premium upgrade rebuilds owned panels while preserving filters',()=>{
+test('v6 Desktop V2 upgrade matches the measured envelope and safely moves the Dashboard filter',()=>{
  const existing=installed();
  for(const target of [existing,...existing.sheets]){
-  for(const metadata of target.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='5';
+  for(const metadata of target.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='6';
  }
  const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY).requests as any[];
  const unmanaged=requests.flatMap(r=>[r.mergeCells?.range,r.unmergeCells?.range].filter(Boolean));
- assert.ok(unmanaged.every(r=>r.sheetId!==77&&!(r.sheetId===200&&r.startRowIndex<11)&&!(r.sheetId===202&&r.startRowIndex<6)));
+ assert.ok(unmanaged.every(r=>r.sheetId!==77&&!(r.sheetId===200&&r.startRowIndex!==4&&r.startRowIndex<11)&&!(r.sheetId===202&&r.startRowIndex<6)));
+ const move=requests.find(r=>r.copyPaste?.source.sheetId===200);
+ assert.equal(move.copyPaste.source.startColumnIndex,4);
+ assert.equal(move.copyPaste.destination.startColumnIndex,16);
+ assert.equal(move.copyPaste.pasteType,'PASTE_VALUES');
+ assert.equal(requests.filter(r=>r.setDataValidation?.range.sheetId===202&&!r.setDataValidation.rule).length,2);
+ assert.ok(requests.some(r=>r.updateCells?.rows?.[0]?.values?.[0]?.userEnteredValue?.formulaValue?.includes('MAX(TODAY()')));
  const chart=requests.find(r=>r.updateEmbeddedObjectPosition?.objectId===300).updateEmbeddedObjectPosition;
- assert.equal(chart.newPosition.overlayPosition.widthPixels,596);
+ assert.equal(chart.newPosition.overlayPosition.widthPixels,528);
  const breakdown=requests.find(r=>r.updateCells?.rows?.[0]?.values?.[0]?.userEnteredValue?.stringValue==='Remaining Salary Breakdown');
  assert.equal(breakdown.updateCells.range.startRowIndex,18);
  assert.equal(requests.filter(r=>r.updateConditionalFormatRule).length,2);
@@ -140,9 +146,9 @@ test('v5 Structured Premium upgrade rebuilds owned panels while preserving filte
   ['Time','Type','Category','Note','Source','Payment','Amount','Balance','Out of Wallet','Card payment']);
  assert.equal(transactionHeader.updateCells.range.endColumnIndex,11);
  assert.ok(requests.every(r=>!JSON.stringify(r).includes('Transaction Details')&&!JSON.stringify(r).includes('Financial Details')));
- const tracks=requests.filter(r=>r.updateDimensionProperties?.properties.pixelSize===6);
+ const tracks=requests.filter(r=>r.updateDimensionProperties?.properties.pixelSize===7);
  assert.deepEqual(tracks.map(r=>[r.updateDimensionProperties.range.sheetId,r.updateDimensionProperties.range.startIndex]),
-  [[200,16],[200,21],[202,9],[202,14]]);
+  [[200,21],[202,14]]);
 
  const borderRanges=requests.flatMap(r=>r.updateBorders?[r.updateBorders.range]:[]);
  assert.ok(borderRanges.some(r=>r.sheetId===201&&r.startRowIndex>=7));

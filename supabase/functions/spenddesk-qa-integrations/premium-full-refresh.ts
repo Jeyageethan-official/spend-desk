@@ -5,7 +5,7 @@ import {planCalculationRefresh} from './premium-refresh.ts';
 import {transactionsInitialRequests} from './premium-transactions.ts';
 import {lendingInitialRequests} from './premium-lending.ts';
 import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
-import {dashboardDateFormatting,salaryFilterRequests,salaryMonthFormatting} from './premium-filters.ts';
+import {dashboardDateFormatting,dashboardCompactSelector,salaryCurrentPeriod} from './premium-filters.ts';
 import {dashboardKpiBindings} from './premium-bindings.ts';
 import {dashboardCategoryBindings,salaryCategoryBindings,salaryKpiBindings} from './premium-salary-bindings.ts';
 import {premiumPresentationRequests,repairPremiumPresentation,premiumVisualPolish,structuredCardGeometry,nativePremiumTheme,nativeCategoryPanels,upgradePremiumThemeRules,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
@@ -31,8 +31,6 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  const helper=get(204).properties,calc=planCalculationRefresh(w,helper,today);
  grow(204,calc.rowCount,Math.max(calc.columnCount,PRESENTATION_HELPER_COLUMNS));
  requests.push(...calc.requests.filter((r:any)=>!r.updateSheetProperties));
- // Refresh validation choices, not the selected month or year.
- requests.push(...salaryFilterRequests(calc.firstMonth,today).filter(r=>'setDataValidation' in r));
  for(const [id,p,width] of [[201,transactionsInitialRequests(w,syncedAt),13],[203,lendingInitialRequests(w,today,syncedAt),11]] as const){
   const s=get(id),g=s.properties.gridProperties;
   if(g.columnCount!==width)throw Error('report_grid_changed');
@@ -42,11 +40,11 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  }
  // Update header timestamps without touching user selectors or existing formulas.
  requests.push(reportRows(200,2,16,[[localSyncTime(syncedAt)]]),reportRows(202,2,16,[[localSyncTime(syncedAt)]]));
- if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardDateFormatting(),salaryMonthFormatting(),...salaryKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
+ if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardDateFormatting(),...salaryKpiBindings(),...dashboardCategoryBindings(categoryCapacity),...salaryCategoryBindings(categoryCapacity));
  if(version===1)requests.push(...premiumPresentationRequests(book.sheets));
  else if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...repairPremiumPresentation(book.sheets));
  if(version<3)requests.push(...premiumVisualPolish(true,categoryCapacity));
- if(version<PREMIUM_TEMPLATE_VERSION)requests.push(...structuredCardGeometry());
+ if(version<PREMIUM_TEMPLATE_VERSION)requests.push(...structuredCardGeometry(),...dashboardCompactSelector(),...salaryCurrentPeriod());
  if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardKpiBindings(),...nativePremiumTheme(categoryCapacity));
  if(version>1&&version<PREMIUM_TEMPLATE_VERSION)requests.push(...upgradePremiumThemeRules(book.sheets));
  requests.push(...nativeCategoryPanels(categoryCapacity,calc.dashboardCategories,calc.salaryCategories));
