@@ -26,7 +26,7 @@ Deno.serve(async (request) => {
   // the server supplies the authenticated user's short-lived access token.
   if (!url || !['GET', 'POST', 'PUT', 'DELETE'].includes(method) || (body && body.length > 1_000_000)) return json({ error: 'invalid_request' }, 400);
   const access = await googleAccessToken(adminClient(config), user.id, config);
-  if ('error' in access) return json({ error: access.error }, 401);
+  if ('error' in access) return json({ error: access.error }, access.error === 'token_unavailable' ? 503 : 401);
   const response = await fetch(url, { method, headers: { Authorization: `Bearer ${access.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body });
   const responseBody = await response.text();
   return json({ body: responseBody, googleStatus: response.status, contentType: response.headers.get('Content-Type') || 'application/json' }, 200);

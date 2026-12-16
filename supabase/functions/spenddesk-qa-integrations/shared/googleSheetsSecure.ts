@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { Pool } from 'jsr:@db/postgres@^0';
+import { readGoogleTokenRefresh } from '../../_shared/googleTokenRefresh.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -116,15 +117,19 @@ export const googleAccessToken = async (_db: SupabaseClient, userId: string, con
   try {
     refreshToken = await decryptSecret(connection.refresh_token_ciphertext, connection.refresh_token_iv, config.tokenKey);
     const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: config.clientId, client_secret: config.clientSecret, refresh_token: refreshToken });
-    const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: options?.signal });
-    const tokens = await response.json().catch(() => ({}));
-    if (!response.ok || typeof tokens.access_token !== 'string') {
-      if(!options?.readOnly)await withSecureDatabase(config, async (database) => {
-        await database.queryObject`update private.google_sheets_connections set status = 'reconnect_required', updated_at = now() where user_id = ${userId}`;
-      });
-      return { error: 'reconnect_required' as const };
-    }
-    return { token: tokens.access_token as string };
+    const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: options?.signal ?? AbortSignal.timeout(12000) });
+    const result = await readGoogleTokenRefresh(response);
+    if (!('error' in result) || result.error !== 'reconnect_required' || options?.readOnly) return result;
+
+    const { refresh_token_ciphertext, refresh_token_iv } = connection;
+    const updated = await withSecureDatabase(config, async database => (await database.queryObject`
+      update private.google_sheets_connections
+      set status = 'reconnect_required', updated_at = now()
+      where user_id = ${userId} and status = 'connected'
+        and refresh_token_ciphertext = ${refresh_token_ciphertext} and refresh_token_iv = ${refresh_token_iv}
+      returning user_id
+    `).rows.length > 0);
+    return updated ? result : { error: 'token_unavailable' as const };
   } catch {
     return { error: 'token_unavailable' as const };
   } finally {

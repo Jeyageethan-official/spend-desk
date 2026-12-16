@@ -32,4 +32,4 @@ jobs:
           npm exec --offline -- vite build --mode release-rehearsal --outDir dist-rehearsal
           node --test tests/release-entry.test.cjs
       - name: Verify bounded Sheets recovery
-        run: node --import tsx --test tests/release-sheets-retry.test.ts
+        run: node --import tsx --test tests/release-sheets-retry.test.ts tests/google-token-refresh.test.ts

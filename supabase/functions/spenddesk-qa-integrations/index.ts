@@ -347,7 +347,9 @@ Deno.serve(async(req:Request)=>{
       if(old.state!=='ready')return 'review';
       if(!repairPremium&&old.revision===revision)return 'already_synced';
       const preview=buildSheetsPreview(rows(current));if(preview.warnings.length)return 'ledger_review';
-      const access=await token();const locked=await claim('sheets');if(!locked)return 'review';
+      const credential=await googleAccessToken(db,QA_ID,config);
+      if('error' in credential)return credential.error==='token_unavailable'?'retry_required':'unavailable';
+      const access=credential.token;const locked=await claim('sheets');if(!locked)return 'review';
       const id=locked.resource_id;
       if(!id||!/^[A-Za-z0-9_-]{15,}$/.test(id)){await finish('sheets','review',id,locked.revision);return 'review';}
       if(locked.sheet_attached===false){await finish('sheets','ready',id,locked.revision);return 'disabled';}
