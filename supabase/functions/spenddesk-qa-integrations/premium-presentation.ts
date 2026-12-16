@@ -151,13 +151,13 @@ export function nativePremiumTheme(categoryCapacity:number){
  for(const id of [200,202]){
   const row=id===200?7:6;
   requests.push(formatRange(grid(id,0,1000,0,20),{backgroundColor:PALETTE.canvas,borders:{}}),
-   ink(grid(id,4,1000,1,19)),formatRange(grid(id,1,3,1,19),{backgroundColor:PALETTE.brand}),
+   ink(grid(id,4,1000,1,19)),...brandFormatting(PREMIUM_TABS[id===200?0:2]),
    reportRows(id,2,1,[[id===200?'Dashboard':'Salary']]),
    rowHeight(id,3,4,id===200?24:12),rowHeight(id,4,5,id===200?32:34),
    rowHeight(id,5,id===200?7:6,id===200?11:16),
    rowHeight(id,row,row+1,46),rowHeight(id,row+1,row+2,60));
   if(id===200){
-   requests.push(formatRange(grid(id,4,5,16,19),{backgroundColor:PALETTE.surface,horizontalAlignment:'LEFT',padding:cellPadding}),ink(grid(id,4,5,4,5),PALETTE.canvas));
+   requests.push({setDataValidation:{range:grid(id,4,5,1,16)}},formatRange(grid(id,4,5,16,19),{backgroundColor:PALETTE.surface,horizontalAlignment:'LEFT',padding:cellPadding}),ink(grid(id,4,5,4,5),PALETTE.canvas));
   }else{
    requests.push(formatRange(grid(id,4,5,1,4),{textFormat:{fontFamily:'Arial',fontSize:14,bold:true,foregroundColor:PALETTE.brand},horizontalAlignment:'LEFT'}),
     ink(grid(id,4,5,4,10),PALETTE.canvas),ink(grid(id,4,5,16,19),PALETTE.canvas));
@@ -198,7 +198,7 @@ export function nativePremiumTheme(categoryCapacity:number){
   const header=grid(id,row,row+1,left,right);
   requests.push(tableHeader(header),accountingBorders(header));
  }
- requests.push(formatRange(grid(200,24,25,5,7),{horizontalAlignment:'RIGHT'}));
+ requests.push(formatRange(grid(200,24,25,5,7),{horizontalAlignment:'RIGHT'}),numericRange(grid(200,25,25+categoryCapacity,5,7)));
  const history=grid(202,19,31,1,19);
  requests.push(...tableBanding(history),accountingBorders(history),...nativeProgressBars(categoryCapacity));
  for(const [start,end,left,right] of dashboardPanels)requests.push(outline(grid(200,start,end,left,right)));

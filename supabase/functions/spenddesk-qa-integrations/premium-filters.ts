@@ -42,8 +42,8 @@ export const salaryMonthKey='IF(ISNUMBER($E$5),TEXT($E$5,"yyyy-mm"),IF(REGEXMATC
 const currentDate="MAX(TODAY(),'SD Calc v1'!$D$2)";
 export function salaryCurrentPeriod(){
  return [
-  {setDataValidation:{range:grid(202,4,5,4,5)}},
-  {setDataValidation:{range:grid(202,16,17,16,17)}},
+  {setDataValidation:{range:grid(202,4,5,1,19)}},
+  {setDataValidation:{range:grid(202,16,17,16,19)}},
   formula(202,4,4,'=DATE(YEAR('+currentDate+'),MONTH('+currentDate+'),1)'),
   formula(202,4,1,'=TEXT(E5,"mmmm yyyy")'),
   formula(202,16,16,'=YEAR(E5)'),
