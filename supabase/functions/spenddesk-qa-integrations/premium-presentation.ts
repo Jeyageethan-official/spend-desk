@@ -19,7 +19,7 @@ function chart(id:number){
     domains:[{domain:source(start)}],series:[{series:source(start+1),targetAxis:'LEFT_AXIS',colorStyle:{rgbColor:PALETTE.progress}}],
     axis:[{position:'BOTTOM_AXIS'},{position:'LEFT_AXIS',title:'LKR'}]}},
   position:{overlayPosition:{anchorCell:{sheetId:id,rowIndex:salary?40:24,columnIndex:salary?1:10},
-   offsetXPixels:4,offsetYPixels:4,widthPixels:salary?1216:568,heightPixels:salary?331:245}}
+   offsetXPixels:4,offsetYPixels:4,widthPixels:salary?1216:568,heightPixels:salary?331:200}}
  };
 }
 function chartRequests(id:number,sheets?:PresentationSheet[],correctedSource=false){
