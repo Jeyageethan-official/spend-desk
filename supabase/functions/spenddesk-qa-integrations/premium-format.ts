@@ -1,7 +1,7 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
 export const PREMIUM_TEMPLATE_VERSION=3;
 export const PREMIUM_TABS=[
- {title:'Dashboard',sheetId:200,widths:[24,...Array(13).fill(72),66,66,66,66,24,24]},
+ {title:'Dashboard',sheetId:200,widths:[24,...Array(13).fill(72),50,50,78,86,24,24]},
  {title:'Transactions',sheetId:201,widths:[24,72,112,122,235,111,105,119,116,116,116,24,24]},
  {title:'Salary',sheetId:202,widths:[24,...Array(18).fill(68),24]},
  {title:'Lend & Borrow',sheetId:203,widths:[24,140,110,158,130,139,139,132,150,126,24]},
