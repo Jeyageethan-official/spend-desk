@@ -77,7 +77,6 @@ export function salaryInitialRequests(w:{transactions:Transaction[];lendItems:Le
  requests.push({addConditionalFormatRule:{index:0,rule:{ranges:[grid(id,19,31,1,19)],booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:'=AND($B20<>"",'+salaryMonthKey+'=TEXT(DATE(VALUE($Q$17),32-ROW(),1),"yyyy-mm"))'}]},format:{backgroundColor:PALETTE.group}}}}});
  heading(33,1,18,'Annual Salary Summary');
  ([['Total salary received',p.total],['Average monthly salary',p.average],['Highest monthly salary',p.highest]] as const).forEach(([label,n],i)=>{const c=1+i*6;requests.push(formatRange(grid(id,35,37,c,c+6),{backgroundColor:PALETTE.surface}));block(35,c,6,label);amount(36,c,6,n,PALETTE.green,18);});
- block(37,1,18,'Average based on months with salary received.');
  heading(39,1,18,'Monthly Salary Trend');
  // Numeric chart source, one row per calendar month; missing future months remain blank.
  for(let i=0;i<12;i++){const m=p.history.find(x=>Number(x.month.slice(5))===i+1);requests.push(reportRows(id,41+i,1,[[names[i],m?.earned??null]]));}

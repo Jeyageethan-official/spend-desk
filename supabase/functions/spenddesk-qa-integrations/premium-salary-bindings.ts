@@ -92,8 +92,8 @@ export function dashboardCategoryBindings(slots:number){
  const q='QUERY(FILTER({'+name+','+amount+'},'+date+'>='+start+','+date+'<='+end+','+name+'<>""),"select Col1,sum(Col2) group by Col1 order by sum(Col2) desc,Col1 asc label sum(Col2) \'\'",0)';
  for(let i=0;i<slots;i++){
   const r=25+i;
-  for(const [c,n] of [[1,1],[5,2]] as const)requests.push(formula(200,r,c,'=IF('+valid+',IFERROR(INDEX('+q+','+(i+1)+','+n+'),""),NA())'));
-  requests.push(formula(200,r,7,slimProgressFormula('F'+(r+1),'MAX(1,$N$9)')));
+  for(const [c,n] of [[1,1],[4,2]] as const)requests.push(formula(200,r,c,'=IF('+valid+',IFERROR(INDEX('+q+','+(i+1)+','+n+'),""),NA())'));
+  requests.push(formula(200,r,7,slimProgressFormula('E'+(r+1),'MAX(1,$N$9)')));
  }
  checkRequestBudget(requests);return requests;
 }

@@ -51,7 +51,7 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  // Replace only the initial category regions, preserving all neighbouring panels.
  const slots=PREMIUM_CATEGORY_CAPACITY;
  if(new Set(w.transactions.map(t=>t.category||'Other')).size>slots)throw Error('category_capacity_upgrade_required');
- for(const [id,start,cols] of [[200,25,[1,5,7,9]],[202,56,[10,15,17,19]]] as const){
+ for(const [id,start,cols] of [[200,25,[1,4,7,9]],[202,56,[10,15,17,19]]] as const){
   const count=slots;
   const range=grid(id,start,start+count,cols[0],cols[cols.length-1]);
   requests.push({unmergeCells:{range}},{updateCells:{range,rows:[],fields:'userEnteredValue'}});

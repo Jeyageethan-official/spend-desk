@@ -75,7 +75,7 @@ export function premiumVisualPolish(firstApplication:boolean,categoryCapacity:nu
  for(const [left,right] of [[6,9],[15,19]])requests.push(numericRange(grid(200,13,17,left,right)));
  requests.push(formatRange(grid(200,13,17,1,6),{horizontalAlignment:'LEFT',padding:cellPadding}),
   formatRange(grid(200,13,17,10,15),{horizontalAlignment:'LEFT',padding:cellPadding}),
-  formatRange(grid(200,24,25,5,7),{horizontalAlignment:'RIGHT',padding:cellPadding}),
+  formatRange(grid(200,24,25,4,7),{horizontalAlignment:'RIGHT',padding:cellPadding}),
   formatRange(grid(202,16,17,16,19),{backgroundColor:PALETTE.surface,horizontalAlignment:'CENTER',padding:cellPadding}),
   rowHeight(202,18,19,34),formatRange(grid(202,18,19,7,19),{horizontalAlignment:'RIGHT',padding:cellPadding}),
   numericRange(grid(202,19,31,7,19)),
@@ -84,7 +84,7 @@ export function premiumVisualPolish(firstApplication:boolean,categoryCapacity:nu
   formatRange(grid(202,56,60,1,4),{horizontalAlignment:'LEFT',padding:cellPadding}),
   formatRange(grid(202,56,56+categoryCapacity,10,15),{horizontalAlignment:'LEFT',padding:cellPadding}),
   numericRange(grid(202,56,60,6,9)),numericRange(grid(202,56,56+categoryCapacity,15,17)),
-  numericRange(grid(200,25,25+categoryCapacity,5,7)));
+  numericRange(grid(200,25,25+categoryCapacity,4,7)));
  for(const [id,start,end,left,right] of [[200,25,25+categoryCapacity,7,9],[202,56,58,4,6],[202,56,56+categoryCapacity,17,19]]){
   const range=grid(id,start,end,left,right);
   const track=id===202&&left===4;
@@ -138,7 +138,7 @@ export function structuredCardGeometry(){
  block(19,1,9,'Salary Cash');block(19,10,19,'Salary in Bank');
  block(20,1,9);block(20,10,19);block(21,1,19);
  block(23,1,9,'Spending by Category');block(23,10,19,'Spending by Weekday');
- block(24,1,5,'Category');block(24,5,7,'Amount');block(24,7,9,'Spending');
+ block(24,1,4,'Category');block(24,4,7,'Amount');block(24,7,9,'Spending');
  const salaryCard=grid(202,6,8,13,19);
  requests.push({unmergeCells:{range:salaryCard}},merge(grid(202,6,7,13,19)),merge(grid(202,7,8,13,19)));
  return requests;
@@ -189,7 +189,7 @@ export function nativePremiumTheme(categoryCapacity:number){
  for(const [id,rows] of [[200,[11,18,23]],[202,[10,16,33,39,54]]] as const){
   for(const row of rows)requests.push(rowHeight(id,row,row+1,PANEL_HEADING_HEIGHT));
  }
- for(const [first,last,height] of [[8,9,16],[11,12,12],[12,13,38],[13,14,45],[15,16,28],[18,31,34],[31,33,14],[34,35,8],[35,36,27],[36,37,32],[37,38,17],[38,39,28],[40,52,25],[52,53,28],[53,54,28],[55,56,9]]){
+ for(const [first,last,height] of [[8,9,16],[11,12,12],[12,13,38],[13,14,45],[15,16,28],[18,31,34],[31,33,14],[34,35,8],[35,36,27],[36,37,41],[37,38,8],[38,39,28],[40,52,25],[52,53,28],[53,54,28],[55,56,9]]){
   requests.push(rowHeight(202,first,last,height));
  }
  requests.push(formatRange(grid(202,16,17,16,19),{backgroundColor:PALETTE.heading}),ink(grid(202,16,17,16,19),PALETTE.heading),
@@ -199,7 +199,10 @@ export function nativePremiumTheme(categoryCapacity:number){
   const header=grid(id,row,row+1,left,right);
   requests.push(tableHeader(header),accountingBorders(header));
  }
- requests.push(formatRange(grid(200,24,25,5,7),{horizontalAlignment:'RIGHT'}),numericRange(grid(200,25,25+categoryCapacity,5,7)));
+ requests.push(formatRange(grid(200,24,25,4,7),{horizontalAlignment:'RIGHT'}),numericRange(grid(200,25,25+categoryCapacity,4,7)));
+ for(const col of [7,13]){
+  requests.push({updateBorders:{range:grid(202,34,38,col,col+6),left:{style:'SOLID',colorStyle:{rgbColor:PALETTE.border}}}});
+ }
  const history=grid(202,19,31,1,19);
  requests.push(formatRange(grid(202,18,19,7,19),{horizontalAlignment:'RIGHT'}),
   numericRange(grid(202,19,31,7,19)),
@@ -212,7 +215,14 @@ export function nativePremiumTheme(categoryCapacity:number){
 }
 export function nativeCategoryPanels(capacity:number,dashboardCategories:number,salaryCategories:number){
  const requests:unknown[]=[];
- const dashboardEnd=Math.max(31,25+dashboardCategories);
+ const populated=Math.max(1,dashboardCategories);
+ const spare=Math.max(0,6-populated);
+ const dashboardEnd=25+populated+spare;
+ requests.push(rowHeight(200,25,25+populated,28));
+ if(spare){
+  const compact=Math.max(8,Math.floor((108-populated*28)/spare));
+  requests.push(rowHeight(200,25+populated,dashboardEnd,compact));
+ }
  for(const [id,head,first,left,right,end,count] of [
   [200,23,25,1,9,dashboardEnd,dashboardCategories],[202,54,56,10,19,Math.max(58,56+salaryCategories),salaryCategories]
  ]){
