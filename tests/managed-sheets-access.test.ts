@@ -83,3 +83,13 @@ test('backup trash accepts only owner-scoped version and confirmation in product
   assert.equal(managedSheetsAction({...request,resourceId:'foreign'},true),false);
   assert.equal(managedSheetsAction({...request,userId:'foreign'},true),false);
 });
+
+
+test('explicit production spreadsheet replacement and trash reject arbitrary target fields',()=>{
+ const req={action:'sheets_setup',title:'New SpendDesk',replace:true,expectedResource:null};
+ assert.equal(managedSheetsAction(req),false);assert.equal(managedSheetsAction(req,true),true);
+ assert.equal(managedSheetsAction({...req,spreadsheetId:'foreign'},true),false);
+ const trash={action:'sheets_trash',expectedResource:'known_sheet_id',confirm:true};
+ assert.equal(managedSheetsAction(trash),false);assert.equal(managedSheetsAction(trash,true),true);
+ assert.equal(managedSheetsAction({...trash,userId:'foreign'},true),false);
+});

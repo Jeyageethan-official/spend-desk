@@ -766,24 +766,17 @@ async function start() {
       const createSheetLabel=managedSheets?'Create managed spreadsheet':'Create QA spreadsheet';
       addTool(createSheetLabel,async()=>{
         requireClean();
-        const legacy=productionDelivery&&stageRemoteBase?.remote?.activeSheet;
-        if(legacy){
-          const state=await refreshDelivery();
-          if(!state.sheets.available){
-            const expectedHash=stageBaseHash!;
-            if(!await confirmStageAction({title:'Upgrade spreadsheet?',message:'Keep your current spreadsheet and add Premium reports. Conflicting tabs will be archived, not deleted. Close older SpendDesk tabs first.',confirmLabel:'Upgrade'}))return;
-            requireClean();if(stageBaseHash!==expectedHash)throw Error('Cloud changed');
-            const v=await deliveryInvoke('sheets_adopt_legacy',{expectedHash,confirm:true});
-            if(v.configured!==true)throw Error('Spreadsheet upgrade not confirmed');
-            showSheetLink(v.url);await refreshDelivery();return 'Existing spreadsheet upgraded.';
-          }
-        }
         const state=await refreshDelivery();
+        if(productionDelivery){
+          const title=await askSpreadsheetName();if(title===null)return;
+          if(state.sheets.available&&!await confirmStageAction({title:'Use new spreadsheet?',message:'The new spreadsheet will become active. Your previous file stays in Google Drive.',confirmLabel:'Create'}))return;
+          requireClean();const expectedResource=state.sheets.url?new URL(state.sheets.url).pathname.split('/')[3]:null;
+          const v=await sheetsInvoke('sheets_setup',{title,replace:true,expectedResource});
+          if(v.configured!==true)throw Error('Creation not confirmed');
+          showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet created.';
+        }
         if(state.sheets.available){if(state.sheets.url)showSheetLink(state.sheets.url);return 'Existing spreadsheet is ready.';}
-        const title=productionDelivery?await askSpreadsheetName():undefined;
-        if(title===null)return;
-        requireClean();
-        const v=await sheetsInvoke('sheets_setup',title===undefined?{}:{title});showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';
+        requireClean();const v=await sheetsInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';
       });
       addTool('Sync Sheets now',async()=>{requireClean();const v=await sheetsInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
       if(showDiagnostics){
@@ -888,6 +881,13 @@ async function start() {
       };
       addTool('Link managed spreadsheet',async()=>setSheetAttachment(true));
       addTool('Unlink managed spreadsheet',async()=>setSheetAttachment(false));
+      if(productionDelivery)addTool('Delete spreadsheet',async()=>{
+        requireClean();const state=await refreshDelivery();if(!state.sheets.url)throw Error('No spreadsheet selected');
+        const expectedResource=new URL(state.sheets.url).pathname.split('/')[3];
+        if(!await confirmStageAction({title:'Delete spreadsheet?',message:'Move this spreadsheet to Google Drive Trash. Your SpendDesk records stay safe.',confirmLabel:'Move to trash',destructive:true}))return;
+        requireClean();const result=await sheetsInvoke('sheets_trash',{expectedResource,confirm:true});
+        if(result.trashed!==true)throw Error('Trash not confirmed');await refreshDelivery();return 'Spreadsheet moved to trash.';
+      });
       addTool('Save spreadsheet name',async()=>{
         const name=roots.integrations.querySelector<HTMLInputElement>('#c1name')?.value.trim();
         if(!name)throw Error('Enter a spreadsheet name');
@@ -1106,6 +1106,7 @@ async function start() {
           if(action==='openSheet'&&!sheetLink.hidden){stop(event);window.open(sheetLink.href,'_blank','noopener,noreferrer');return;}
           if(actions[action]){stop(event);openTool(actions[action],b);return;}
         }
+        if(action==='deleteSheet'&&productionDelivery){stop(event);openTool('Delete spreadsheet',b);return;}
         if(action==='trashBackup'&&productionDelivery){stop(event);openTool('Move backup to trash',b);return;}
         if(!canUseFullDelivery){
           if(readOnlySettingsAction('integrations',action,b.dataset.version,b.dataset.filter)==='navigate')return;

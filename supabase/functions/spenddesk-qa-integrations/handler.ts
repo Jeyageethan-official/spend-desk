@@ -357,16 +357,20 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
     }
     if(body.action==='sheets_setup'){
       if(body.title!==undefined&&(!productionDelivery||!validManagedTitle(body.title)))return reply({error:'invalid_sheet_title'},400);
+      const replacing=productionDelivery&&body.replace===true;
+      if(body.replace!==undefined&&(!replacing||!validManagedTitle(body.title)||(body.expectedResource!==null&&(typeof body.expectedResource!=='string'||!/^[A-Za-z0-9_-]{15,}$/.test(body.expectedResource)))))return reply({error:'invalid_sheet_replacement'},400);
       const createTitle=typeof body.title==='string'?body.title.trim():mirrorTitle;
       const old=await get('sheets');if(managed&&old?.state==='review')return reply({error:'delivery_needs_review'},409);
       // Never silently create a replacement workbook for an existing legacy link.
-      if(managed&&!pilot&&!old?.resource_id){
+      if(managed&&!pilot&&!old?.resource_id&&!replacing){
         const current=await read();
         if(current?.activeSheet!=null)return reply({error:'legacy_sheet_adoption_required'},409);
       }
-      if(old?.resource_id)return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+old.resource_id+'/edit'});
+      if(replacing&&(old?.resource_id??null)!==body.expectedResource)return reply({error:'sheet_selection_changed'},409);
+      if(!replacing&&old?.resource_id)return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+old.resource_id+'/edit'});
       const access=await token();const locked=await claim('sheets');if(!locked)return reply({error:'delivery_needs_review'},409);
-      if(locked.resource_id){await finish('sheets','ready',locked.resource_id,locked.revision);return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+locked.resource_id+'/edit'});}
+      if(replacing&&(locked.resource_id??null)!==body.expectedResource){await finish('sheets','ready',locked.resource_id,locked.revision);return reply({error:'sheet_selection_changed'},409);}
+      if(!replacing&&locked.resource_id){await finish('sheets','ready',locked.resource_id,locked.revision);return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+locked.resource_id+'/edit'});}
       let resource:string|null=null;
       try{
         const made=await googleJson('https://sheets.googleapis.com/v4/spreadsheets',access,'POST',{properties:{title:createTitle},sheets:MIRROR_TABS.map((title,i)=>({properties:{title,sheetId:100+i,gridProperties:{rowCount:1000,columnCount:30}}}))});
@@ -386,10 +390,35 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
           revision=current===null?null:await hash(current);
         }
         if(body.title!==undefined){
-          await lockedGoogle(async c=>{await c.queryObject`update private.spenddesk_qa_delivery set sheet_title=${createTitle},state='ready',resource_id=${id},revision=${revision},confirmed_at=case when ${revision!==null} then now() else confirmed_at end,updated_at=now() where user_id=${userId} and kind=${sheetsKind} and state='busy'`;});
+          await lockedGoogle(async c=>{await c.queryObject`update private.spenddesk_qa_delivery set sheet_title=${createTitle},sheet_attached=true,state='ready',resource_id=${id},revision=${revision},confirmed_at=case when ${revision!==null} then now() else null end,updated_at=now() where user_id=${userId} and kind=${sheetsKind} and state='busy'`;});
         }else await finish('sheets','ready',id,revision,revision!==null);
         return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+id+'/edit'});
-      }catch{await finish('sheets','review',resource,null);return reply({error:'sheet_creation_unconfirmed'},409);}
+      }catch{await finish('sheets','review',replacing?(locked.resource_id??resource):resource,replacing?locked.revision:null);return reply({error:'sheet_creation_unconfirmed'},409);}
+    }
+    if(body.action==='sheets_trash'){
+      if(!productionDelivery||body.confirm!==true||typeof body.expectedResource!=='string'||!/^[A-Za-z0-9_-]{15,}$/.test(body.expectedResource))return reply({error:'invalid_sheet_selection'},400);
+      const existing=await get('sheets');
+      if(existing?.resource_id!==body.expectedResource||existing.state!=='ready')return reply({error:'sheet_selection_changed'},409);
+      const access=await token(),locked=await claim('sheets');
+      if(!locked)return reply({error:'delivery_needs_review'},409);
+      const id=locked.resource_id;
+      if(!id||id!==body.expectedResource){await finish('sheets','ready',id,locked.revision);return reply({error:'sheet_selection_changed'},409);}
+      let attempted=false;
+      try{
+        const conflict=await lockedGoogle(async c=>(await c.queryObject<{conflict:boolean}>`select exists(select 1 from private.spenddesk_qa_delivery where resource_id=${id} and user_id<>${userId} and kind in ('sheets','managed_sheets_pilot')) or exists(select 1 from public.user_workspaces where user_id<>${userId} and workspace->'activeSheet'->>'id'=${id}) as conflict`).rows[0]?.conflict);
+        if(conflict!==false)throw Error('sheet_shared_with_other_account');
+        const fileUrl='https://www.googleapis.com/drive/v3/files/'+id;
+        const file=await googleJson(fileUrl+'?fields=id,ownedByMe,trashed,mimeType,capabilities(canTrash)',access);
+        if(file.id!==id||file.ownedByMe!==true||file.trashed!==false||file.mimeType!=='application/vnd.google-apps.spreadsheet'||file.capabilities?.canTrash!==true)throw Error('sheet_not_owned');
+        const book=await googleJson('https://sheets.googleapis.com/v4/spreadsheets/'+id+'?fields='+encodeURIComponent(premiumFields),access);
+        assertPremiumOwnership(book,id,await premiumIdentity(id));
+        attempted=true;
+        await googleJson(fileUrl+'?fields=id,trashed',access,'PATCH',{trashed:true});
+        const result=await googleJson(fileUrl+'?fields=id,trashed',access);
+        if(result.id!==id||result.trashed!==true)throw Error('trash_not_confirmed');
+        await lockedGoogle(async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state='ready',resource_id=null,revision=null,confirmed_at=null,auto_enabled=false,sheet_attached=false,updated_at=now() where user_id=${userId} and kind=${sheetsKind} and resource_id=${id} and state='busy'`;});
+        return reply({trashed:true});
+      }catch{await finish('sheets',attempted?'review':'ready',id,locked.revision);return reply({error:'sheet_trash_unconfirmed'},409);}
     }
     if(body.action==='sheets_attachment'){
       if(typeof body.attached!=='boolean')return reply({error:'invalid_sheet_attachment'},400);
@@ -442,7 +471,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       const old=await get('sheets');
       if(!old?.resource_id||old.sheet_attached===false||(automatic&&!old.auto_enabled))return 'disabled';
       if(old.state!=='ready')return 'review';
-      if(!repairPremium&&old.revision===revision)return 'already_synced';
+      if(!repairPremium&&old.revision===revision&&(!productionDelivery||automatic))return 'already_synced';
       const preview=buildSheetsPreview(rows(current));if(preview.warnings.length)return 'ledger_review';
       const credential=await sheetCredential();
       if('error' in credential)return credential.error==='token_unavailable'?'retry_required':'unavailable';
@@ -450,12 +479,13 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       const id=locked.resource_id;
       if(!id||!/^[A-Za-z0-9_-]{15,}$/.test(id)){await finish('sheets','review',id,locked.revision);return 'review';}
       if(locked.sheet_attached===false){await finish('sheets','ready',id,locked.revision);return 'disabled';}
-      if(!repairPremium&&locked.revision===revision){await finish('sheets','ready',id,revision);return 'already_synced';}
+      if(!repairPremium&&locked.revision===revision&&(!productionDelivery||automatic)){await finish('sheets','ready',id,revision);return 'already_synced';}
       try{
         const actual=await read();if(await hash(actual)!==revision){await finish('sheets','ready',id,locked.revision);return 'cloud_changed';}
         if(automatic&&!locked.auto_enabled){await finish('sheets','ready',id,locked.revision);return 'disabled';}
         const endpoint='https://sheets.googleapis.com/v4/spreadsheets/'+id;
         const sheet=await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access);
+        if(productionDelivery&&!repairPremium&&locked.revision===revision&&assertPremiumOwnership(sheet,id,await premiumIdentity(id)).version===PREMIUM_TEMPLATE_VERSION){await finish('sheets','ready',id,revision);return 'already_synced';}
         let premium=managed;
         if(!managed)try{assertPremiumInstallAvailable(sheet,id);}catch{premium=true;}
         if(repairPremium&&!premium){await finish('sheets','ready',id,locked.revision);return 'not_installed';}

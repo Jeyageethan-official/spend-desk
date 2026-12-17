@@ -17,6 +17,7 @@ const actions = {
 // Additional delivery operations require a separately enabled production gate.
 const productionDeliveryActions = {
   sheets_adopt_legacy: ['expectedHash', 'confirm'],
+  sheets_trash: ['expectedResource','confirm'],
   google_account: ['revision'],
   google_disconnect: ['confirm'],
   drive_upload: ['expectedHash', 'backup', 'automatic'],
@@ -53,7 +54,7 @@ export function managedSheetsOwner(value: unknown): { id: string; email: string 
 export function managedSheetsAction(value: Record<string, unknown>, productionDelivery = false): boolean {
   const action = value.action;
   if (typeof action !== 'string') return false;
-  if(action==='sheets_setup'&&Object.hasOwn(value,'title'))return productionDelivery&&Object.keys(value).every(key=>key==='action'||key==='title');
+  if(action==='sheets_setup'&&Object.hasOwn(value,'title'))return productionDelivery&&Object.keys(value).every(key=>['action','title','replace','expectedResource'].includes(key))&&(!Object.hasOwn(value,'replace')&&!Object.hasOwn(value,'expectedResource')||value.replace===true&&Object.hasOwn(value,'expectedResource'));
   const fields: readonly string[] | undefined = Object.hasOwn(actions, action)
     ? actions[action as keyof typeof actions]
     : productionDelivery && Object.hasOwn(productionDeliveryActions, action)
