@@ -221,6 +221,7 @@ async function start() {
   let journal:StageOfflineJournal|undefined;
   let releaseLock:(()=>void)|undefined;
   let stopRemote:(()=>void)|undefined;
+  let retryCleanRemote:(()=>void)|undefined;
   let stageRemote:RemoteNotice='checking';
   let remoteChanged=false;
   let stageOwner:Parameters<typeof watchStageRemote>[0]|undefined;
@@ -667,7 +668,10 @@ async function start() {
       if(stageInvalidated)return;
       // Only adopt a verified remote snapshot if no local draft or write is outstanding.
       // A competing edit retains the journal and continues to require review.
-      const canAdopt=productionDelivery&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&mayAdoptRemote({hasDraft:journal.hasDraft,conflict:journal.conflict||saveConflict,writing:saveBusy||saveUncertain||signOutBusy,online:navigator.onLine,editing:document.documentElement.classList.contains('sd-shell-modal-active')||!!document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')});
+      const local=engine.store.getState().workspace;
+      const confirmedDraft=Boolean(status==='changed'&&snapshot?.remote&&local&&journal?.hasDraft&&saveUncertain&&!saveBusy&&!signOutBusy&&sameSnapshot(local.transactions,snapshot.workspace.transactions)&&sameSnapshot(local.lendItems,snapshot.workspace.lendItems));
+      const editing=document.documentElement.classList.contains('sd-shell-modal-active')||!!document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])');
+      const canAdopt=productionDelivery&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&(confirmedDraft?!editing:mayAdoptRemote({hasDraft:journal.hasDraft,conflict:journal.conflict,writing:saveBusy||saveUncertain||signOutBusy,online:navigator.onLine,editing}));
       if(canAdopt&&snapshot&&stageRemoteBase&&stageOwner){
         try{
           const nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,localStorage);
@@ -675,7 +679,7 @@ async function start() {
           const nextSave=new StagePersistence(stageOwner,snapshot.remote,validatedWorkspaceCandidateTransport(candidateEndpoint));
           journal=nextJournal;workspaceSave=nextSave;stageBaseHash=snapshot.hash;
           stageRemoteBase={...stageRemoteBase,remote:snapshot.remote,workspace:snapshot.workspace};
-          remoteChanged=false;stageRemote='current';lastVerifiedAt=Date.now();
+          remoteChanged=false;saveConflict=false;saveUncertain=false;stageRemote='current';lastVerifiedAt=Date.now();
           engine.workspace.initializeDraft(stageOwner,snapshot.workspace,snapshot.remote);
           engine.workspace.setStageJournal(w=>journal!.save(w));
           renderStageNotice();resolveRemoteCheck?.('current');
@@ -683,9 +687,17 @@ async function start() {
           startRemoteWatch();return;
         }catch{/* Preserve local state if the verified snapshot cannot safely be adopted. */}
       }
-      stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current'){remoteChanged=false;lastVerifiedAt=Date.now();}
+      stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current'){remoteChanged=false;lastVerifiedAt=Date.now();if(!journal?.hasDraft&&!journal?.conflict&&!saveBusy&&!saveUncertain&&!signOutBusy)saveConflict=false;}
       renderStageNotice();if(status!=='checking')resolveRemoteCheck?.(status);
     });};
+    // A form open during a remote change must not permanently strand a clean
+    // workspace. Recheck once after its overlay closes; never overwrite a draft.
+    let cleanRecoveryRequested=false;
+    retryCleanRemote=()=>{
+      if(!draft||stageInvalidated||!remoteChanged||journal?.hasDraft||journal?.conflict||saveBusy||saveUncertain||signOutBusy||!navigator.onLine){cleanRecoveryRequested=false;return;}
+      if(document.documentElement.classList.contains('sd-shell-modal-active')||document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')){cleanRecoveryRequested=false;return;}
+      if(!cleanRecoveryRequested){cleanRecoveryRequested=true;startRemoteWatch();}
+    };
     if(draft){bar.append(cloudSave,exportButton,discard,reload);engine.store.subscribe(renderStageNotice);
       startRemoteWatch();
       window.addEventListener('pagehide',()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();},{once:true});
@@ -1391,7 +1403,7 @@ async function start() {
   const syncModalChrome = createShellOverlaySynchronizer(shell, () => roots[active]);
   syncShellModalChrome = syncModalChrome;
   let modalFrame=0;
-  const scheduleModalChrome=()=>{if(!modalFrame)modalFrame=requestAnimationFrame(()=>{modalFrame=0;syncModalChrome();});};
+  const scheduleModalChrome=()=>{if(!modalFrame)modalFrame=requestAnimationFrame(()=>{modalFrame=0;syncModalChrome();retryCleanRemote?.();});};
   const modalObserver = new MutationObserver(changes=>{const root=roots[active];if(changes.some(change=>root.contains(change.target)))scheduleModalChrome();});
   Object.values(roots).forEach(root => {
     modalObserver.observe(root, {
