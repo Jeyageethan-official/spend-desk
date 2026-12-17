@@ -235,10 +235,11 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const allPeople=()=>[...new Map([...savedPeople(),...bridge.getRows().map(r=>({name:r.name,phone:r.phone}))].filter(p=>p.name.trim()).map(p=>[personKey(p),p])).values()];
   const createPerson=()=>{
     if(engine.workspace.isStageWorkspace()&&!engine.workspace.isStageDraft())return;
+    if(document.querySelector('.sd-create-person[open]'))return;
     const scope=engine.workspace.getScope();
-    const dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-create-person';
-    dialog.innerHTML='<form><h3>Create person</h3><label>Name<input name="personName" required maxlength="100" autocomplete="name"></label><label>Phone (optional)<input name="personPhone" type="tel" maxlength="40" autocomplete="tel"></label><div class="sd-p2-confirm-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="is-primary">Save person</button></div></form>';
-    document.body.append(dialog);const close=()=>{dialog.close();dialog.remove();};
+    const dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-create-person sd-sheet-name';dialog.setAttribute('aria-labelledby','sd-create-person-title');
+    dialog.innerHTML='<form><h3 id="sd-create-person-title">Create person</h3><label>Name<input name="personName" required maxlength="100" autocomplete="name"></label><label>Phone (optional)<input name="personPhone" type="tel" maxlength="40" autocomplete="tel"></label><div class="sd-p2-confirm-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="is-primary">Save person</button></div></form>';
+    document.body.append(dialog);const close=()=>{finishModalExit(dialog,()=>{dialog.close();dialog.remove();});};
     dialog.querySelector('[data-cancel]')?.addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
     dialog.querySelector('form')!.addEventListener('submit',e=>{e.preventDefault();if(scope!==engine.workspace.getScope()){close();return;}const f=new FormData(dialog.querySelector('form')!);const person={name:String(f.get('personName')||'').trim(),phone:String(f.get('personPhone')||'').trim()};if(!person.name)return;if(allPeople().some(p=>personKey(p)===personKey(person))){notify('Person already exists',false);return;}try{localStorage.setItem(peopleKey(),JSON.stringify([...savedPeople(),person]));close();notify('Person saved');}catch{notify('Unable to save person',false);}});
     try{dialog.showModal();}catch{dialog.remove();}
@@ -268,6 +269,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     // Let the immutable L7 handler switch its preview device/theme first,
     // then decorate its newly rendered shell on the following turn.
     if (target.closest('[data-device],[data-theme]')) window.setTimeout(() => { decorateCompletedNavigation(root); decorateHeader(); }, 0);
+    if(target.closest('[data-create-person]')){stop(event);createPerson();return;}
     const customDate = target.closest<HTMLElement>('.datebar');
     if (target.closest('[data-pop="calendar"],.datebar')) {
       stop(event); const range = bridge.getDateRange();
@@ -482,14 +484,15 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     list.replaceChildren(frag);
   };
   const decorateNames=()=>{const form=root.querySelector<HTMLElement>('#f6form');const date=form?.querySelector<HTMLInputElement>('[name=date]');if(date&&!date.dataset.globalDate){date.dataset.globalDate='true';if(workspaceDate())date.value=workspaceDate()!;}const input=form?.querySelector<HTMLInputElement>('[name=name]');if(!form||!input||form.querySelector('.sd-name-suggestions'))return;const box=document.createElement('div');box.className='sd-name-suggestions';box.hidden=true;input.after(box);const refresh=()=>{const q=input.value.trim().toLocaleLowerCase();const names=new Map<string,{name:string;phone:string}>();for(const r of allPeople()){const name=r.name.trim();if(name&&name.toLocaleLowerCase().includes(q))names.set(personKey(r),{name,phone:r.phone});}box.replaceChildren();for(const r of [...names.values()].slice(0,5)){const b=document.createElement('button');b.type='button';b.textContent=r.name+(r.phone?' · '+r.phone:'');b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=r.name;const phone=form.querySelector<HTMLInputElement>('[name=phone]');if(phone)phone.value=r.phone;box.hidden=true;input.dispatchEvent(new Event('change',{bubbles:true}));};box.append(b);}box.hidden=box.childElementCount===0;};input.addEventListener('input',refresh);input.addEventListener('focus',refresh);input.addEventListener('blur',()=>setTimeout(()=>{if(!box.contains(document.activeElement))box.hidden=true;},120));};
+  const decoratePersonAction=()=>{const date=root.querySelector<HTMLElement>('.datebar');if(!date||date.parentElement?.querySelector('[data-create-person]'))return;const b=document.createElement('button');b.type='button';b.dataset.createPerson='true';b.className='sd-create-person-action';b.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Create person</span>';date.after(b);date.parentElement?.classList.add('sd-person-date-actions');};
   const navigationObserver = new MutationObserver(() => {
-    decorateGroups();decorateNames();
+    decorateGroups();decorateNames();decoratePersonAction();
     decorateCompletedNavigation(root);
     installLendingDeletionAction();
     const panel = root.querySelector<HTMLElement>('.panel:has(.toolbar)');
     if (panel && options.persistentShell && (selectionMode ? !panel.querySelector('.sd-lending-selection-head') || Boolean(panel.querySelector('.entry:not(.sd-lending-selection-row)')) : Boolean(panel.querySelector('[data-sd-lend-selection="start"]')))) renderBulkSelection();
   });
-  navigationObserver.observe(root, { childList: true, subtree: true });decorateGroups();decorateNames();
+  navigationObserver.observe(root, { childList: true, subtree: true });decorateGroups();decorateNames();decoratePersonAction();
   const dispose = () => { window.clearTimeout(selectionPressTimer); abort.abort(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
