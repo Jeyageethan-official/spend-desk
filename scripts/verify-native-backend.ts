@@ -231,7 +231,8 @@ check('B2.1 Telegram preference validation only accepts one allowed typed field'
 check('Integration switches verify saved state without opening confirmation dialogs',
   !["title:'Include financial amounts?'", "title:'Enable transaction alerts?'", "title:'Enable automatic sync?'"].some(text=>a44Runtime.includes(text))&&
   a44Runtime.includes("qaInvoke('telegram_preferences',{patch})")&&a44Runtime.includes('verified.telegram.amounts!==patch.amounts')&&
-  a44Runtime.includes("qaInvoke('sheets_auto',{enabled})"));
+  a44Runtime.includes("sheetsInvoke('sheets_auto',{enabled})")&&
+  a44Runtime.includes("result.enabled!==enabled||(await refreshDelivery()).sheets.auto!==enabled"));
 console.log('All '+checks+' native backend regression checks passed. No external requests were made.');
 
 check('Phase 2 lets read-only QA open verified backup details without granting restore',
