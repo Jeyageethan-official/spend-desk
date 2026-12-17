@@ -1,4 +1,6 @@
 import { workspaceDate } from './selected-workspace-date';
+import { evaluateCarryForward, buildCarryForwardTransaction } from '../lib/dailyCarryForward';
+import { confirmStageAction } from './stage-confirmation';
 import { attachSalarySplit, readSalarySplit, salaryPreview, enabled as salaryEnabled, salaryRows, salaryIcon, attachSource, setSource, readSource, projectSalaryWallet, sourceFilter, bySource, incomeCategories, categoryIsSalary } from './salary-ui';
 import { sourceOf, salaryLedger, fundingLabel, isInternalMovement } from '../lib/salaryLedger';
 import { calculateSummary } from '../lib/calculations';
@@ -127,11 +129,12 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
 
   function projectFinancials() {
     const state = engine.store.getState(), workspace = state.workspace; if (!workspace) return;
-    const today=projectionDate(), history=workspace.transactions.filter(t=>!workspaceDate()||t.date<=today), period=workspaceDate()?history.filter(t=>t.date===today):history, allSummary=calculateSummary(history,history), summary=calculateSummary(history,salaryEnabled(engine)?bySource(period,salaryFilter):period);
+    const today=projectionDate(), daily=engine.workspace.isStageWorkspace()||!!workspaceDate(), history=workspace.transactions.filter(t=>!daily||t.date<=today), period=daily?history.filter(t=>t.date===today):history, allSummary=calculateSummary(history,history), summary=calculateSummary(history,salaryEnabled(engine)?bySource(period,salaryFilter):period);
+    const walletBalance=salaryEnabled(engine)?allSummary.currentCashBalance:calculateSummary(period,period).currentCashBalance;
     const monthly = engine.transactions.summary({type:'custom',startDate:today.slice(0,7)+'-01',endDate:today});
     const now = new Date(today+'T12:00:00'), days = new Date(now.getFullYear(),now.getMonth()+1,0).getDate()-now.getDate();
     const budget = workspace.budget.monthlyBudget, remaining = budget-monthly.totalSpend;
-    const wallet = $('.wallet .amount'); if (wallet) numbers.set('wallet',wallet,allSummary.currentCashBalance,n=>money(n,true));
+    const wallet = $('.wallet .amount'); if (wallet) numbers.set('wallet',wallet,walletBalance,n=>money(n,true));
     projectSalaryWallet(root,engine,sync,notify);
     const filterHost=$('.records-enhanced');if(filterHost)sourceFilter(filterHost,engine,salaryFilter,v=>{salaryFilter=v;sync();});
     [summary.cashAdded,summary.cashSpent,summary.cardSpend,summary.totalSpend].forEach((value,i)=>{ const n=root.querySelectorAll<HTMLElement>('.metrics .value')[i]; if(n)numbers.set('metric'+i,n,value,money,600); });
@@ -375,6 +378,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     items: transactionAddItems,
     onAction: action => openApprovedTransactionAction(action as 'cash-in'|'expense'|'bank-sms'),
   });
+  if(engine.workspace.isStageWorkspace()) { const today=getLocalDateString(); bridge.setFilters({range:[today,today]}); }
   sync();decorateCompletedNavigation(root);setTheme(readThemePreference());
   // Contextual Add actions on Records and Analytics deliberately reuse the
   // approved Dashboard chooser and C4.2 transaction flow, rather than
