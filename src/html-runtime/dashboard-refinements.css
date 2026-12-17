@@ -45,3 +45,8 @@ body[data-dashboard-live=true]{margin:0;padding:0;height:100dvh;overflow:hidden;
 #sd5 .progress>div{transition:width .65s cubic-bezier(.22,1,.36,1)}#sd5 .app{transition:background-color .25s,color .25s}#sd5 .main:has(~.overlay) .content{overflow:hidden}
 @keyframes sd5-up{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}@keyframes sd5-right{from{opacity:0;transform:translateX(100%)}to{opacity:1;transform:none}}@keyframes sd5-pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}@keyframes sd5-toast{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}@keyframes sd5-count{to{transform:scaleX(0)}}@keyframes sd5-inline-fade{from{opacity:0}to{opacity:1}}@keyframes sd5-filter-menu-in{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:scale(1)}}@keyframes sd5-underline-in{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#sd5 *,#sd5 *:before,#sd5 *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Match Cash In and Expense detail rows; hidden carry action must not reserve a row. */
+#sd5 .sd-compact-transaction-details{height:auto!important;min-height:0!important;grid-auto-rows:auto!important;gap:0!important;align-content:start!important}
+#sd5 .sd-compact-transaction-details > .c1x-setting:not([hidden]){min-height:52px;box-sizing:border-box;flex:none}
+#sd5 .sd-compact-transaction-details > [hidden],#sd5 .sd5-date-trigger[hidden]{display:none!important}
