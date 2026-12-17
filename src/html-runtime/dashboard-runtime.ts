@@ -150,7 +150,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       panel.querySelector<HTMLElement>('[data-dialog]')!.textContent=budget>0?'Edit budget':'Set budget';
     }
     const telegram=$('.telegram .row:last-child');
-    if(telegram)telegram.innerHTML='<span class="dot" style="background:var(--muted)"></span>Not connected';
+    if(telegram){const connected=state.integrations.telegram==='connected';telegram.innerHTML='<span class="dot" style="background:'+(connected?'var(--sd-income,#326B56)':'var(--muted)')+'"></span>'+(connected?'Connected':'Not connected');}
     const syncLabel=$('.header [data-pop="sync"] .dateword:last-of-type');if(syncLabel)syncLabel.textContent=state.sync.phase==='queued'?'Saved locally':'Local';
     const date=$('.header [data-pop="calendar"] .dateword');if(date)date.textContent=(workspaceDate()?'':'Today, ')+prettyDate(today).replace(/ \d{4}$/,'');
   }
@@ -348,7 +348,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     if(b?.hasAttribute('data-close-photo')||target.classList.contains('sd5-photo-overlay')){stop(event);$('.sd5-photo-overlay')?.remove();enhance();return;}
     if(b?.hasAttribute('data-replace-photo')){stop(event);$('.sd5-photo-overlay')?.remove();$<HTMLInputElement>('#sd5receipt')?.click();return;}
     if(b?.hasAttribute('data-close-telegram')){stop(event);closeTelegramPopover();return;}
-    if(b?.hasAttribute('data-telegram-settings')){stop(event);closeTelegramPopover();navigateCompletedPreview('integrations');return;}
+    if(b?.hasAttribute('data-telegram-settings')){stop(event);closeTelegramPopover();navigateCompletedPreview('integrations','telegram');return;}
     if(b?.dataset.act==='closedialog'||target.classList.contains('overlay')){stop(event);requestFormClose();return;}
     if(b?.matches('[data-sd5-sheet-edit]')){stop(event);const overlay=b.closest('.sd5-sheet-overlay') as HTMLElement & {_recordRow?:HTMLElement};editing=overlay._recordRow?.dataset.engineId||null;const record=engine.store.getState().workspace?.transactions.find(t=>t.id===editing);if(!record)return;if(record.salaryMovement&&record.salaryMovement!=='external'){notify('Manage this linked or internal movement from its original action.',false);return;}overlay.remove();bridge.openDialog(record.type==='cash_added'?'Cash In':'Expense');enhanceForm();$<HTMLInputElement>('#sd5amount')!.value=String(record.amount);$<HTMLInputElement>('#sd5desc')!.value=record.notes;$<HTMLInputElement>('#sd5date')!.value=record.date;$('[data-form-date] span')!.textContent=prettyDate(record.date);$<HTMLButtonElement>(`[data-pay="${record.paymentMethod==='Card'?'Card':'Cash'}"]`)!.click();root.querySelectorAll<HTMLElement>('[data-category]').forEach(n=>n.classList.toggle('selected',n.dataset.category===record.category));receipt=record.receiptImage||'';receiptMeta=record.receiptMetadata;renderReceipt();amountState();enhance();return;}
     if(options.persistentShell && b?.matches('[data-sd5-sheet-delete],[data-sd5-bulk-delete]')){
