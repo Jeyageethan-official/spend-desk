@@ -48,3 +48,12 @@ body[data-lending-live=true] #final6 .app.mobile{max-width:390px;margin-inline:a
 #final6 .sd-unified-contact summary:focus-visible,#final6 .sd-contact-body .entry:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
 @media(pointer:coarse){#final6 .entry,#final6 .entry:active,#final6 summary,#final6 .sd-contact-actions button{ -webkit-tap-highlight-color:transparent;box-shadow:none!important}#final6 .entry:not(.sd-lending-selected):active{background:transparent!important;transform:none!important}}
 @media(prefers-reduced-motion:reduce){#final6 .sd-contact-chevron{transition:none}}
+
+/* Override legacy three-column group grid with the approved four-part contact row. */
+html #final6 #f6list details.sd-unified-contact>summary{display:grid!important;grid-template-columns:36px minmax(0,1fr) max-content 12px!important;grid-template-rows:auto!important;align-items:center!important;justify-content:normal!important;gap:10px!important;width:100%!important;padding:12px 8px!important;box-sizing:border-box!important}
+html #final6 #f6list .sd-unified-contact>summary>.sd-contact-avatar{grid-area:1/1!important}
+html #final6 #f6list .sd-unified-contact>summary>.sd-person-copy{grid-area:1/2!important;justify-self:stretch!important;min-width:0!important;text-align:left!important;display:flex!important;flex-direction:column!important;align-items:flex-start!important}
+html #final6 #f6list .sd-unified-contact>summary>.sd-contact-totals{grid-area:1/3!important;justify-self:end!important;white-space:nowrap!important;min-width:max-content!important}
+html #final6 #f6list .sd-unified-contact>summary>.sd-contact-chevron{grid-area:1/4!important;justify-self:center!important}
+html #final6 #f6list .sd-unified-contact>summary::after{display:none!important}
+html #final6 #f6list .sd-unified-contact{border-bottom:1px solid var(--line)!important}
