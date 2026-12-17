@@ -63,7 +63,9 @@ export function projectSalaryWallet(root:HTMLElement,engine:SpendDeskApplication
  const wallet=root.querySelector<HTMLElement>('.wallet');if(!wallet)return;
  let host=wallet.querySelector<HTMLElement>('.sd-salary-wallet');let panel=wallet.parentElement?.querySelector<HTMLElement>(':scope > .sd-salary-insights');
  const rows=salaryRows(engine).filter(r=>!workspaceDate()||r.date<=workspaceDate()!);
- const ledger=salaryLedger(rows);const debt=salaryPreview(engine)?(enabled(engine)?ledger.outOfWallet:calculateSummary(rows,rows).outOfWallet):0;
+ const ledger=salaryLedger(rows);
+ const day=workspaceDate()||getLocalDateString(), daily=rows.filter(r=>r.date===day);
+ const debt=salaryPreview(engine)?Math.max(0,enabled(engine)?daily.reduce((sum,r)=>sum+(ledger.running.get(r.id)?.outOfWallet||0),0):calculateSummary(daily,daily).outOfWallet):0;
  wallet.querySelectorAll('.sd-wallet-shortfall').forEach(n=>{if(!n.classList.contains('sd-wallet-inline-shortfall'))n.remove();});
  const amount=wallet.querySelector<HTMLElement>('.amount');if(amount){let line=amount.parentElement;if(!line?.classList.contains('sd-wallet-amount-line')){line=el('div','sd-wallet-amount-line');amount.before(line);line.append(amount);}let outside=line.querySelector<HTMLElement>('.sd-wallet-inline-shortfall');if(debt>0){if(!outside){outside=el('div','sd-wallet-shortfall sd-wallet-inline-shortfall');outside.append(el('span','','Out of Wallet'),el('strong',''));line.append(outside);}outside.querySelector('strong')!.textContent=fmt(debt);}else outside?.remove();}
  if(!enabled(engine)){host?.remove();panel?.remove();return;}
