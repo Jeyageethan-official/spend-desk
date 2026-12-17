@@ -1,7 +1,5 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from '../App';
-import { ErrorBoundary } from '../ErrorBoundary';
 import { stageClient } from './auth-stage';
 import { resolveWorkspaceAccess } from './stage-release-access';
 import { isProductionWorkspaceUrl, productionWorkspaceDestination, productionAuthenticationDestination } from './production-workspace';
@@ -10,7 +8,8 @@ import '../index.css';
 const root = document.getElementById('root')!;
 const here = new URL(location.href);
 
-function mountLegacy() {
+async function mountLegacy() {
+  const [{default:App},{ErrorBoundary}]=await Promise.all([import('../App'),import('../ErrorBoundary')]);
   createRoot(root).render(<StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>);
 }
 
@@ -25,7 +24,7 @@ async function start() {
     });
   }
   if (import.meta.env.VITE_WORKSPACE_CANDIDATE !== 'true' || here.searchParams.get('workspace') === 'legacy') {
-    mountLegacy();
+    await mountLegacy();
     return;
   }
   const authDestination = productionAuthenticationDestination(here);
@@ -64,7 +63,7 @@ async function start() {
   } catch {
     // Preserve the existing offline/legacy path when session verification fails.
   }
-  mountLegacy();
+  await mountLegacy();
 }
 
 void start();

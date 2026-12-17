@@ -6,6 +6,7 @@ import type { CloudWorkspace } from '../lib/cloudWorkspace';
 import type { RuntimeWorkspace } from './contracts';
 import { getStoredSupabaseConfig, getSupabase } from '../lib/supabase';
 import { isProductionWorkspaceUrl, productionSupabaseKey, productionSupabaseUrl, productionWorkspaceRoot } from './production-workspace';
+import { resolveWorkspaceAccess } from './stage-release-access';
 
 export const productionWorkspaceBuild = import.meta.env?.MODE === 'production-rollout';
 export const isDraftStage = () => isAuthStage() && new URLSearchParams(location.search).get('draft') === '1';
@@ -33,7 +34,23 @@ export function stageUrl(page: 'auth' | 'shell', reset = false) {
   return url;
 }
 // Production authentication returns through the owner-verified root router.
-export const enterStageShell = () => location.replace(productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('shell').href);
+export async function enterStageShell() {
+  if (!productionWorkspaceBuild) { location.replace(stageUrl('shell').href); return; }
+  const client = stageClient();
+  const {data,error} = await client.auth.getSession();
+  if (error || !data.session) throw Error('Authentication session unavailable');
+  const owner = data.session.user;
+  const access = await resolveWorkspaceAccess(owner, import.meta.env.VITE_WORKSPACE_CANDIDATE === 'true', async () => {
+    const {data,error}=await client.functions.invoke('spenddesk-workspace-candidate',{body:{action:'capabilities'}});
+    if(error)throw error;
+    return data;
+  }, async () => {
+    const {data,error}=await client.auth.getUser();
+    return error?null:data.user?.id??null;
+  }, true);
+  if(access==='candidate') location.replace(stageUrl('shell').href);
+  else location.replace(productionWorkspaceRoot+'?workspace=legacy');
+}
 export const enterStageAuth = () => location.replace(stageUrl('auth').href);
 export const stageAuthRedirect = (reset = false) => productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth', reset).href;
 export async function stageSignOut() {

@@ -375,7 +375,7 @@ function install() {
         if (page === 'signin') {
           const {error} = await c.auth.signInWithPassword({email:field('email').trim(),password:field('pass')});
           if(error) throw error;
-          enterStageShell();
+          await enterStageShell();
         } else if (page === 'signup') {
           const {data,error} = await c.auth.signUp({email:field('email').trim(),password:field('pass'),options:{data:{full_name:field('name').trim()},emailRedirectTo:stageAuthRedirect()}});
           if(error) throw error;
@@ -421,12 +421,12 @@ function install() {
       if(event==='PASSWORD_RECOVERY') {recoveryAuthorized=true;queueMicrotask(()=>{go('reset','replace');});}
       if(event==='SIGNED_OUT') recoveryAuthorized=false;
     });
-    void c.auth.getSession().then(({data,error})=>{
+    void c.auth.getSession().then(async ({data,error})=>{
       booting=false;
       if(error){setGoogleBusy(null);setNotice(stageError(error),'error');return;}
       if(recoveryAuthorized){go('reset','replace');return;}
       if(page==='reset'){setNotice('Open your password recovery email in this browser.','info');return;}
-      if(data.session) { setGoogleBusy('Opening your workspace…'); enterStageShell(); return; }
+      if(data.session) { setGoogleBusy('Signing you in…'); await enterStageShell(); return; }
       setGoogleBusy(null);
       if (returningFromAuth) setNotice('Sign-in was not completed. Please try again.','error');
     }).catch(error=>{booting=false;setGoogleBusy(null);setNotice(stageError(error),'error');});
