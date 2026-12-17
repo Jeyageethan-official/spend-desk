@@ -221,10 +221,16 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       if (selected || engine.workspace.isStageWorkspace()) date.value = selected || getLocalDateString();
     }
     if(!editing && type()==='Cash In' && engine.workspace.isStageDraft()){
-      const carry=document.createElement('button');carry.type='button';carry.className='sd5-date-trigger';
-      const refreshCarry=()=>{const offer=engine.transactions.offerCarryForward(date.value);carry.hidden=!offer;carry.textContent=offer?'Continue yesterday balance · '+money(offer.amount,true):'';};
-      carry.onclick=()=>{try{if(engine.transactions.acceptCarryForward(date.value)){refreshCarry();notify('Yesterday balance continued');}}catch(e){notify((e as Error).message,false);}};
-      date.addEventListener('change',refreshCarry);date.parentElement?.after(carry);refreshCarry();
+      const carry=document.createElement('div');carry.className='sd5-carry-highlight';carry.hidden=true;
+      carry.innerHTML='<span class="sd5-carry-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M21 10h-6a2 2 0 0 0 0 4h6"/></svg></span><strong data-carry-amount></strong><span class="sd5-carry-label">Yesterday’s balance</span><button type="button" data-continue-balance>Continue</button>';
+      const action=carry.querySelector<HTMLButtonElement>('button')!,value=carry.querySelector<HTMLElement>('[data-carry-amount]')!,scope=engine.workspace.getScope();let saving=false;
+      const refreshCarry=()=>{const offer=engine.transactions.offerCarryForward(date.value);carry.hidden=!offer||type()!=='Cash In'||scope!==engine.workspace.getScope();value.textContent=offer?money(offer.amount,true):'';action.disabled=saving||carry.hidden;};
+      action.onclick=()=>{if(saving||scope!==engine.workspace.getScope()||type()!=='Cash In'||!engine.transactions.offerCarryForward(date.value))return;saving=true;action.disabled=true;try{if(engine.transactions.acceptCarryForward(date.value)){carry.hidden=true;void closeForm();sync();notify('Yesterday balance continued');}else{saving=false;refreshCarry();}}catch(e){saving=false;refreshCarry();notify((e as Error).message,false);}};
+      date.addEventListener('change',refreshCarry);
+      const notesField=notes.closest('.c1x-field')||notes.previousElementSibling||notes;
+      const divider=notesField.previousElementSibling;
+      if(divider?.matches('hr,.c1x-divider,.divider,.c1x-line'))divider.before(carry);else notesField.before(carry);
+      refreshCarry();
     }
     const details=date.closest('.c1x-setting')?.parentElement; if(details){details.classList.add('sd-compact-transaction-details');details.querySelectorAll<HTMLElement>('.c1x-setting').forEach(row=>{row.style.borderBottom='';});const visible=[...details.querySelectorAll<HTMLElement>('.c1x-setting')].filter(row=>!row.hidden);visible.forEach((row,i)=>{row.style.borderBottom=i<visible.length-1?'1px solid var(--line)':'0';});}
     date.hidden=true;date.id='sd5date';date.insertAdjacentHTML('afterend',`<button type="button" class="sd5-date-trigger" data-form-date aria-label="Choose transaction date"><span>${prettyDate(date.value)}</span>${bridge.icon('Calendar')}</button>`);renderReceipt();amountState();
