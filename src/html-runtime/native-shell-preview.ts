@@ -320,6 +320,22 @@ async function start() {
     if(afterError||after.user?.id!==ownerId||stageInvalidated)throw Error('Workspace session changed');
     return result;
   };
+  // Verify the account-owned Telegram link even in read-only tabs and after
+  // returning from Telegram authorization. A failed read is not a disconnect.
+  let telegramReadBusy=false,telegramReadAgain=false;
+  const refreshTelegramLink=async()=>{
+    if(!stage||!stageOwner||stageInvalidated)return;
+    if(telegramReadBusy){telegramReadAgain=true;return;}
+    telegramReadBusy=true;const owner=stageOwner.id;
+    try{
+      const status=await readTelegramStageStatus(owner);
+      if(stageInvalidated||stageOwner?.id!==owner||engine.store.getState().identity.userId!==owner)return;
+      const telegram=status==='disconnected'?'disconnected':'connected';
+      if(engine.store.getState().integrations.telegram!==telegram)engine.store.update(s=>({...s,integrations:{...s.integrations,telegram}}));
+    }catch{/* Preserve last verified state. */}finally{telegramReadBusy=false;if(telegramReadAgain&&!stageInvalidated){telegramReadAgain=false;void refreshTelegramLink();}}
+  };
+  const onTelegramVisibility=()=>{if(document.visibilityState==='visible')void refreshTelegramLink();};
+  if(stage){window.addEventListener('focus',onTelegramVisibility);window.addEventListener('online',onTelegramVisibility);document.addEventListener('visibilitychange',onTelegramVisibility);void refreshTelegramLink();}
   let googleAccountRevision:string|null=null;
   let googleAccountEmail:string|undefined;
   const projectVerifiedIntegrations = (state: any, verifiedHash=stageBaseHash) => {
@@ -529,7 +545,7 @@ async function start() {
       const conflict=journal?.conflict||remoteChanged||saveConflict;
       const display=stageSyncLabel();
       renderSummary(display,saveUncertain?'Save not confirmed. Draft retained.':conflict?(pending?'Cloud changed. Draft retained.':'Cloud changed. Reload to review.'):stageRemote==='unavailable'?'Cloud status unavailable.':undefined);
-      engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy));
+      engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy),signOutBusy?'Signing out.':saveBusy?'Saving to cloud. Try again when sync finishes.':saveUncertain?'Save not confirmed. Open Sync status and choose Retry sync.':pending?'Cloud changed. Your draft is retained. Open Sync status to review.':'Cloud changed. Close the form and reload the verified workspace.');
       const recovery=Boolean(!workspaceSave||conflict||saveUncertain||stageRemote==='offline'||stageRemote==='unavailable');
       exportButton.hidden=!pending||!recovery;discard.hidden=!pending||!recovery;discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
       cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy||checkSync.getAttribute('aria-busy')==='true';
@@ -1374,7 +1390,9 @@ async function start() {
   // modal visibility, chrome interaction and stacking for all six routes.
   const syncModalChrome = createShellOverlaySynchronizer(shell, () => roots[active]);
   syncShellModalChrome = syncModalChrome;
-  const modalObserver = new MutationObserver(syncModalChrome);
+  let modalFrame=0;
+  const scheduleModalChrome=()=>{if(!modalFrame)modalFrame=requestAnimationFrame(()=>{modalFrame=0;syncModalChrome();});};
+  const modalObserver = new MutationObserver(changes=>{const root=roots[active];if(changes.some(change=>root.contains(change.target)))scheduleModalChrome();});
   Object.values(roots).forEach(root => {
     modalObserver.observe(root, {
       childList: true, subtree: true, attributes: true,
@@ -1382,10 +1400,10 @@ async function start() {
     });
     // Visibility may change at the end of a CSS exit transition without any
     // DOM mutation (Records keeps its veil mounted while closed).
-    root.addEventListener('transitionend', syncModalChrome, true);
-    root.addEventListener('transitioncancel', syncModalChrome, true);
-    root.addEventListener('animationend', syncModalChrome, true);
-    root.addEventListener('toggle', syncModalChrome, true);
+    root.addEventListener('transitionend', scheduleModalChrome, true);
+    root.addEventListener('transitioncancel', scheduleModalChrome, true);
+    root.addEventListener('animationend', scheduleModalChrome, true);
+    root.addEventListener('toggle', scheduleModalChrome, true);
   });
   syncModalChrome();
   const routeHost=document.querySelector<HTMLElement>('#ns-route-host')!;
@@ -1507,19 +1525,24 @@ async function start() {
     }
   }, true);
 
+  let previousRender:ReturnType<typeof engine.store.getState>|undefined;
   const updateAll = () => {
-    dashboard.update();
-    records.update();
-    analytics.update();
-    lending.update();
-    integrations.update();
-    settings.update();
-    syncTheme();
+    const state=engine.store.getState(),previous=previousRender;
+    previousRender=state;
+    // Sync/connection notifications must not rebuild every ledger and open sheet.
+    if(!previous||previous.workspace!==state.workspace||previous.identity!==state.identity||previous.settings!==state.settings){
+      dashboard.update();
+      records.update();
+      analytics.update();
+      lending.update();
+      settings.update();
+      syncTheme();
+    }
+    if(!previous||previous.identity!==state.identity||previous.settings!==state.settings)integrations.update();
     syncHeaderMeta();
   };
 
   const unsubscribe = engine.store.subscribe(updateAll);
-  updateAll();
   setActive(routeFromUrl());
   const disposeDataStates=installNativeDataStates(engine,routeHost,stage);
   if(stageInvalidated)return;
@@ -1597,12 +1620,12 @@ async function start() {
     registerPersistentShellNavigator(null);
     unsubscribe();
     themeObserver.disconnect();
-    modalObserver.disconnect();
+    modalObserver.disconnect();cancelAnimationFrame(modalFrame);
     Object.values(roots).forEach(root => {
-      root.removeEventListener('transitionend', syncModalChrome, true);
-      root.removeEventListener('transitioncancel', syncModalChrome, true);
-      root.removeEventListener('animationend', syncModalChrome, true);
-      root.removeEventListener('toggle', syncModalChrome, true);
+      root.removeEventListener('transitionend', scheduleModalChrome, true);
+      root.removeEventListener('transitioncancel', scheduleModalChrome, true);
+      root.removeEventListener('animationend', scheduleModalChrome, true);
+      root.removeEventListener('toggle', scheduleModalChrome, true);
     });
     disposeDataStates(); legacyNotices.disconnect(); disposeValueMotion(); disposeTouch(); window.removeEventListener('online',updateConnectivity);window.removeEventListener('offline',updateConnectivity); disposeProgress(); disposeRecordPolish(); disposeExitMotion.forEach(dispose=>dispose()); clearSignatureToast();
     syncShellModalChrome = null;
@@ -1614,6 +1637,7 @@ async function start() {
     lending.dispose();
     integrations.dispose();
     settings.dispose();
+    window.removeEventListener('focus',onTelegramVisibility);window.removeEventListener('online',onTelegramVisibility);document.removeEventListener('visibilitychange',onTelegramVisibility);
     autoSync?.dispose();stopRemote?.();releaseLock?.();disposeStage?.();void engine.dispose();
   }, { once: true });
 }
