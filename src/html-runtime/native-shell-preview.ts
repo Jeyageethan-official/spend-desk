@@ -385,7 +385,11 @@ async function start() {
     },true);
     // Sync is a status/recovery surface, not an integration menu. The QA-only
     // diagnostics are opt-in; native page actions reuse the same checked handlers.
-    const showDiagnostics=canUseQAIntegrations(workspaceAccess)&&new URLSearchParams(location.search).get('qaTools')==='1';
+    const managedSheetsPilot=workspaceAccess==='qa'
+      &&location.origin==='https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app'
+      &&new URLSearchParams(location.search).get('managedSheetsPilot')==='1';
+    const showDiagnostics=!managedSheetsPilot&&canUseQAIntegrations(workspaceAccess)
+      &&new URLSearchParams(location.search).get('qaTools')==='1';
     const feedback=(message:string,kind:'info'|'success'|'warning'|'error'='info')=>{if(!stageInvalidated)showSignatureToast(roots[active],message,kind==='success'||kind==='info',kind);};
     // Account access is separate from connected Google Drive/Sheets grants.
     // Only verified account metadata chooses a destination. Never invoke the demo dialog.
@@ -426,8 +430,8 @@ async function start() {
       if(error||!data||stageInvalidated)throw Error('Integration request not confirmed');
       return data;
     };
-    const managedSheets=productionWorkspaceBuild&&workspaceAccess==='candidate'
-      &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true';
+    const managedSheets=managedSheetsPilot||(productionWorkspaceBuild&&workspaceAccess==='candidate'
+      &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true');
     const canUseSheets=managedSheets||canUseQAIntegrations(workspaceAccess);
     const sheetsInvoke=async(action:string,payload:Record<string,unknown>={})=>{
       if(!managedSheets)return qaInvoke(action,payload);
@@ -657,6 +661,11 @@ async function start() {
         if(stageInvalidated||saveBusy||signOutBusy||!canUseSheets)return;
         sheetsStatus.disabled=true;sheetsConnect.disabled=true;const ui=startInline(action==='start'?'Opening secure Google authorization…':'Checking Google connection…');
         try{
+          if(managedSheetsPilot){
+            const message='Connect Google in the regular QA workspace before opening the Premium pilot.';
+            if(ui)ui.finish(message,'info');else feedback(message,'info');
+            return;
+          }
           const c=stageClient();
           const {data,error}=await c.functions.invoke(managedSheets?'google-sheets-oauth':'spenddesk-qa-sheets-connect',{body:{action}});
           if(stageInvalidated)return;
@@ -800,7 +809,7 @@ async function start() {
         reminderInFlight=true;
         void qaInvoke('telegram_reminder_tick').catch(()=>undefined).finally(()=>{reminderInFlight=false;});
       };
-      if(canUseQAIntegrations(workspaceAccess)){
+      if(canUseQAIntegrations(workspaceAccess)&&!managedSheetsPilot){
         const timer=window.setInterval(tickReminder,60_000);
         window.addEventListener('pagehide',()=>window.clearInterval(timer),{once:true});
       }

@@ -1,7 +1,7 @@
 import { dueLoanCount, phase2Message, reminderWindow, validBackupVersion, validManagedTitle } from './phase-2.ts';
 import { adminClient, getConfig, getQAGoogleConfig, googleAccessToken, withSecureDatabase } from './shared/googleSheetsSecure.ts';
 import { QA_ID, QA_EMAIL, QA_ORIGIN } from './shared/qaGoogleOAuth.ts';
-import { managedSheetsAction, managedSheetsEnrollmentMatches, managedSheetsOrigin, managedSheetsOwner } from './managed-sheets-access.ts';
+import { isManagedSheetsPilotOrigin, managedSheetsPilotOwner, managedSheetsAction, managedSheetsEnrollmentMatches, managedSheetsOrigin, managedSheetsOwner } from './managed-sheets-access.ts';
 import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
 import { planOwnedPremiumInstallation, PREMIUM_CATEGORY_CAPACITY } from './premium-install.ts';
 import { PREMIUM_TEMPLATE_VERSION } from './premium-format.ts';
@@ -64,14 +64,15 @@ const googleJson=async(url:string,token:string,method='GET',body?:unknown)=>{
 export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'){
   const managed = mode === 'managed-sheets';
   const configuredOrigin = managed ? managedSheetsOrigin(Deno.env.get('SPENDDESK_MANAGED_SHEETS_ORIGIN')) : null;
-  const origins = managed ? new Set(configuredOrigin ? [configuredOrigin] : []) : qaOrigins;
   const origin=req.headers.get('origin')||'';
-  const headers={'Access-Control-Allow-Origin':origins.has(origin)?origin:'','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Vary':'Origin','Cache-Control':'no-store','Content-Type':'application/json'};
+  const pilot=managed&&isManagedSheetsPilotOrigin(origin,Deno.env.get('SPENDDESK_MANAGED_SHEETS_QA_PILOT_ENABLED')==='true');
+  const originAllowed=managed ? pilot||origin!==QA_ORIGIN&&origin===configuredOrigin : qaOrigins.has(origin);
+  const headers={'Access-Control-Allow-Origin':originAllowed?origin:'','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Vary':'Origin','Cache-Control':'no-store','Content-Type':'application/json'};
   const reply=(body:Obj,status=200)=>new Response(JSON.stringify(body),{status,headers});
-  if(!origins.has(origin))return reply({error:'origin_not_allowed'},403);
+  if(!originAllowed)return reply({error:'origin_not_allowed'},403);
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
   if(req.method!=='POST')return reply({error:'method_not_allowed'},405);
-  if(managed&&Deno.env.get('SPENDDESK_MANAGED_SHEETS_ENABLED')!=='true')return reply({error:'release_disabled'},503);
+  if(managed&&!pilot&&Deno.env.get('SPENDDESK_MANAGED_SHEETS_ENABLED')!=='true')return reply({error:'release_disabled'},503);
   const authorization=req.headers.get('authorization');
   const base=Deno.env.get('SUPABASE_URL')?.replace(/\/$/,'');
   const key=Deno.env.get('SUPABASE_ANON_KEY');
@@ -82,10 +83,10 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
     const auth=await fetch(base+'/auth/v1/user',{headers:ah,redirect:'error'});
     if(!auth.ok)return reply({error:'unauthorized'},401);
     const user=await auth.json();
-    const owner = managed ? managedSheetsOwner(user) :
+    const owner = pilot ? managedSheetsPilotOwner(user) : managed ? managedSheetsOwner(user) :
       user.id===QA_ID && user.email?.toLowerCase()===QA_EMAIL ? { id:QA_ID,email:QA_EMAIL } : null;
     if(!owner)return reply({error:managed?'verified_email_required':'qa_only'},403);
-    if(managed){
+    if(managed&&!pilot){
       const enrollment = await fetch(base+'/rest/v1/spenddesk_validated_accounts?select=user_id&user_id=eq.'+encodeURIComponent(owner.id),
         {headers:ah,redirect:'error',signal:AbortSignal.timeout(10000)});
       if(!enrollment.ok)return reply({error:'release_unavailable'},503);
@@ -95,9 +96,12 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
     const rows=(workspace:any)=>workspaceRows(workspace,owner.email);
     const premiumOrigin=managed||origin===QA_ORIGIN;
     const premiumEnabled=managed||Deno.env.get('SPENDDESK_QA_PREMIUM_ENABLED')==='true';
-    const mirrorTitle=managed?'SpendDesk — managed mirror':'SpendDesk QA — managed mirror';
+    const mirrorTitle=pilot?'SpendDesk QA — Premium pilot':managed?'SpendDesk — managed mirror':'SpendDesk QA — managed mirror';
+    const sheetsKind=pilot?'managed_sheets_pilot':'sheets';
+    const syncEvent=pilot?'managed_sheet_pilot_sync':'sheet_sync';
+    const storageKind=(kind:Kind)=>kind==='sheets'?sheetsKind:kind;
     // The server-owned account/resource pair also scopes the workbook marker.
-    const premiumIdentity=async(id:string)=>(await hash([managed?'spenddesk-managed-premium-v1':'spenddesk-qa-premium-v1',userId,id])).slice(0,32);
+    const premiumIdentity=async(id:string)=>(await hash([pilot?'spenddesk-managed-premium-pilot-v1':managed?'spenddesk-managed-premium-v1':'spenddesk-qa-premium-v1',userId,id])).slice(0,32);
 
     const raw=await req.text();if(new TextEncoder().encode(raw).length>4_200_000)return reply({error:'request_too_large'},413);
     const body=JSON.parse(raw);if(!isObj(body)||managed&&!managedSheetsAction(body))return reply({error:'invalid_request'},400);
@@ -133,8 +137,9 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       if(new TextEncoder().encode(JSON.stringify(next)).length>2_000_000)return reply({error:'workspace_too_large'},413);
       return reply({result:await cas(current,next)});
     }
-    const config=!managed&&origin===QA_ORIGIN?getQAGoogleConfig(true):getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
+    const config=(pilot||!managed&&origin===QA_ORIGIN)?getQAGoogleConfig(true):getConfig();if(!config)return reply({error:'integration_config_unavailable'},503);
     const db=adminClient(config);
+    const sheetCredential=()=>googleAccessToken(db,userId,config,pilot?{readOnly:true}:undefined);
     const googleConnection=()=>withSecureDatabase(config,async c=>(await c.queryObject<{status:string;revision:string}>`
       select status,updated_at::text as revision from private.google_sheets_connections where user_id=${userId}`).rows[0]);
     if(body.action==='google_account'){
@@ -156,12 +161,12 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         return reply({email:typeof email==='string'&&email.length<=254&&/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(email)?email:null});
       }catch{return reply({email:null});}
     }
-    const get=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`select kind,resource_id,revision,state,auto_enabled,confirmed_at,telegram_amounts,telegram_language,sheet_title,sheet_attached,reminder_enabled,reminder_time,reminder_zone,backup_success,backup_failure from private.spenddesk_qa_delivery where user_id=${userId} and kind=${kind}`).rows[0]);
+    const get=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`select kind,resource_id,revision,state,auto_enabled,confirmed_at,telegram_amounts,telegram_language,sheet_title,sheet_attached,reminder_enabled,reminder_time,reminder_zone,backup_success,backup_failure from private.spenddesk_qa_delivery where user_id=${userId} and kind=${storageKind(kind)}`).rows[0]);
     const lockedGoogle=async<T>(work:(c:Parameters<Parameters<typeof withSecureDatabase>[1]>[0])=>Promise<T>)=>withSecureDatabase(config,async c=>{await c.queryObject`begin`;try{await c.queryObject`select pg_advisory_xact_lock(hashtext(${userId}),hashtext('spenddesk-qa-google-delivery'))`;const result=await work(c);await c.queryObject`commit`;return result;}catch(e){await c.queryObject`rollback`;throw e;}});
-    const claim=async(kind:Kind)=>lockedGoogle(async c=>{if(kind!=='telegram'){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${userId} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${userId},${kind},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled,telegram_amounts,telegram_language,sheet_attached`).rows[0];});
-    const finish=async(kind:Kind,state:'ready'|'review',resource:string|null,revision:string|null,confirmed=false)=>withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state=${state},resource_id=${resource},revision=${revision},confirmed_at=case when ${confirmed} then now() else confirmed_at end,updated_at=now() where user_id=${userId} and kind=${kind} and state='busy'`;});
-    const setAuto=async(kind:Kind,enabled:boolean,revision:string|null)=>lockedGoogle(async c=>{if(kind==='sheets'&&enabled){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${userId} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,auto_enabled,revision) values(${userId},${kind},${enabled},${revision}) on conflict(user_id,kind) do update set auto_enabled=excluded.auto_enabled,revision=case when excluded.kind='telegram' and excluded.auto_enabled then excluded.revision else private.spenddesk_qa_delivery.revision end,updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0];});
-    const token=async()=>{const t=await googleAccessToken(db,userId,config);if('error'in t)throw Error('google_reconnect_required');return t.token;};
+    const claim=async(kind:Kind)=>lockedGoogle(async c=>{if(kind!=='telegram'){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${userId} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${userId},${storageKind(kind)},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled,telegram_amounts,telegram_language,sheet_attached`).rows[0];});
+    const finish=async(kind:Kind,state:'ready'|'review',resource:string|null,revision:string|null,confirmed=false)=>withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state=${state},resource_id=${resource},revision=${revision},confirmed_at=case when ${confirmed} then now() else confirmed_at end,updated_at=now() where user_id=${userId} and kind=${storageKind(kind)} and state='busy'`;});
+    const setAuto=async(kind:Kind,enabled:boolean,revision:string|null)=>lockedGoogle(async c=>{if(kind==='sheets'&&enabled){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${userId} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,auto_enabled,revision) values(${userId},${storageKind(kind)},${enabled},${revision}) on conflict(user_id,kind) do update set auto_enabled=excluded.auto_enabled,revision=case when excluded.kind='telegram' and excluded.auto_enabled then excluded.revision else private.spenddesk_qa_delivery.revision end,updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0];});
+    const token=async()=>{const t=await sheetCredential();if('error'in t)throw Error('google_reconnect_required');return t.token;};
     const link=async()=>{const r=await fetch(base+'/rest/v1/telegram_links?select=chat_id,alerts_enabled&user_id=eq.'+userId,{headers:ah,redirect:'error'});if(!r.ok)throw Error('telegram_unavailable');const j=await r.json();return j[0]??null;};
     const history = () => withSecureDatabase(config, async c => (await c.queryObject<BackupVersion>`
       select id,resource_id,ciphertext_hash,byte_count,automatic,created_at from private.spenddesk_qa_backup_versions
@@ -210,7 +215,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
     const status=async()=>{
       const [s,d,t,conn,l]=await Promise.all([get('sheets'),managed?null:get('drive'),managed?null:get('telegram'),googleConnection(),managed?null:link()]);
       const [versions,sheetHistory]=await Promise.all([managed?[]:history(),withSecureDatabase(config,async c=>(await c.queryObject<{created_at:string}>`
-        select created_at from private.spenddesk_qa_delivery_events where user_id=${userId} and kind='sheet_sync' and status='confirmed'
+        select created_at from private.spenddesk_qa_delivery_events where user_id=${userId} and kind=${syncEvent} and status='confirmed'
         order by created_at desc limit 30`).rows.map(row=>row.created_at))]);
       return {google:conn?.status??'disconnected',googleRevision:origin===QA_ORIGIN&&conn?.status==='connected'?conn.revision:null,sheets:{title:(s?.sheet_title==='SpendDesk QA — managed mirror'&&managed?mirrorTitle:s?.sheet_title)??mirrorTitle,history:sheetHistory,state:s?.state??'ready',configured:!!s?.resource_id&&s.sheet_attached!==false,available:!!s?.resource_id,auto:!!s?.auto_enabled,revision:s?.revision??null,confirmedAt:s?.confirmed_at??null,url:s?.resource_id?'https://docs.google.com/spreadsheets/d/'+s.resource_id+'/edit':null},drive:{versions:versions.map(({id,created_at,automatic,byte_count})=>({id,createdAt:created_at,automatic,bytes:byte_count})),state:d?.state??'ready',available:!!d?.resource_id,revision:d?.revision??null,confirmedAt:d?.confirmed_at??null},telegram:{reminders:t?.reminder_enabled??false,time:t?.reminder_time??'09:00',zone:t?.reminder_zone??'Asia/Colombo',backupSuccess:t?.backup_success??false,backupFailure:t?.backup_failure??false,state:t?.state??'ready',linked:!!l,enabled:!!l?.alerts_enabled,auto:!!t?.auto_enabled,confirmedAt:t?.confirmed_at??null,amounts:t?.telegram_amounts===true,language:t?.telegram_language==='தமிழ்'?'தமிழ்':'English'}};
     };
@@ -338,7 +343,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       }
       const updated=await lockedGoogle(async c=>(await c.queryObject<{sheet_attached:boolean}>`
         update private.spenddesk_qa_delivery set sheet_attached=${body.attached},auto_enabled=false,updated_at=now()
-        where user_id=${userId} and kind='sheets' and resource_id=${existing.resource_id} and state='ready' returning sheet_attached`).rows[0]);
+        where user_id=${userId} and kind=${sheetsKind} and resource_id=${existing.resource_id} and state='ready' returning sheet_attached`).rows[0]);
       return updated?reply({attached:updated.sheet_attached}):reply({error:'delivery_needs_review'},409);
     }
     if(body.action==='sheets_rename'){
@@ -356,7 +361,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         await googleJson(endpoint+':batchUpdate',access,'POST',
           {requests:[{updateSpreadsheetProperties:{properties:{title},fields:'title'}}]});
         await withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set sheet_title=${title},state='ready',updated_at=now()
-          where user_id=${userId} and kind='sheets' and resource_id=${id} and state='busy'`;});
+          where user_id=${userId} and kind=${sheetsKind} and resource_id=${id} and state='busy'`;});
         return reply({title});
       }catch{await finish('sheets','ready',id,locked.revision);return reply({error:'rename_unconfirmed'},502);}
     }
@@ -375,7 +380,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       if(old.state!=='ready')return 'review';
       if(!repairPremium&&old.revision===revision)return 'already_synced';
       const preview=buildSheetsPreview(rows(current));if(preview.warnings.length)return 'ledger_review';
-      const credential=await googleAccessToken(db,userId,config);
+      const credential=await sheetCredential();
       if('error' in credential)return credential.error==='token_unavailable'?'retry_required':'unavailable';
       const access=credential.token;const locked=await claim('sheets');if(!locked)return 'review';
       const id=locked.resource_id;
@@ -410,9 +415,9 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         if(premium&&assertPremiumOwnership(await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access),id,await premiumIdentity(id)).version!==PREMIUM_TEMPLATE_VERSION)throw Error('premium_version_unconfirmed');
         await lockedGoogle(async c=>{
           await c.queryObject`insert into private.spenddesk_qa_delivery_events(user_id,kind,event_key,status)
-            values(${userId},'sheet_sync',${id+':'+revision},'confirmed') on conflict do nothing`;
+            values(${userId},${syncEvent},${id+':'+revision},'confirmed') on conflict do nothing`;
           await c.queryObject`update private.spenddesk_qa_delivery set state='ready',revision=${revision},confirmed_at=now(),updated_at=now()
-            where user_id=${userId} and kind='sheets' and resource_id=${id} and state='busy'`;
+            where user_id=${userId} and kind=${sheetsKind} and resource_id=${id} and state='busy'`;
         });return 'synced';
       }catch{await finish('sheets','ready',id,locked.revision);return 'retry_required';}
     };

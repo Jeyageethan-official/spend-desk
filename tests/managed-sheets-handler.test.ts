@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { build } from 'esbuild';
+import { QA_EMAIL, QA_ID, QA_ORIGIN } from '../supabase/functions/spenddesk-qa-integrations/shared/qaGoogleOAuth.ts';
 
 const origin = 'https://spenddesk.example.invalid';
 const ownerA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -20,17 +21,21 @@ test('managed Sheets handler isolates workbook status across verified accounts',
         builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
           contents: `
             export const getConfig = () => ({});
-            export const getQAGoogleConfig = () => { throw Error('QA credentials cannot be used'); };
+            export const getQAGoogleConfig = () => ({ pilot: true });
             export const adminClient = () => ({});
             export const googleAccessToken = () => { throw Error('Status cannot request a Google token'); };
-            export const withSecureDatabase = (_, run) => run({
-              queryObject(parts, owner) {
+            export const withSecureDatabase = (config, run) => run({
+              queryObject(parts, owner, kind) {
                 const query = parts.join('?');
-                if (!['${ownerA}', '${ownerB}'].includes(owner)) throw Error('Unverified account');
+                if (config.pilot ? owner !== '${QA_ID}' : !['${ownerA}', '${ownerB}'].includes(owner)) throw Error('Unverified account');
                 if (query.includes('private.google_sheets_connections')) return { rows: [{ status: 'connected' }] };
-                if (query.includes('private.spenddesk_qa_delivery_events')) return { rows: [] };
+                if (query.includes('private.spenddesk_qa_delivery_events')) {
+                  if (kind !== (config.pilot ? 'managed_sheet_pilot_sync' : 'sheet_sync')) throw Error('Wrong event stream');
+                  return { rows: [] };
+                }
                 if (query.includes('private.spenddesk_qa_delivery')) {
-                  const resource_id = owner === '${ownerA}' ? 'workbook-for-owner-a' : 'workbook-for-owner-b';
+                  if (kind !== (config.pilot ? 'managed_sheets_pilot' : 'sheets')) throw Error('Wrong workbook storage');
+                  const resource_id = config.pilot ? 'separate-pilot-workbook' : owner === '${ownerA}' ? 'workbook-for-owner-a' : 'workbook-for-owner-b';
                   return { rows: [{ resource_id, state: 'ready' }] };
                 }
                 throw Error('Unexpected database operation');
@@ -57,6 +62,10 @@ test('managed Sheets handler isolates workbook status across verified accounts',
     const target = new URL(String(input));
     assert.equal(target.origin, 'https://supabase.example.invalid');
     const auth = new Headers(init?.headers).get('authorization');
+    if (auth === 'Bearer dedicated-qa') {
+      assert.equal(target.pathname, '/auth/v1/user');
+      return Response.json({ id: QA_ID, email: QA_EMAIL, email_confirmed_at: '2026-12-16' });
+    }
     const id = auth === 'Bearer owner-a' ? ownerA : ownerB;
     if (target.pathname === '/auth/v1/user') {
       return Response.json({ id, email: 'fixture@example.invalid', email_confirmed_at: '2026-12-16' });
@@ -85,6 +94,13 @@ test('managed Sheets handler isolates workbook status across verified accounts',
     assert.equal((await call('Bearer wrong-owner')).status, 403);
     assert.equal((await call('Bearer owner-a', { action: 'status', spreadsheetId: 'workbook-for-owner-b' })).status, 400);
     assert.equal((await call('Bearer owner-a', { action: 'drive_download' })).status, 400);
+    assert.equal((await call('Bearer dedicated-qa')).status, 403);
+    assert.equal((await call('Bearer dedicated-qa', { action: 'status' }, QA_ORIGIN)).status, 403);
+    env.set('SPENDDESK_MANAGED_SHEETS_QA_PILOT_ENABLED', 'true');
+    assert.equal((await call('Bearer owner-a', { action: 'status' }, QA_ORIGIN)).status, 403);
+    const pilot = await call('Bearer dedicated-qa', { action: 'status' }, QA_ORIGIN);
+    assert.equal(pilot.status, 200);
+    assert.equal((await pilot.json()).sheets.url, 'https://docs.google.com/spreadsheets/d/separate-pilot-workbook/edit');
     for (const [authorization, workbook] of [
       ['Bearer owner-a', 'workbook-for-owner-a'],
       ['Bearer owner-b', 'workbook-for-owner-b'],

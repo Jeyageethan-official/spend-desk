@@ -1,4 +1,4 @@
-import { QA_EMAIL, QA_ID } from './shared/qaGoogleOAuth.ts';
+import { QA_EMAIL, QA_ID, QA_ORIGIN } from './shared/qaGoogleOAuth.ts';
 
 const actions = {
   status: [],
@@ -45,4 +45,17 @@ export function managedSheetsAction(value: Record<string, unknown>): boolean {
 
 export function managedSheetsEnrollmentMatches(id: string, value: unknown): boolean {
   return Array.isArray(value) && value.length === 1 && value[0]?.user_id === id;
+}
+
+export function isManagedSheetsPilotOrigin(origin: string, enabled: boolean): boolean {
+  return enabled && origin === QA_ORIGIN;
+}
+
+export function managedSheetsPilotOwner(value: unknown): { id: string; email: string } | null {
+  if (!value || typeof value !== 'object') return null;
+  const user = value as Record<string, unknown>;
+  return user.id === QA_ID && user.is_anonymous !== true &&
+    typeof user.email === 'string' && user.email.toLowerCase() === QA_EMAIL
+    ? { id: QA_ID, email: QA_EMAIL }
+    : null;
 }
