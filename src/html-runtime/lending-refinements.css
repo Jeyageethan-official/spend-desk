@@ -66,3 +66,7 @@ html #final6 #f6list .sd-unified-contact{border-bottom:1px solid var(--line)!imp
 #final6 .sd-person-date-actions{justify-content:flex-end;flex-wrap:nowrap}
 #final6 .sd-create-person-action{flex:0 0 34px;width:34px;height:34px;min-height:34px;padding:0;border:0;border-radius:7px;background:var(--soft,#D4E1D8);color:var(--green,#285C49)}
 #final6 .sd-create-person-action svg{width:17px;height:17px;flex:none}
+
+/* Keep the date control anchored; place the icon immediately before it. */
+#final6 .sd-person-date-actions>.sd-create-person-action{margin-inline-start:auto!important;margin-inline-end:0!important;align-self:center;flex:0 0 34px;background:var(--soft,#D4E1D8);color:var(--green,#285C49)}
+#final6 .sd-person-date-actions>.datebar{margin-inline-start:0!important;flex:0 0 auto!important}
