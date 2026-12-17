@@ -88,6 +88,34 @@ export async function prepareProtectedRestore(user:Owner,base:CloudWorkspace|nul
   const recovery=await exportLedgerBackup(user,base,frozen,password);
   return {preview,next,recovery,before:frozen};
 }
+/** Legacy v3 exports are plaintext, lack an authenticated owner ID and contain
+ * settings. Only a locally selected, explicitly acknowledged file may be
+ * imported; never treat a Drive download as a legacy file or import settings.
+ * Reject fields the privacy-minimized recovery format cannot preserve. */
+export function isLegacyLocalBackup(raw:string):boolean{
+  if(raw.length>MAX_BYTES*2)return false;
+  try{const d=JSON.parse(raw);return d?.version==='3.0.0'&&typeof d.exportedAt==='string'&&Number.isFinite(Date.parse(d.exportedAt))&&Array.isArray(d.transactions)&&Array.isArray(d.lendItems)&&Array.isArray(d.categories)&&!!d.budgetConfig&&typeof d.budgetConfig==='object'&&typeof d.alertPhone==='string';}catch{return false;}
+}
+export async function prepareProtectedLegacyRestore(user:Owner,base:CloudWorkspace|null,current:Rows,raw:string,recoveryPassword:string,ownerConfirmed:boolean){
+  if(ownerConfirmed!==true||!isLegacyLocalBackup(raw))throw Error('Legacy backup requires explicit owner confirmation.');
+  const d=JSON.parse(raw);
+  const check=<T extends {id:string}>(incoming:T[],prior:T[],keys:readonly (keyof T)[])=>{
+    const byId=new Map(prior.map(x=>[x.id,x]));
+    for(const x of incoming){
+      if(!x||typeof x!=='object'||Array.isArray(x)||typeof x.id!=='string'||!x.id)throw Error('Invalid legacy record.');
+      const old=byId.get(x.id);
+      const extras=Object.keys(x).filter(k=>!keys.includes(k as keyof T)&&x[k as keyof T]!==undefined&&x[k as keyof T]!==null&&x[k as keyof T]!=='');
+      if(extras.some(k=>!old||!sameSnapshot(old[k as keyof T],x[k as keyof T])))throw Error('Legacy backup contains protected record fields that cannot safely be imported.');
+    }
+  };
+  check<Transaction>(d.transactions,current.transactions,txKeys);
+  check<LendItem>(d.lendItems,current.lendItems,loanKeys);
+  // Normal encrypted restore path validates IDs, account context, ledger
+  // balances and current protected fields; it also creates the recovery file.
+  const rows={transactions:d.transactions,lendItems:d.lendItems};
+  const converted=await exportLedgerBackup(user,base,rows,recoveryPassword,Date.parse(d.exportedAt));
+  return prepareProtectedRestore(user,base,current,converted,recoveryPassword);
+}
 const label=(t:Transaction)=>{switch(t.salaryMovement){case 'withdraw':return 'Salary bank to cash withdrawal';case 'transfer':return 'Internal salary transfer';case 'lend':return 'Money lent';case 'borrow':return 'Money borrowed';case 'receive':return 'Loan repayment received';case 'repay':return 'Loan repayment paid';case 'cardpay':return 'Legacy card repayment';case 'external':return 'Out of wallet movement';default:return t.type==='cash_added'?(t.salarySource==='Salary'?'Salary received':'Income received'):t.type==='card_expense'?'Card expense':'Cash expense';}};
 export function buildAlertPreview(before:Rows,after:Rows,currency='LKR'){
   const a=new Map(before.transactions.map(x=>[x.id,x])),b=new Map(after.transactions.map(x=>[x.id,x]));

@@ -6,7 +6,7 @@ import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRe
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
 import { StageAutoSync } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
-import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
+import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild } from './auth-stage';
@@ -929,11 +929,15 @@ async function start() {
         feedback('Google account disconnected.','success');
       });
       addTool('Backup to Google Drive',async()=>{requireClean();const pass=await askBackupPassphrase(true,true);if(pass===null)return;await uploadEncryptedDriveBackup(pass);return 'Encrypted backup uploaded.';});
-      const restoreProtected=async(raw:string,hash:string)=>{
+      const restoreProtected=async(raw:string,hash:string,allowLegacyLocal=false)=>{
         requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
-        const pass=await askBackupPassphrase(false);if(pass===null)return;
+        const legacy=allowLegacyLocal&&productionDelivery&&isLegacyLocalBackup(raw);
+        if(legacy&&!await confirmStageAction({title:'Import older SpendDesk backup?',message:'This older local JSON file has no verified account identity. Continue only if it is your own backup. Only ledger records will be imported; settings and connected accounts stay unchanged. Set a password to protect the recovery copy.',confirmLabel:'This is my backup'}))return;
+        const pass=await askBackupPassphrase(legacy);if(pass===null)return;
         requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
-        const plan=await prepareProtectedRestore(stageRemoteBase!.user,stageRemoteBase!.remote,current(),raw,pass);
+        const plan=legacy
+          ? await prepareProtectedLegacyRestore(stageRemoteBase!.user,stageRemoteBase!.remote,current(),raw,pass,true)
+          : await prepareProtectedRestore(stageRemoteBase!.user,stageRemoteBase!.remote,current(),raw,pass);
         requireClean();if(stageBaseHash!==hash||!sameSnapshot(plan.before,{transactions:current().transactions,lendItems:current().lendItems}))throw Error('Cloud changed');
         const p=plan.preview;
         if(!await confirmStageAction({title:'Review restore',message:'Transactions: '+p.transactions+' (added '+p.transactionChanges.added+', changed '+p.transactionChanges.changed+', removed '+p.transactionChanges.missing+'). Loans: '+p.lendItems+' (added '+p.lendingChanges.added+', changed '+p.lendingChanges.changed+', removed '+p.lendingChanges.missing+'). Settings and connected accounts stay unchanged. Save an encrypted recovery file first.',confirmLabel:'Continue'}))return;
@@ -953,7 +957,7 @@ async function start() {
         const hash=stageBaseHash!;const input=document.createElement('input');input.type='file';input.accept='.json,application/json';
         input.addEventListener('change',async()=>{const f=input.files?.[0];if(!f||stageInvalidated)return;if(f.size>20_000_000){feedback('Backup exceeds local size limit.','warning');return;}
           if(qaToolsBusy)return;qaToolsBusy=true;localRestore.disabled=true;const ui=startInline('Reviewing encrypted backup…',trigger);
-          try{const message=await restoreProtected(await f.text(),hash);if(message){if(ui)ui.finish(message,'success');else feedback(message,'info');}else ui?.cancel();}
+          try{const message=await restoreProtected(await f.text(),hash,true);if(message){if(ui)ui.finish(message,'success');else feedback(message,'info');}else ui?.cancel();}
           catch{const message='Restore not applied. Check passphrase, ownership, ledger validation and current cloud revision.';if(ui)ui.finish(message,'error');else feedback(message,'warning');}
           finally{qaToolsBusy=false;localRestore.disabled=false;}
         },{once:true});input.click();
