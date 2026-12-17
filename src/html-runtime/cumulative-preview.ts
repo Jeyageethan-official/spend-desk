@@ -7,7 +7,7 @@ import './shared-native-ui.css';
  */
 export type CompletedPreviewPage = 'dashboard' | 'records' | 'analytics' | 'lending' | 'settings' | 'integrations';
 
-type PersistentShellNavigator = (page: CompletedPreviewPage, addAction?: 'cash-in' | 'expense' | 'bank-sms' | null) => void;
+type PersistentShellNavigator = (page: CompletedPreviewPage, addAction?: 'cash-in' | 'expense' | 'bank-sms' | null, integration?: 'telegram') => void;
 let persistentShellNavigator: PersistentShellNavigator | null = null;
 
 export function registerPersistentShellNavigator(navigator: PersistentShellNavigator | null): void {
@@ -42,10 +42,11 @@ export function completedPageFor(element: Element | null): CompletedPreviewPage 
   return labels[label] || null;
 }
 
-export function navigateCompletedPreview(page: CompletedPreviewPage) {
-  if (persistentShellNavigator) { persistentShellNavigator(page); return; }
+export function navigateCompletedPreview(page: CompletedPreviewPage, integration?: 'telegram') {
+  if (persistentShellNavigator) { persistentShellNavigator(page,null,integration); return; }
   const destination = new URL(paths[page], window.location.href);
-  if (destination.pathname === window.location.pathname) return;
+  if(integration)destination.searchParams.set('sub',integration);
+  if (destination.href === window.location.href) return;
   // The browser owns the cross-document transition. Adding a second manual
   // leave animation moved the otherwise persistent header/navigation shell.
   window.location.assign(destination.href);
