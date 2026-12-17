@@ -61,3 +61,8 @@ html #final6 #f6list .sd-unified-contact{border-bottom:1px solid var(--line)!imp
 #final6 .sd-person-date-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #final6 .sd-create-person-action{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--soft);color:var(--green);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .sd-create-person form{display:grid;gap:14px}.sd-create-person label{display:grid;gap:6px}.sd-create-person input{display:block;width:100%;min-width:0;box-sizing:border-box}.sd-create-person .sd-p2-confirm-actions{margin-top:5px}
+
+/* Keep the existing date control in its original right-side position. */
+#final6 .sd-person-date-actions{justify-content:flex-end;flex-wrap:nowrap}
+#final6 .sd-create-person-action{flex:0 0 34px;width:34px;height:34px;min-height:34px;padding:0;border:0;border-radius:7px;background:color-mix(in srgb,var(--sd-digital,#456681) 10%,var(--panel));color:var(--sd-digital,#456681)}
+#final6 .sd-create-person-action svg{width:17px;height:17px;flex:none}
