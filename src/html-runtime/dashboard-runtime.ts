@@ -1,5 +1,4 @@
 import { workspaceDate } from './selected-workspace-date';
-import { evaluateCarryForward, buildCarryForwardTransaction } from '../lib/dailyCarryForward';
 import { confirmStageAction } from './stage-confirmation';
 import { attachSalarySplit, readSalarySplit, salaryPreview, enabled as salaryEnabled, salaryRows, salaryIcon, attachSource, setSource, readSource, projectSalaryWallet, sourceFilter, bySource, incomeCategories, categoryIsSalary } from './salary-ui';
 import { sourceOf, salaryLedger, fundingLabel, isInternalMovement } from '../lib/salaryLedger';
@@ -190,6 +189,18 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   function amountState(){const input=$<HTMLInputElement>('#sd5amount');if(!input)return;const positive=Number(input.value)>0,clear=$('.sd5-clear-amount');clear?.classList.toggle('visible',positive);clear?.setAttribute('tabindex',positive?'0':'-1');const tone=type()==='Cash In'?'var(--sd-income,#286C58)':$<HTMLSelectElement>('#sd5payment')?.value==='Card'?'var(--sd-digital,#456681)':'var(--sd-expense,#A04B45)';input.style.setProperty('color',positive?tone:'var(--muted)','important');input.style.setProperty('-webkit-text-fill-color',positive?tone:'var(--muted)','important');
     const wrap=input.parentElement!,measure=wrap.querySelector<HTMLElement>('.sd5-amount-measure');if(measure){measure.textContent=input.value||'0.00';wrap.style.removeProperty('--sd5-amount-size');const reserve=88,maxWidth=Math.max(88,wrap.clientWidth-reserve);let width=measure.getBoundingClientRect().width;if(width>maxWidth){wrap.style.setProperty('--sd5-amount-size',`${Math.max(24,38*maxWidth/width)}px`);width=measure.getBoundingClientRect().width;}wrap.style.setProperty('--amount-half',width/2+'px');}if(positive)fieldError('#sd5amount','');input.dispatchEvent(new Event('salary-amount-change',{bubbles:true}));
   }
+  let carryPrompted = '';
+  async function offerDailyCarry() {
+    if (!engine.workspace.isStageDraft() || activeModal() || document.querySelector('dialog[open]')) return;
+    const day=getLocalDateString(), scope=engine.workspace.getScope(), key=scope+':'+day;
+    if (workspaceDate() && workspaceDate()!==day || carryPrompted===key) return;
+    const offer=engine.transactions.offerCarryForward(day);
+    if(!offer) return;
+    carryPrompted=key;
+    const ok=await confirmStageAction({title:'Continue yesterday’s balance?',message:money(offer.amount,true)+' remaining from '+offer.fromLabel+'. Continue this balance into today?',confirmLabel:'Continue'});
+    if(!ok || scope!==engine.workspace.getScope() || day!==getLocalDateString())return;
+    try{if(engine.transactions.acceptCarryForward(day)){sync();notify('Yesterday balance continued');}}catch(e){notify((e as Error).message,false);}
+  }
   function enhanceForm(){const form=$('.c1x-sheet');if(!form||form.dataset.enhanced)return;form.dataset.enhanced='true';
     form.querySelectorAll<HTMLElement>('.c1x-seg button').forEach(b=>{b.innerHTML=`<span class="c1x-type-icon ${b.dataset.dialog==='Cash In'?'in':'out'}">${bridge.icon(b.dataset.dialog==='Cash In'?'In':'Out')}</span>`+b.dataset.dialog;b.setAttribute('aria-pressed',String(b.classList.contains('selected')));});
     const amount=$<HTMLInputElement>('#sd5amount')!;amount.insertAdjacentHTML('beforebegin','<div class="sd5-amount-wrap"></div>');const wrap=amount.previousElementSibling!;wrap.append(amount);wrap.insertAdjacentHTML('beforeend','<span class="sd5-amount-measure" aria-hidden="true">0.00</span><button class="sd5-clear-amount" type="button" data-clear-amount aria-label="Clear amount" tabindex="-1">×</button>');amount.setAttribute('aria-label','Amount in LKR');
@@ -208,6 +219,12 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     const date=form.querySelector<HTMLInputElement>('input[type=date]')!;if (!editing) {
       const selected = workspaceDate();
       if (selected || engine.workspace.isStageWorkspace()) date.value = selected || getLocalDateString();
+    }
+    if(!editing && type()==='Cash In' && engine.workspace.isStageDraft()){
+      const carry=document.createElement('button');carry.type='button';carry.className='sd5-date-trigger';
+      const refreshCarry=()=>{const offer=engine.transactions.offerCarryForward(date.value);carry.hidden=!offer;carry.textContent=offer?'Continue yesterday balance · '+money(offer.amount,true):'';};
+      carry.onclick=()=>{try{if(engine.transactions.acceptCarryForward(date.value)){refreshCarry();notify('Yesterday balance continued');}}catch(e){notify((e as Error).message,false);}};
+      date.addEventListener('change',refreshCarry);date.parentElement?.after(carry);refreshCarry();
     }
     date.hidden=true;date.id='sd5date';date.insertAdjacentHTML('afterend',`<button type="button" class="sd5-date-trigger" data-form-date aria-label="Choose transaction date"><span>${prettyDate(date.value)}</span>${bridge.icon('Calendar')}</button>`);renderReceipt();amountState();
   }
@@ -380,6 +397,8 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   });
   if(engine.workspace.isStageWorkspace()) { const today=getLocalDateString(); bridge.setFilters({range:[today,today]}); }
   sync();decorateCompletedNavigation(root);setTheme(readThemePreference());
+  if(!options.persistentShell) void offerDailyCarry();
+  else window.addEventListener('spenddesk:offer-daily-carry',()=>{void offerDailyCarry();},{signal:abort.signal});
   // Contextual Add actions on Records and Analytics deliberately reuse the
   // approved Dashboard chooser and C4.2 transaction flow, rather than
   // introducing a second form or state path on those pages.
