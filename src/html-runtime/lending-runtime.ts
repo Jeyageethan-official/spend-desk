@@ -204,12 +204,12 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const installLendingDeletionAction = () => {
     const sheet = root.querySelector<HTMLElement>('.sheet');
     if (!sheet) return;
-    if(salaryEnabled(engine)){
+    {
       const form=sheet.querySelector<HTMLElement>('#f6form');
-      if(form&&!form.querySelector('.sd-salary-source')&&sheet.querySelector('.sheethead h3')?.textContent?.includes('Lend'))form.querySelector('.actions')?.before(makeSource('Lend from'));
+      if(salaryEnabled(engine)&&form&&!form.querySelector('.sd-salary-source')&&sheet.querySelector('.sheethead h3')?.textContent?.includes('Lend'))form.querySelector('.actions')?.before(makeSource('Lend from'));
       const id=currentEngineId(),item=engine.store.getState().workspace?.lendItems.find(r=>r.id===id);
       if(item&&item.status==='pending'&&sheet.querySelector('[data-act="confirm"]')&&!sheet.querySelector('.sd-salary-repayment')){
-        const box=document.createElement('div');box.className='sd-salary-repayment';const remaining=Math.round((item.amount-(item.settledAmount||0))*100)/100;const label=document.createElement('label');label.textContent='Repayment amount · LKR';const amount=document.createElement('input');amount.type='number';amount.inputMode='decimal';amount.min='.01';amount.step='.01';amount.name='salaryRepayment';amount.value=String(remaining);label.append(amount);box.append(label);if(item.type==='borrowed')box.append(makeSource('Repay from'));else{const source=document.createElement('p');source.className='sd-repay-return';source.textContent='Return to '+(item.salarySource||'General');box.append(source);}const hint=document.createElement('div');hint.className='sd-salary-line sd-repay-remaining';box.append(hint);const action=sheet.querySelector<HTMLButtonElement>('[data-act="confirm"]')!;const refresh=()=>{const n=Number(amount.value),valid=Number.isFinite(n)&&n>0&&n<=remaining;hint.textContent=valid?'Remaining after repayment · Rs '+(remaining-n).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2}):'Enter an amount within the outstanding balance.';action.disabled=!valid;const text=valid&&n<remaining?'Save repayment':'Mark as Settled';if(action.dataset.repayLabel!==text){action.dataset.repayLabel=text;const svg=action.querySelector('svg');action.replaceChildren();if(svg)action.append(svg);action.append(document.createTextNode(' '+text));}};amount.addEventListener('input',refresh);sheet.querySelector('.actions')?.before(box);refresh();
+        const box=document.createElement('div');box.className='sd-salary-repayment';const remaining=Math.round((item.amount-(item.settledAmount||0))*100)/100;const label=document.createElement('label');label.textContent='Repayment amount · LKR';const amount=document.createElement('input');amount.type='number';amount.inputMode='decimal';amount.min='.01';amount.step='.01';amount.name='salaryRepayment';amount.value=String(remaining);label.append(amount);box.append(label);if(salaryEnabled(engine)&&item.type==='borrowed')box.append(makeSource('Repay from'));else if(salaryEnabled(engine)){const source=document.createElement('p');source.className='sd-repay-return';source.textContent='Return to '+(item.salarySource||'General');box.append(source);}const hint=document.createElement('div');hint.className='sd-salary-line sd-repay-remaining';box.append(hint);const action=sheet.querySelector<HTMLButtonElement>('[data-act="confirm"]')!;const refresh=()=>{const n=Number(amount.value),valid=Number.isFinite(n)&&n>0&&n<=remaining;hint.textContent=valid?'Remaining after repayment · Rs '+(remaining-n).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2}):'Enter an amount within the outstanding balance.';action.disabled=!valid;const text=valid&&n<remaining?'Save repayment':'Mark as Settled';if(action.dataset.repayLabel!==text){action.dataset.repayLabel=text;const svg=action.querySelector('svg');action.replaceChildren();if(svg)action.append(svg);action.append(document.createTextNode(' '+text));}};amount.addEventListener('input',refresh);sheet.querySelector('.actions')?.before(box);refresh();
 
       }
     }
@@ -423,23 +423,47 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   // newly-created source header; the renderer itself is left untouched.
   // Shared chrome is part of the detached source commit. Do not use a
   // post-render observer as a visible shell correction.
-  // Repeated counterparties group automatically. Unique records remain date-grouped.
+  // Unified contact ledger: keep original record IDs and source actions intact.
+  const openContacts=new Set<string>();
   const decorateGroups=()=>{
     const list=root.querySelector<HTMLElement>('#f6list');if(!list)return;
-    root.querySelector('[data-sd-group-person]')?.remove();
     const entries=[...list.querySelectorAll<HTMLButtonElement>('.entry[data-record]')];if(!entries.length)return;
     const data=new Map(bridge.getRows().map(x=>[x.id,x]));
-    const key=JSON.stringify([selectionMode,entries.map(x=>[x.dataset.record,data.get(Number(x.dataset.record))?.status,data.get(Number(x.dataset.record))?.amount]).sort()]);
-    if(list.dataset.groupSignature===key&&list.querySelector('.sd-record-date'))return;list.dataset.groupSignature=key;
-    const groups=new Map<string,HTMLButtonElement[]>();for(const entry of entries){const row=data.get(Number(entry.dataset.record));if(!row)continue;const k=(row.name.trim().toLocaleLowerCase()||'record-'+row.id)+'|'+row.type+'|'+row.phone.trim();const items=groups.get(k)||[];items.push(entry);groups.set(k,items);}
-    const dateOf=(item:HTMLButtonElement)=>data.get(Number(item.dataset.record))!.date;for(const entry of entries){const r=data.get(Number(entry.dataset.record));if(r)entry.dataset.loanTone=r.type==='Lent'?'lent':'borrowed';}
-    const dateHead=(day:string)=>{const h=document.createElement('div');h.className='sd-record-date';h.textContent=window.__sdFormatDate?window.__sdFormatDate(day):new Date(day+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});return h;};
-    const previousOpen=new Set([...list.querySelectorAll<HTMLDetailsElement>('.sd-person-group[open]')].map(x=>x.dataset.person));
-    const sorted=[...groups.entries()].map(([k,items])=>[k,items.sort((a,b)=>dateOf(b).localeCompare(dateOf(a)))] as const).sort((a,b)=>dateOf(b[1][0]).localeCompare(dateOf(a[1][0])));
-    const frag=document.createDocumentFragment();let day='';let card:HTMLElement|null=null;
-    for(const [k,items] of sorted){const first=data.get(Number(items[0].dataset.record))!;if(first.date!==day){day=first.date;frag.append(dateHead(day));card=document.createElement('div');card.className='sd-date-group';frag.append(card);}if(items.length===1){card!.append(items[0]);continue;}
-     const wrap=document.createElement('details');wrap.className='sd-person-group';wrap.dataset.person=k;wrap.open=selectionMode||previousOpen.has(k);const summary=document.createElement('summary');const copy=document.createElement('span');copy.className='sd-person-copy';const name=document.createElement('b');name.textContent=first.name||'Unnamed';const sub=document.createElement('small');sub.textContent=first.type+' · '+items.length+' records';copy.append(name,sub);const total=document.createElement('strong');total.className=first.type==='Lent'?'lent':'borrowed';total.textContent='Rs '+items.reduce((a,x)=>{const r=data.get(Number(x.dataset.record));return a+(r?.status==='Pending'?r.amount:0);},0).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});summary.append(copy,total);const chevron=document.createElement('span');chevron.className='sd-person-chevron';chevron.textContent='⌄';summary.append(chevron);wrap.append(summary);let innerDay='';for(const item of items){const d=dateOf(item);if(d!==innerDay){wrap.append(dateHead(d));innerDay=d;}wrap.append(item);}card!.append(wrap);
-    }list.replaceChildren(frag);
+    const records=new Map((engine.store.getState().workspace?.lendItems||[]).map(x=>[x.id,x]));
+    if(entries.every(e=>e.closest('.sd-unified-contact'))&&list.dataset.groupSelection===String(selectionMode))return;
+    list.dataset.groupSelection=String(selectionMode);
+    const groups=new Map<string,HTMLButtonElement[]>();
+    for(const entry of entries){const row=data.get(Number(entry.dataset.record));if(!row)continue;const k=(row.name.trim().toLocaleLowerCase()||'record-'+row.id)+'|'+row.phone.trim();const items=groups.get(k)||[];items.push(entry);groups.set(k,items);}
+    const fmt=(n:number)=>'Rs '+n.toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const node=(tag:string,cls:string,label='')=>{const el=document.createElement(tag);el.className=cls;el.textContent=label;return el;};
+    const frag=document.createDocumentFragment();
+    for(const [k,items] of groups){
+      const first=data.get(Number(items[0].dataset.record))!;
+      const wrap=document.createElement('details');wrap.className='sd-person-group sd-unified-contact';wrap.dataset.person=k;wrap.open=selectionMode||openContacts.has(k);
+      wrap.addEventListener('toggle',()=>{if(wrap.open)openContacts.add(k);else openContacts.delete(k);});
+      const summary=document.createElement('summary');
+      const avatar=node('span','sd-contact-avatar',(first.name.trim()[0]||'?').toUpperCase());
+      const copy=node('span','sd-person-copy');copy.append(node('b','',first.name||'Unnamed'),node('small','',items.length+' records'));
+      const totals=node('span','sd-contact-totals');
+      for(const type of ['Lent','Borrowed']){const sum=items.reduce((a,e)=>{const row=data.get(Number(e.dataset.record));return a+(row?.type===type&&row.status==='Pending'?row.amount:0);},0);if(sum>0)totals.append(node('strong',type==='Lent'?'lent':'borrowed',fmt(sum)));}
+      if(!totals.childElementCount)totals.append(node('small','','—'));
+      const chevron=node('span','sd-contact-chevron');summary.append(avatar,copy,totals,chevron);wrap.append(summary);
+      const body=node('div','sd-contact-body');
+      for(const entry of items){
+        const row=data.get(Number(entry.dataset.record))!, record=records.get(engineIdBySourceId.get(row.id)||'');
+        entry.dataset.loanTone=row.type==='Lent'?'lent':'borrowed';
+        const icon=node('span','sd-contact-direction',row.type==='Lent'?'↗':'↙');
+        const description=node('span','sd-contact-description');description.append(node('b','',row.note||row.type),node('small','',new Date(row.date+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' · '+row.type));
+        const amount=node('span','sd-contact-amount');const paid=record?.settledAmount||0,original=record?.amount??row.amount;
+        amount.append(node('strong','',fmt(original)),node('small','sd-contact-status '+(row.status==='Settled'?'settled':'pending'),row.status==='Settled'?'Settled':paid>0?'Partial':'Pending'));
+        if(row.status!=='Settled'&&paid>0)amount.append(node('small','', (row.type==='Lent'?'Received ':'Repaid ')+fmt(paid)),node('small','','Bal. '+fmt(Math.max(0,original-paid))));
+        entry.replaceChildren(icon,description,amount);body.append(entry);
+      }
+      const actions=node('div','sd-contact-actions');
+      for(const kind of ['Lent','Borrowed']){const b=document.createElement('button');b.type='button';b.textContent=kind==='Lent'?'+ Lend':'+ Borrow';b.dataset.kind=kind;b.addEventListener('click',()=>{const choose=root.querySelector<HTMLElement>('button[data-act="choose"]');if(!choose)return;choose.dataset.sdB2Bypass='true';choose.click();root.querySelector<HTMLElement>('[data-form="'+kind+'"]')?.click();const form=root.querySelector<HTMLFormElement>('#f6form');const name=form?.querySelector<HTMLInputElement>('[name=name]'),phone=form?.querySelector<HTMLInputElement>('[name=phone]');if(name)name.value=first.name;if(phone)phone.value=first.phone;});actions.append(b);}
+      body.append(actions);wrap.append(body);frag.append(wrap);
+    }
+    list.replaceChildren(frag);
   };
   const decorateNames=()=>{const form=root.querySelector<HTMLElement>('#f6form');const date=form?.querySelector<HTMLInputElement>('[name=date]');if(date&&!date.dataset.globalDate){date.dataset.globalDate='true';if(workspaceDate())date.value=workspaceDate()!;}const input=form?.querySelector<HTMLInputElement>('[name=name]');if(!form||!input||form.querySelector('.sd-name-suggestions'))return;const box=document.createElement('div');box.className='sd-name-suggestions';box.hidden=true;input.after(box);const refresh=()=>{const q=input.value.trim().toLocaleLowerCase();const names=new Map<string,{name:string;phone:string}>();for(const r of bridge.getRows()){const name=r.name.trim();if(name&&name.toLocaleLowerCase().includes(q)&&name.toLocaleLowerCase()!==q&&!names.has(name.toLocaleLowerCase()))names.set(name.toLocaleLowerCase(),{name,phone:r.phone});}box.replaceChildren();for(const r of [...names.values()].slice(0,5)){const b=document.createElement('button');b.type='button';b.textContent=r.name;b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=r.name;const phone=form.querySelector<HTMLInputElement>('[name=phone]');if(phone&&!phone.value&&r.phone)phone.value=r.phone;box.hidden=true;input.dispatchEvent(new Event('change',{bubbles:true}));};box.append(b);}box.hidden=box.childElementCount===0;};input.addEventListener('input',refresh);input.addEventListener('focus',refresh);input.addEventListener('blur',()=>setTimeout(()=>{if(!box.contains(document.activeElement))box.hidden=true;},120));};
   const navigationObserver = new MutationObserver(() => {
