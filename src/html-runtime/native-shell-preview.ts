@@ -4,7 +4,7 @@ import { inlineAction } from './stage-inline-action';
 import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type WorkspaceAccess } from './stage-release-access';
 import { readOnlySettingsAction, verifiedSignInMethod, validDateFormat, formatRecordDate, displayRecordDate } from './stage-settings-access';
 import { nextScheduledBackupAt, backupTick, backupNetworkEligible, reportedBackupNetwork, backupNetworkSupported, type SessionSchedule } from './stage-backup-schedule';
-import { StageAutoSync } from './stage-auto-sync';
+import { StageAutoSync, ledgerSaveDelay } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
@@ -531,7 +531,7 @@ async function start() {
       const recovery=Boolean(!workspaceSave||conflict||saveUncertain||stageRemote==='offline'||stageRemote==='unavailable');
       exportButton.hidden=!pending||!recovery;discard.hidden=!pending||!recovery;discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
       cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy||checkSync.getAttribute('aria-busy')==='true';
-      autoSync?.observe(pending?journal!.draftRevision:null,Boolean(workspaceSave&&pending&&!stageInvalidated&&!conflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine));
+      autoSync?.observe(pending?journal!.draftRevision:null,Boolean(workspaceSave&&pending&&!stageInvalidated&&!conflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine),productionDelivery?ledgerSaveDelay(stageRemoteBase?.remote,engine.store.getState().workspace):undefined);
       const label=shell.querySelector<HTMLElement>('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');if(label)label.textContent=stageSyncLabel();
     };
     const cloudSave=document.createElement('button');cloudSave.type='button';cloudSave.hidden=true;cloudSave.textContent='Save to cloud';

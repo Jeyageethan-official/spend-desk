@@ -118,7 +118,7 @@ test('v2 visual upgrade applies matching report widths and never overwrites filt
    return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
   }));
  }
- assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='9'));
+ assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='10'));
  assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
 });
 
