@@ -64,5 +64,5 @@ html #final6 #f6list .sd-unified-contact{border-bottom:1px solid var(--line)!imp
 
 /* Keep the existing date control in its original right-side position. */
 #final6 .sd-person-date-actions{justify-content:flex-end;flex-wrap:nowrap}
-#final6 .sd-create-person-action{flex:0 0 34px;width:34px;height:34px;min-height:34px;padding:0;border:0;border-radius:7px;background:color-mix(in srgb,var(--sd-digital,#456681) 10%,var(--panel));color:var(--sd-digital,#456681)}
+#final6 .sd-create-person-action{flex:0 0 34px;width:34px;height:34px;min-height:34px;padding:0;border:0;border-radius:7px;background:var(--soft,#D4E1D8);color:var(--green,#285C49)}
 #final6 .sd-create-person-action svg{width:17px;height:17px;flex:none}
