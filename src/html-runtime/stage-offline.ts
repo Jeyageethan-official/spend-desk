@@ -71,9 +71,9 @@ export async function tryAcquireDraftLock(ownerId:string):Promise<(()=>void)|nul
 let watchSequence=0;
 export type RemoteNotice='checking'|'current'|'changed'|'offline'|'unavailable';
 /** Events are invalidation hints only, never authoritative workspace payloads. */
-export function watchStageRemote(user:Owner,baseHash:string,notice:(state:RemoteNotice)=>void){
+export function watchStageRemote(user:Owner,baseHash:string,notice:(state:RemoteNotice, snapshot?:{remote:CloudWorkspace|null;workspace:RuntimeWorkspace;hash:string})=>void){
   const c=stageClient();let disposed=false,running=false,again=false;let timer:ReturnType<typeof setInterval>|undefined;
-  const report=(s:RemoteNotice)=>{if(!disposed)notice(s);};
+  const report=(s:RemoteNotice,snapshot?:{remote:CloudWorkspace|null;workspace:RuntimeWorkspace;hash:string})=>{if(!disposed)notice(s,snapshot);};
   const check=async()=>{
     if(disposed)return;if(running){again=true;return;}if(!navigator.onLine){report('offline');return;}
     running=true;report('checking');
@@ -81,9 +81,9 @@ export function watchStageRemote(user:Owner,baseHash:string,notice:(state:Remote
       const first=await c.auth.getUser();if(first.error||first.data.user?.id!==user.id)throw Error('Account changed or unverified');
       const {data,error}=await c.from('user_workspaces').select('workspace').eq('user_id',user.id).maybeSingle();if(error)throw error;
       const last=await c.auth.getUser();if(last.error||last.data.user?.id!==user.id)throw Error('Account changed or unverified');
-      const remote=(data?.workspace??null) as CloudWorkspace|null;projectStageWorkspace(user,remote);
-      const current=await snapshotHash(remote)===baseHash;
-      report(navigator.onLine?(current?'current':'changed'):'offline');
+      const remote=(data?.workspace??null) as CloudWorkspace|null;const workspace=projectStageWorkspace(user,remote);
+      const hash=await snapshotHash(remote);
+      report(navigator.onLine?(hash===baseHash?'current':'changed'):'offline',navigator.onLine?{remote,workspace,hash}:undefined);
     }catch{report(navigator.onLine?'unavailable':'offline');}finally{running=false;if(again&&!disposed){again=false;void check();}}
   };
   const channel=c.channel('stage-v204:'+user.id+':'+(++watchSequence))
@@ -96,6 +96,6 @@ export function watchStageRemote(user:Owner,baseHash:string,notice:(state:Remote
   const offline=()=>report('offline');const visible=()=>{if(document.visibilityState==='visible')void check();};
   window.addEventListener('online',check);window.addEventListener('offline',offline);document.addEventListener('visibilitychange',visible);
   // Reconcile missed events (including DELETE filter limitations) while visible.
-  timer=setInterval(visible,60000);void check();
+  timer=setInterval(visible,5000);void check();
   return ()=>{disposed=true;clearInterval(timer);window.removeEventListener('online',check);window.removeEventListener('offline',offline);document.removeEventListener('visibilitychange',visible);void c.removeChannel(channel);};
 }

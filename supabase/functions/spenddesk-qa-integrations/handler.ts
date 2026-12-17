@@ -400,9 +400,20 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       if(!productionDelivery)return reply({error:'production_required'},403);
       const access=await token();
       const current=await get('sheets');
-      const query=new URLSearchParams({q:"trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet' and 'me' in owners",fields:'nextPageToken,files(id,name,createdTime)',orderBy:'createdTime desc',pageSize:'30'});
-      const listed=await googleJson('https://www.googleapis.com/drive/v3/files?'+query,access);
-      const candidates=Array.isArray(listed.files)?listed.files.slice(0,30):[];
+      const query=new URLSearchParams({q:"trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet' and 'me' in owners",fields:'nextPageToken,files(id,name,createdTime)',orderBy:'createdTime desc',pageSize:'100'});
+      const candidates:any[]=[];let nextPageToken:string|undefined;
+      for(let page=0;page<5;page++){
+        if(nextPageToken)query.set('pageToken',nextPageToken);
+        const listed=await googleJson('https://www.googleapis.com/drive/v3/files?'+query,access);
+        if(Array.isArray(listed.files))candidates.push(...listed.files);
+        nextPageToken=typeof listed.nextPageToken==='string'?listed.nextPageToken:undefined;
+        if(!nextPageToken)break;
+      }
+      const legacy=legacySheetId(await read());
+      for(const id of new Set([current?.resource_id,legacy].filter((id):id is string=>typeof id==='string'&&/^[A-Za-z0-9_-]{15,256}$/.test(id)))){
+        if(candidates.some(file=>file.id===id))continue;
+        try{const file=await googleJson('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,name,createdTime,ownedByMe,trashed,mimeType',access);if(file.id===id&&file.ownedByMe===true&&file.trashed===false&&file.mimeType==='application/vnd.google-apps.spreadsheet')candidates.push(file);}catch{/* No access: never fabricate an entry. */}
+      }
       const files:{id:string;name:string;created:string}[]=[];
       for(let i=0;i<candidates.length;i+=4){
         const batch=await Promise.all(candidates.slice(i,i+4).map(async(file:any)=>{
@@ -415,7 +426,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         }));
         files.push(...batch.filter((v):v is NonNullable<typeof v>=>v!==null));
       }
-      return reply({files,activeId:current?.sheet_attached!==false?current?.resource_id??null:null,limited:!!listed.nextPageToken});
+      return reply({files,activeId:current?.sheet_attached!==false?current?.resource_id??null:null,limited:!!nextPageToken});
     }
     if(body.action==='sheets_select'){
       if(!productionDelivery||typeof body.id!=='string'||!/^[A-Za-z0-9_-]{15,256}$/.test(body.id)||(body.expectedResource!==null&&(typeof body.expectedResource!=='string'||!/^[A-Za-z0-9_-]{15,256}$/.test(body.expectedResource))))return reply({error:'invalid_sheet_selection'},400);

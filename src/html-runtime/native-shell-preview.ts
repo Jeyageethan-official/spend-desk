@@ -587,16 +587,17 @@ async function start() {
     checkSync.addEventListener('click',async()=>{
       if(checkSync.disabled||stageInvalidated)return;
       const report=(message:string)=>{checkedNotice.textContent=message;checkedNotice.hidden=false;};
+      const complete=(message:string)=>{report(message);feedback(message,'success');};
       checkSync.disabled=true;checkSync.textContent='Syncing…';checkSync.setAttribute('aria-busy','true');report('Syncing…');
       try{
         if(!navigator.onLine){report('Offline. Your local draft is retained.');return;}
         if(!draft){report('Read-only session. Open an editing tab to sync.');return;}
         if(saveBusy||signOutBusy){report('Cloud action already running.');return;}
-        if(stageRemote==='current'&&!remoteChanged&&!journal?.conflict&&!saveConflict&&!saveUncertain){report(await syncSheetsNow(true));return;}
+        if(stageRemote==='current'&&!remoteChanged&&!journal?.conflict&&!saveConflict&&!saveUncertain){complete(await syncSheetsNow(true));return;}
         const status=await new Promise<RemoteNotice>(resolve=>{const timer=window.setTimeout(()=>{resolveRemoteCheck=undefined;resolve('unavailable');},15000);resolveRemoteCheck=value=>{window.clearTimeout(timer);resolveRemoteCheck=undefined;resolve(value);};startRemoteWatch();});
         if(stageInvalidated)return;
-        if(status==='current'){report('Syncing Google Sheets…');report(await syncSheetsNow(true));}else report(status==='changed'?'Cloud changed. Review before editing.':'Cloud status not confirmed.');
-      }catch{report('Status not confirmed. Try again when online.');}
+        if(status==='current'){report('Syncing Google Sheets…');complete(await syncSheetsNow(true));}else report(status==='changed'?'Cloud changed. Review before editing.':'Cloud status not confirmed.');
+      }catch{report('Sync not confirmed. Try again when online.');feedback('Sync not confirmed.','warning');}
       finally{checkSync.disabled=false;checkSync.textContent='Sync now';checkSync.removeAttribute('aria-busy');}
     });
     if(workspaceSave)autoSync=new StageAutoSync(()=>void commitQA(false));
@@ -645,7 +646,29 @@ async function start() {
     }
     bar.append(summary,checkSync,checkedNotice);
     if(showDiagnostics)bar.append(deliveryNotice);
-    const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,status=>{stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current'){remoteChanged=false;lastVerifiedAt=Date.now();}renderStageNotice();if(status!=='checking')resolveRemoteCheck?.(status);});};
+    const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,(status,snapshot)=>{
+      if(stageInvalidated)return;
+      // Only adopt a verified remote snapshot if no local draft or write is outstanding.
+      // A competing edit retains the journal and continues to require review.
+      const canAdopt=productionDelivery&&status==='changed'&&snapshot&&snapshot.remote&&stageRemoteBase&&workspaceSave&&journal&&!journal.hasDraft&&!journal.conflict&&!saveBusy&&!saveConflict&&!saveUncertain&&!signOutBusy&&navigator.onLine&&!document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])');
+      if(canAdopt&&snapshot&&stageRemoteBase&&stageOwner){
+        try{
+          const nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,localStorage);
+          if(nextJournal.hasDraft||nextJournal.conflict)throw Error('Local draft retained');
+          const nextSave=new StagePersistence(stageOwner,snapshot.remote,validatedWorkspaceCandidateTransport(candidateEndpoint));
+          journal=nextJournal;workspaceSave=nextSave;stageBaseHash=snapshot.hash;
+          stageRemoteBase={...stageRemoteBase,remote:snapshot.remote,workspace:snapshot.workspace};
+          remoteChanged=false;stageRemote='current';lastVerifiedAt=Date.now();
+          engine.workspace.initializeDraft(stageOwner,snapshot.workspace,snapshot.remote);
+          engine.workspace.setStageJournal(w=>journal!.save(w));
+          renderStageNotice();resolveRemoteCheck?.('current');
+          void refreshIntegrationStatus?.().catch(()=>undefined);
+          startRemoteWatch();return;
+        }catch{/* Preserve local state if the verified snapshot cannot safely be adopted. */}
+      }
+      stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current'){remoteChanged=false;lastVerifiedAt=Date.now();}
+      renderStageNotice();if(status!=='checking')resolveRemoteCheck?.(status);
+    });};
     if(draft){bar.append(cloudSave,exportButton,discard,reload);engine.store.subscribe(renderStageNotice);
       startRemoteWatch();
       window.addEventListener('pagehide',()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();},{once:true});
@@ -825,12 +848,12 @@ async function start() {
         bar.append(result);
       }
       addTool('Toggle Sheets auto-sync',async requested=>{
-        requireClean();
+        if(!productionDelivery)requireClean();
         const enabled=requested??!(await refreshDelivery()).sheets.auto;
-        requireClean();
+        if(!productionDelivery)requireClean();
         const result=await sheetsInvoke('sheets_auto',{enabled});
         if(result.enabled!==enabled||(await refreshDelivery()).sheets.auto!==enabled)throw Error('Preference not confirmed');
-        if(enabled&&stageBaseHash){try{await syncSheetsNow();}catch{feedback('Auto-sync enabled. Initial sync not confirmed.','warning');}}
+        if(enabled&&stageBaseHash&&!journal?.hasDraft&&!saveBusy&&!saveConflict&&!saveUncertain&&!remoteChanged){try{await syncSheetsNow();}catch{feedback('Auto-sync enabled. Initial sync not confirmed.','warning');}}
       },true);
       addTool('Connect Telegram',async()=>{const {data,error}=await telegramInvoke({action:'create_link'});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Disconnect Telegram',async()=>{
@@ -1134,7 +1157,7 @@ async function start() {
             'connect:sheets':'Connect Google Sheets', unlink:'Unlink managed spreadsheet',
             createSheet:createSheetLabel, sync:'Sync Sheets now',
           };
-          if(productionDelivery&&action==='go:selectSheet'){void loadSheetCatalog();return;}
+          if(productionDelivery&&action==='go:selectSheet'){stop(event);window.__spendDeskIntegrationsC1?.showSheetSelection();void loadSheetCatalog();return;}
           if(productionDelivery&&b.dataset.file){stop(event);void selectCatalogSheet(b.dataset.file);return;}
           if(b.dataset.file==='1'){stop(event);openTool('Link managed spreadsheet',b);return;}
           if(b.dataset.toggle==='auto'){stop(event);openTool('Toggle Sheets auto-sync',b);return;}
@@ -1497,7 +1520,7 @@ async function start() {
   const unsubscribe = engine.store.subscribe(updateAll);
   updateAll();
   setActive(routeFromUrl());
-  const disposeDataStates=installNativeDataStates(engine,routeHost);
+  const disposeDataStates=installNativeDataStates(engine,routeHost,stage);
   if(stageInvalidated)return;
   document.documentElement.dataset.nativeShellReady = 'true';
   document.getElementById('sd112-startup')?.remove();
