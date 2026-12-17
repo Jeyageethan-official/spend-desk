@@ -197,7 +197,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     const offer=engine.transactions.offerCarryForward(day);
     if(!offer) return;
     carryPrompted=key;
-    const ok=await confirmStageAction({title:'Continue yesterday’s balance?',message:money(offer.amount,true)+' remaining from '+offer.fromLabel+'. Continue this balance into today?',confirmLabel:'Continue'});
+    const ok=await confirmStageAction({title:'Continue yesterday’s balance?',message:money(offer.amount,true)+' remaining from '+offer.fromLabel+'. Continue this balance into today?',confirmLabel:'Continue',cancelLabel:'Not now'});
     if(!ok || scope!==engine.workspace.getScope() || day!==getLocalDateString())return;
     try{if(engine.transactions.acceptCarryForward(day)){sync();notify('Yesterday balance continued');}}catch(e){notify((e as Error).message,false);}
   }
@@ -320,7 +320,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   listen('click',(async(event:MouseEvent)=>{const target=event.target as HTMLElement;if(!root.contains(target)){closeTelegramPopover();return;}const navTarget=target.closest<HTMLElement>('[data-page],.nav,.tab');const route=completedPageFor(target);if(navTarget){stop(event);if(route)navigateCompletedPreview(route);return;}const b=target.closest<HTMLElement>('button');
     if(b?.dataset.sdDashboardCancel){stop(event);$('[data-sd5-exit-selection]')?.click();return;}
     if(telegramPopover&&!telegramPopover.contains(target)&&b?.dataset.pop!=='telegram')closeTelegramPopover();
-    if(calendar&&(calendar.contains(target)||target===calendar)){stop(event);if(target===calendar||b?.dataset.act==='closepop'){await closeCalendar();return;}if(b?.dataset.year)month.setFullYear(month.getFullYear()+Number(b.dataset.year));if(b?.dataset.act==='prev'||b?.dataset.act==='next')month.setMonth(month.getMonth()+(b.dataset.act==='prev'?-1:1),1);if(b?.dataset.day){if(calendarForm||!picking){calendarDate=calendarEnd=b.dataset.day;picking=!calendarForm;}else{[calendarDate,calendarEnd]=[calendarDate,b.dataset.day].sort();picking=false;}}if(b?.dataset.act==='done'){if(calendarForm){$<HTMLInputElement>('#sd5date')!.value=calendarDate;$('[data-form-date] span')!.textContent=prettyDate(calendarDate);}else{bridge.setFilters({range:[calendarDate,calendarEnd]});void chips();}await closeCalendar();return;}drawCalendar();return;}
+    if(calendar&&(calendar.contains(target)||target===calendar)){stop(event);if(target===calendar||b?.dataset.act==='closepop'){await closeCalendar();return;}if(b?.dataset.year)month.setFullYear(month.getFullYear()+Number(b.dataset.year));if(b?.dataset.act==='prev'||b?.dataset.act==='next')month.setMonth(month.getMonth()+(b.dataset.act==='prev'?-1:1),1);if(b?.dataset.day){if(calendarForm||!picking){calendarDate=calendarEnd=b.dataset.day;picking=!calendarForm;}else{[calendarDate,calendarEnd]=[calendarDate,b.dataset.day].sort();picking=false;}}if(b?.dataset.act==='done'){if(calendarForm){$<HTMLInputElement>('#sd5date')!.value=calendarDate;$<HTMLInputElement>('#sd5date')!.dispatchEvent(new Event('change'));$('[data-form-date] span')!.textContent=prettyDate(calendarDate);}else{bridge.setFilters({range:[calendarDate,calendarEnd]});void chips();}await closeCalendar();return;}drawCalendar();return;}
     if(b?.matches('[data-pop="account"]')){stop(event);openAccountPopover();return;}
     if(b?.matches('[data-pop="calendar"]')){stop(event);const range=bridge.getFilters().range||[getLocalDateString(),getLocalDateString()];openRecordsCalendar(root,{start:range[0],end:range[1],onApply:selection=>{bridge.setFilters({range:[selection.start,selection.end]});void chips();}});return;}
     if(b?.matches('[data-form-date]')){stop(event);
@@ -395,7 +395,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     items: transactionAddItems,
     onAction: action => openApprovedTransactionAction(action as 'cash-in'|'expense'|'bank-sms'),
   });
-  if(engine.workspace.isStageWorkspace()) { const today=getLocalDateString(); bridge.setFilters({range:[today,today]}); }
+  if(engine.workspace.isStageWorkspace()) { const today=getLocalDateString(); bridge.setRuntimeMeta(projectionMeta(today)); bridge.setFilters({range:[today,today]}); }
   sync();decorateCompletedNavigation(root);setTheme(readThemePreference());
   if(!options.persistentShell) void offerDailyCarry();
   else window.addEventListener('spenddesk:offer-daily-carry',()=>{void offerDailyCarry();},{signal:abort.signal});
