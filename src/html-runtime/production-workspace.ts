@@ -18,6 +18,7 @@ export function productionWorkspaceDestination(url: URL): URL | null {
   const sheetsResult = url.searchParams.get('google_sheets');
   if (sheetsResult && ['connected', 'cancelled', 'error', 'reconnect_required'].includes(sheetsResult)) {
     destination.searchParams.set('route', 'integrations');
+    destination.searchParams.set('google_sheets', sheetsResult);
   }
   return destination;
 }

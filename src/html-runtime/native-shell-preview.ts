@@ -700,7 +700,7 @@ async function start() {
             return;
           }
           const c=stageClient();
-          const {data,error}=await c.functions.invoke(managedSheets?'google-sheets-oauth':'spenddesk-qa-sheets-connect',{body:{action}});
+          const {data,error}=await c.functions.invoke(managedSheets?'google-sheets-oauth':'spenddesk-qa-sheets-connect',{body:{action,...(productionDelivery&&action==='start'?{returnRoute:'native'}:{})}});
           if(stageInvalidated)return;
           if(error||!data)throw Error('Sheets connection unavailable');
           if(action==='status'){
@@ -1001,7 +1001,15 @@ async function start() {
         await saveSettings({name,currency,dailyRefresh:daily.trim()==='true'});
       });
       if(showDiagnostics)bar.append(sheetLink);
-      if(canUseSheets)void refreshDelivery().catch(()=>{if(!stageInvalidated)deliveryNotice.textContent='Integration status could not be verified. No connection is assumed.';});
+      if(canUseSheets)void refreshDelivery().then(state=>{
+        const url = new URL(location.href);
+        const result = url.searchParams.get('google_sheets');
+        if(!result||stageInvalidated)return;
+        url.searchParams.delete('google_sheets');history.replaceState(history.state,'',url);
+        if(result==='connected'&&state.google==='connected')feedback('Google account connected.','success');
+        else if(result==='cancelled')feedback('Google authorization was cancelled.','info');
+        else feedback('Google connection could not be completed. Please reconnect.','error');
+      }).catch(()=>{if(!stageInvalidated){deliveryNotice.textContent='Integration status could not be verified. No connection is assumed.';feedback('Unable to verify Google connection.','warning');}});
       // Route original native actions into the authenticated QA operations.
       // Never permit the reference document's mock mutation handlers.
       const openTool=(name:string,trigger?:HTMLElement)=>{
