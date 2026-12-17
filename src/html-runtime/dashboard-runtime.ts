@@ -395,7 +395,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     items: transactionAddItems,
     onAction: action => openApprovedTransactionAction(action as 'cash-in'|'expense'|'bank-sms'),
   });
-  if(engine.workspace.isStageWorkspace()) { const today=getLocalDateString(); bridge.setRuntimeMeta(projectionMeta(today)); bridge.setFilters({range:[today,today]}); }
+  if(engine.workspace.isStageWorkspace()) { const today=getLocalDateString(); bridge.setRuntimeMeta(projectionMeta(today)); bridge.setFilters({range:null}); }
   sync();decorateCompletedNavigation(root);setTheme(readThemePreference());
   if(!options.persistentShell) void offerDailyCarry();
   else window.addEventListener('spenddesk:offer-daily-carry',()=>{void offerDailyCarry();},{signal:abort.signal});
