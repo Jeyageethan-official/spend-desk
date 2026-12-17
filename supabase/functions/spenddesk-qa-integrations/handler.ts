@@ -5,6 +5,7 @@ import { isManagedSheetsPilotOrigin, managedSheetsPilotOwner, managedSheetsActio
 import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
 import { planOwnedPremiumInstallation, PREMIUM_CATEGORY_CAPACITY } from './premium-install.ts';
 import { PREMIUM_TEMPLATE_VERSION } from './premium-format.ts';
+import { legacySheetId, planLegacySheetAdoption } from './legacy-sheet-adoption.ts';
 import { assertPremiumOwnership, assertPremiumInstallAvailable } from './premium-ownership.ts';
 import { planFullPremiumRefresh } from './premium-full-refresh.ts';
 import { validateStageLedger } from './validation.ts';
@@ -304,8 +305,63 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         return reply({installed:true,templateVersion:PREMIUM_TEMPLATE_VERSION,revision:body.expectedHash});
       }catch{await finish('sheets',attempted?'review':'ready',id,locked.revision);return reply({error:attempted?'premium_install_unconfirmed':'premium_install_rejected'},409);}
     }
+    if(body.action==='sheets_adopt_legacy'){
+      if(!productionDelivery||body.confirm!==true||typeof body.expectedHash!=='string')return reply({error:'legacy_adoption_confirmation_required'},400);
+      const current=await read(),id=legacySheetId(current);
+      if(!id||await hash(current)!==body.expectedHash)return reply({error:'legacy_sheet_or_revision_invalid'},409);
+      const previous=await get('sheets');
+      if(previous?.state==='busy'||previous?.state==='review')return reply({error:'delivery_needs_review'},409);
+      if(previous?.resource_id)return previous.resource_id===id
+        ?reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+id+'/edit'})
+        :reply({error:'existing_managed_sheet_conflict'},409);
+      const connection=await googleConnection();
+      if(connection?.status!=='connected')return reply({error:'google_reconnect_required'},409);
+      const credential=await sheetCredential();
+      if('error'in credential)return reply({error:'google_reconnect_required'},409);
+      const access=credential.token,endpoint='https://sheets.googleapis.com/v4/spreadsheets/'+id;
+      const inspect=async()=>{
+        // The ID comes only from this authenticated account's saved workspace.
+        // Require the connected Google account to own the file, not merely edit it.
+        const drive=await googleJson('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,ownedByMe,trashed,capabilities(canEdit),mimeType',access);
+        if(drive.id!==id||drive.ownedByMe!==true||drive.trashed!==false||drive.capabilities?.canEdit!==true||drive.mimeType!=='application/vnd.google-apps.spreadsheet')throw Error('legacy_file_not_owned');
+        const book=await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access);
+        const now=new Date();
+        return planLegacySheetAdoption(rows(current),book,id,await premiumIdentity(id),reportDay(now),now.toISOString());
+      };
+      try{await inspect();}catch{return reply({error:'legacy_adoption_preflight_failed'},409);}
+      const reserved=await lockedGoogle(async c=>{
+        await c.queryObject`select pg_advisory_xact_lock(hashtext(${id}),hashtext('spenddesk-workbook-adoption'))`;
+        const conflicts=(await c.queryObject<{conflict:boolean}>`select exists(select 1 from private.spenddesk_qa_delivery where resource_id=${id} and user_id<>${userId} and kind in ('sheets','managed_sheets_pilot')) or exists(select 1 from public.user_workspaces where user_id<>${userId} and workspace->'activeSheet'->>'id'=${id}) as conflict`).rows[0];
+        if(conflicts?.conflict!==false)return false;
+        const own=(await c.queryObject<{workspace:unknown}>`select workspace from public.user_workspaces where user_id=${userId}`).rows[0];
+        const conn=(await c.queryObject<{status:string;revision:string}>`select status,updated_at::text as revision from private.google_sheets_connections where user_id=${userId}`).rows[0];
+        if(!own||await hash(own.workspace)!==body.expectedHash||conn?.status!=='connected'||conn.revision!==connection.revision)return false;
+        return (await c.queryObject`insert into private.spenddesk_qa_delivery(user_id,kind,state,resource_id,auto_enabled) values(${userId},'sheets','busy',${id},false) on conflict(user_id,kind) do update set state='busy',resource_id=excluded.resource_id,auto_enabled=false,updated_at=now() where private.spenddesk_qa_delivery.state='ready' and private.spenddesk_qa_delivery.resource_id is null returning resource_id`).rows.length===1;
+      });
+      if(!reserved)return reply({error:'legacy_adoption_conflict'},409);
+      let attempted=false;
+      try{
+        const plan=await inspect(),latest=await googleConnection();
+        if(latest?.status!=='connected'||latest.revision!==connection.revision||await hash(await read())!==body.expectedHash)throw Error('legacy_preflight_stale');
+        attempted=true;
+        await googleJson(endpoint+':batchUpdate',access,'POST',{requests:plan.requests});
+        const book=await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access);
+        if(assertPremiumOwnership(book,id,await premiumIdentity(id)).version!==PREMIUM_TEMPLATE_VERSION)throw Error('premium_version_unconfirmed');
+        await finish('sheets','ready',id,body.expectedHash,true);
+        return reply({configured:true,adopted:true,url:'https://docs.google.com/spreadsheets/d/'+id+'/edit'});
+      }catch{
+        // A possibly completed provider write must never be blindly replayed.
+        await finish('sheets',attempted?'review':'ready',attempted?id:null,null);
+        return reply({error:attempted?'legacy_adoption_unconfirmed':'legacy_adoption_preflight_failed'},409);
+      }
+    }
     if(body.action==='sheets_setup'){
       const old=await get('sheets');if(managed&&old?.state==='review')return reply({error:'delivery_needs_review'},409);
+      // Never silently create a replacement workbook for an existing legacy link.
+      if(managed&&!pilot&&!old?.resource_id){
+        const current=await read();
+        if(current?.activeSheet!=null)return reply({error:'legacy_sheet_adoption_required'},409);
+      }
       if(old?.resource_id)return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+old.resource_id+'/edit'});
       const access=await token();const locked=await claim('sheets');if(!locked)return reply({error:'delivery_needs_review'},409);
       if(locked.resource_id){await finish('sheets','ready',locked.resource_id,locked.revision);return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+locked.resource_id+'/edit'});}

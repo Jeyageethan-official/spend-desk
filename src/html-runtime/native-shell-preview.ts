@@ -751,7 +751,22 @@ async function start() {
       };
       addTool('Integration status',async()=>{await refreshDelivery();return 'Connection status checked.';});
       const createSheetLabel=managedSheets?'Create managed spreadsheet':'Create QA spreadsheet';
-      addTool(createSheetLabel,async()=>{requireClean();const v=await sheetsInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';});
+      addTool(createSheetLabel,async()=>{
+        requireClean();
+        const legacy=productionDelivery&&stageRemoteBase?.remote?.activeSheet;
+        if(legacy){
+          const state=await refreshDelivery();
+          if(!state.sheets.available){
+            const expectedHash=stageBaseHash!;
+            if(!await confirmStageAction({title:'Upgrade your existing spreadsheet?',message:'Keep the same Google spreadsheet ID. Existing report tabs with conflicting names will be renamed as archives, with their contents preserved. New Premium reports will be added. Close older SpendDesk tabs first.',confirmLabel:'Upgrade existing spreadsheet'}))return;
+            requireClean();if(stageBaseHash!==expectedHash)throw Error('Cloud changed');
+            const v=await deliveryInvoke('sheets_adopt_legacy',{expectedHash,confirm:true});
+            if(v.configured!==true)throw Error('Spreadsheet upgrade not confirmed');
+            showSheetLink(v.url);await refreshDelivery();return 'Existing spreadsheet upgraded.';
+          }
+        }
+        const v=await sheetsInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';
+      });
       addTool('Sync Sheets now',async()=>{requireClean();const v=await sheetsInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
       if(showDiagnostics){
         const result=document.createElement('p');result.setAttribute('role','status');

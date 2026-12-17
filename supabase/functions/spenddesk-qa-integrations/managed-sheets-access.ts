@@ -16,6 +16,7 @@ const actions = {
 
 // Additional delivery operations require a separately enabled production gate.
 const productionDeliveryActions = {
+  sheets_adopt_legacy: ['expectedHash', 'confirm'],
   google_account: ['revision'],
   google_disconnect: ['confirm'],
   drive_upload: ['expectedHash', 'backup', 'automatic'],
