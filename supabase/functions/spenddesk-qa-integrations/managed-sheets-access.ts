@@ -14,6 +14,18 @@ const actions = {
   sheets_premium_refresh: ['expectedHash'],
 } as const;
 
+// Additional delivery operations require a separately enabled production gate.
+const productionDeliveryActions = {
+  google_account: ['revision'],
+  google_disconnect: ['confirm'],
+  drive_upload: ['expectedHash', 'backup', 'automatic'],
+  drive_download: ['version'],
+  telegram_auto: ['enabled'],
+  telegram_preferences: ['patch'],
+  telegram_phase2_preferences: ['patch'],
+  telegram_reminder_tick: [],
+} as const;
+
 export function managedSheetsOrigin(value: string | undefined): string | null {
   if (!value) return null;
   try {
@@ -36,11 +48,14 @@ export function managedSheetsOwner(value: unknown): { id: string; email: string 
   return { id, email };
 }
 
-export function managedSheetsAction(value: Record<string, unknown>): boolean {
+export function managedSheetsAction(value: Record<string, unknown>, productionDelivery = false): boolean {
   const action = value.action;
-  if (typeof action !== 'string' || !Object.hasOwn(actions, action)) return false;
-  const fields: readonly string[] = actions[action as keyof typeof actions];
-  return Object.keys(value).every(key => key === 'action' || fields.includes(key));
+  if (typeof action !== 'string') return false;
+  const fields: readonly string[] | undefined = Object.hasOwn(actions, action)
+    ? actions[action as keyof typeof actions]
+    : productionDelivery && Object.hasOwn(productionDeliveryActions, action)
+      ? productionDeliveryActions[action as keyof typeof productionDeliveryActions] : undefined;
+  return fields !== undefined && Object.keys(value).every(key => key === 'action' || fields.includes(key));
 }
 
 export function managedSheetsEnrollmentMatches(id: string, value: unknown): boolean {

@@ -45,3 +45,25 @@ test('managed Sheets cannot accept a caller-selected account or workbook', () =>
   assert.equal(managedSheetsAction({ action: 'sheets_sync', expectedHash: 'current-revision' }), true);
   assert.equal(managedSheetsAction({ action: 'status' }), true);
 });
+
+test('production delivery expands only explicit actions and never accepts foreign account identifiers', () => {
+  const allowed = [
+    { action: 'drive_upload', expectedHash: 'revision', backup: 'encrypted', automatic: false },
+    { action: 'drive_download', version: 'legacy' },
+    { action: 'google_account', revision: 'revision' },
+    { action: 'google_disconnect', confirm: true },
+    { action: 'telegram_auto', enabled: true },
+    { action: 'telegram_preferences', patch: { amounts: false } },
+    { action: 'telegram_phase2_preferences', patch: { reminders: true } },
+    { action: 'telegram_reminder_tick' },
+  ];
+  for (const request of allowed) {
+    assert.equal(managedSheetsAction(request), false);
+    assert.equal(managedSheetsAction(request, true), true);
+    assert.equal(managedSheetsAction({ ...request, userId: QA_ID }, true), false);
+    assert.equal(managedSheetsAction({ ...request, resourceId: 'foreign' }, true), false);
+  }
+  assert.equal(managedSheetsAction({ action: 'save', next: {} }, true), false);
+  assert.equal(managedSheetsAction({ action: 'settings', patch: {} }, true), false);
+  assert.equal(managedSheetsAction({ action: '__proto__' }, true), false);
+});

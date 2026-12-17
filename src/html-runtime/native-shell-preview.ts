@@ -305,6 +305,23 @@ async function start() {
       dashboard.openAddAction(action);
     },
   });
+  const productionDelivery=productionWorkspaceBuild&&workspaceAccess==='candidate'
+    &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true'
+    &&import.meta.env.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS==='true';
+  // Bind production provider requests to the stage owner's actual session,
+  // not a potentially switched account's implicit Authorization header.
+  const invokeProductionProvider=async(name:string,body:Record<string,unknown>)=>{
+    const c=stageClient();
+    const {data:{session},error:sessionError}=await c.auth.getSession();
+    if(sessionError||stageInvalidated||!session||!stageOwner||session.user.id!==stageOwner.id)throw Error('Workspace session changed');
+    const ownerId=stageOwner.id;
+    const {data:before,error:beforeError}=await c.auth.getUser(session.access_token);
+    if(beforeError||before.user?.id!==ownerId||stageInvalidated)throw Error('Workspace session changed');
+    const result=await c.functions.invoke(name,{body,headers:{Authorization:'Bearer '+session.access_token}});
+    const {data:after,error:afterError}=await c.auth.getUser();
+    if(afterError||after.user?.id!==ownerId||stageInvalidated)throw Error('Workspace session changed');
+    return result;
+  };
   let googleAccountRevision:string|null=null;
   let googleAccountEmail:string|undefined;
   const projectVerifiedIntegrations = (state: any, verifiedHash=stageBaseHash) => {
@@ -313,7 +330,9 @@ async function start() {
       googleAccountRevision=revision;
       googleAccountEmail=undefined;
       if(revision){
-        void stageClient().functions.invoke('spenddesk-qa-integrations',{body:{action:'google_account',revision}})
+        void (productionDelivery
+          ? invokeProductionProvider('spenddesk-managed-sheets',{action:'google_account',revision})
+          : stageClient().functions.invoke('spenddesk-qa-integrations',{body:{action:'google_account',revision}}))
           .then(({data,error})=>{
             if(error||stageInvalidated||googleAccountRevision!==revision||typeof data?.email!=='string')return;
             googleAccountEmail=data.email;
@@ -433,10 +452,24 @@ async function start() {
     const managedSheets=managedSheetsPilot||(productionWorkspaceBuild&&workspaceAccess==='candidate'
       &&import.meta.env.VITE_SPENDDESK_MANAGED_SHEETS==='true');
     const canUseSheets=managedSheets||canUseQAIntegrations(workspaceAccess);
+    const canUseFullDelivery=productionDelivery||canUseQAIntegrations(workspaceAccess)&&!managedSheetsPilot;
+    const deliveryInvoke=async(action:string,payload:Record<string,unknown>={})=>{
+      if(!canUseFullDelivery||stageInvalidated)throw Error('Integration unavailable');
+      if(!productionDelivery)return qaInvoke(action,payload);
+      const {data,error}=await invokeProductionProvider('spenddesk-managed-sheets',{action,...payload});
+      if(error||!data||stageInvalidated)throw Error('Integration request not confirmed');
+      return data;
+    };
+    const telegramInvoke=(body:Record<string,unknown>)=>{
+      if(!canUseFullDelivery||stageInvalidated)throw Error('Integration unavailable');
+      return productionDelivery?invokeProductionProvider('telegram-connect',body):stageClient().functions.invoke('telegram-connect',{body});
+    };
     const sheetsInvoke=async(action:string,payload:Record<string,unknown>={})=>{
       if(!managedSheets)return qaInvoke(action,payload);
       if(stageInvalidated)throw Error('Workspace session changed');
-      const {data,error}=await stageClient().functions.invoke('spenddesk-managed-sheets',{body:{action,...payload}});
+      const {data,error}=await (productionDelivery
+        ? invokeProductionProvider('spenddesk-managed-sheets',{action,...payload})
+        : stageClient().functions.invoke('spenddesk-managed-sheets',{body:{action,...payload}}));
       if(error||!data||stageInvalidated)throw Error('Sheets request not confirmed');
       return data;
     };
@@ -766,18 +799,18 @@ async function start() {
         const result=await sheetsInvoke('sheets_auto',{enabled});
         if(result.enabled!==enabled||(await refreshDelivery()).sheets.auto!==enabled)throw Error('Preference not confirmed');
       },true);
-      addTool('Connect Telegram',async()=>{const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'create_link'}});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
+      addTool('Connect Telegram',async()=>{const {data,error}=await telegramInvoke({action:'create_link'});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Disconnect Telegram',async()=>{
         if(!await confirmStageAction({title:'Disconnect Telegram?',message:'SpendDesk will stop sending Telegram alerts to this chat.',confirmLabel:'Disconnect',destructive:true}))return;
         if(stageInvalidated)return;
-        const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'disconnect'}});
+        const {data,error}=await telegramInvoke({action:'disconnect'});
         if(error||data?.disconnected!==true||stageInvalidated)throw Error('Telegram disconnect not confirmed');
         if((await refreshDelivery()).telegram.linked)throw Error('Telegram disconnect not confirmed');
         return 'Telegram disconnected.';
       });
-      addTool('Test Telegram',async()=>{if(stageInvalidated)return;const {data,error}=await stageClient().functions.invoke('telegram-connect',{body:{action:'test'}});if(error||!data?.delivered)throw Error('Delivery not confirmed');return 'Test message delivered.';});
+      addTool('Test Telegram',async()=>{if(stageInvalidated)return;const {data,error}=await telegramInvoke({action:'test'});if(error||!data?.delivered)throw Error('Delivery not confirmed');return 'Test message delivered.';});
       const saveTelegramPreference=async(patch:{amounts:boolean}|{language:'English'|'தமிழ்'})=>{
-        const result=await qaInvoke('telegram_preferences',{patch});
+        const result=await deliveryInvoke('telegram_preferences',{patch});
         const verified=await refreshDelivery();
         if('amounts'in patch?(result.amounts!==patch.amounts||verified.telegram.amounts!==patch.amounts):(result.language!==patch.language||verified.telegram.language!==patch.language))throw Error('Preference not confirmed');
         return 'Telegram preference saved.';
@@ -786,7 +819,7 @@ async function start() {
       addTool('Telegram English',async()=>saveTelegramPreference({language:'English'}));
       addTool('Telegram Tamil',async()=>saveTelegramPreference({language:'தமிழ்'}));
       const savePhase2Preference=async(patch:Record<string,unknown>)=>{
-        const result=await qaInvoke('telegram_phase2_preferences',{patch});
+        const result=await deliveryInvoke('telegram_phase2_preferences',{patch});
         if(result.saved!==true)throw Error('Telegram preferences not confirmed');
         return refreshDelivery();
       };
@@ -807,9 +840,9 @@ async function start() {
       const tickReminder=()=>{
         if(stageInvalidated||reminderInFlight||!navigator.onLine||document.visibilityState!=='visible')return;
         reminderInFlight=true;
-        void qaInvoke('telegram_reminder_tick').catch(()=>undefined).finally(()=>{reminderInFlight=false;});
+        void deliveryInvoke('telegram_reminder_tick').catch(()=>undefined).finally(()=>{reminderInFlight=false;});
       };
-      if(canUseQAIntegrations(workspaceAccess)&&!managedSheetsPilot){
+      if(canUseFullDelivery){
         const timer=window.setInterval(tickReminder,60_000);
         window.addEventListener('pagehide',()=>window.clearInterval(timer),{once:true});
       }
@@ -834,7 +867,7 @@ async function start() {
         requireClean();
         const enabled=requested??!(await refreshDelivery()).telegram.auto;
         requireClean();
-        const result=await qaInvoke('telegram_auto',{enabled});
+        const result=await deliveryInvoke('telegram_auto',{enabled});
         if(result.enabled!==enabled)throw Error('Preference not confirmed');
         const verified=await refreshDelivery();
         if(verified.telegram.auto!==enabled)throw Error('Preference not confirmed');
@@ -848,7 +881,7 @@ async function start() {
         requireClean();const hash=stageBaseHash!;const data=await exportLedgerBackup(stageRemoteBase!.user,stageRemoteBase!.remote,current(),pass);
         requireClean();if(stageBaseHash!==hash)throw Error('Cloud changed');
         if(!backupNetworkEligible(network,reportedBackupNetwork()))throw Error('Network condition not met');
-        const v=await qaInvoke('drive_upload',{expectedHash:hash,backup:data,automatic});if(v.uploaded!==true)throw Error('Upload not confirmed');
+        const v=await deliveryInvoke('drive_upload',{expectedHash:hash,backup:data,automatic});if(v.uploaded!==true)throw Error('Upload not confirmed');
         await refreshDelivery();
       };
       const tickBackup=async()=>{
@@ -867,7 +900,7 @@ async function start() {
         const plan={mode:field.mode,time:field.time,zone:field.zone,day:field.day,monthday:field.monthday,network:field.network==='wifi'?'wifi':'any'} as SessionSchedule;
         if(plan.network==='wifi'&&!backupNetworkSupported(reportedBackupNetwork()))throw Error('Wi-Fi-only restriction is unavailable in this browser');
         nextScheduledBackupAt(Date.now(),plan);
-        const state=await qaInvoke('status');if(state.google!=='connected'||state.drive.state!=='ready')throw Error('Drive connection not ready');
+        const state=await deliveryInvoke('status');if(state.google!=='connected'||state.drive.state!=='ready')throw Error('Drive connection not ready');
         const pass=await askBackupPassphrase(true);if(pass===null)return;
         requireClean();stopBackupSchedule(false);backupPlan=plan;backupDue=nextScheduledBackupAt(Date.now(),plan);backupPassword=pass;showBackupSchedule();backupTimer=window.setInterval(()=>void tickBackup(),30_000);
         return 'Schedule enabled for this unlocked session.';
@@ -875,7 +908,7 @@ async function start() {
       addTool('Disconnect Google account',async()=>{
         if(!await confirmStageAction({title:'Disconnect Google account?',message:'Sheets sync and Drive backups will stop. Existing records and Google files stay safe.',confirmLabel:'Disconnect',destructive:true}))return;
         if(stageInvalidated||saveBusy||signOutBusy)throw Error('Action unavailable');
-        const result=await qaInvoke('google_disconnect',{confirm:true});if(result.disconnected!==true)throw Error('Disconnect not confirmed');
+        const result=await deliveryInvoke('google_disconnect',{confirm:true});if(result.disconnected!==true)throw Error('Disconnect not confirmed');
         stopBackupSchedule(false);showBackupSchedule();
         const state=await refreshDelivery();if(state.google!=='disconnected')throw Error('Disconnect not confirmed');
         feedback('Google account disconnected.','success');
@@ -896,7 +929,7 @@ async function start() {
         engine.workspace.persistStageRows(plan.next.transactions,plan.next.lendItems);engine.workspace.markDraftChanged();
         return 'Restore staged. Cloud save follows normal conflict checks.';
       };
-      addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const version=window.__spendDeskIntegrationsC1?.snapshot().selectedVersion;const d=await qaInvoke('drive_download',version?{version}:{});if(typeof d.backup!=='string')throw Error('Backup unavailable');return await restoreProtected(d.backup,hash);});
+      addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const version=window.__spendDeskIntegrationsC1?.snapshot().selectedVersion;const d=await deliveryInvoke('drive_download',version?{version}:{});if(typeof d.backup!=='string')throw Error('Backup unavailable');return await restoreProtected(d.backup,hash);});
       const localRestore=document.createElement('button');localRestore.type='button';
       toolActions.set('Restore local backup',localRestore);
       localRestore.addEventListener('click',()=>{
@@ -1017,7 +1050,7 @@ async function start() {
           if(action==='openSheet'&&!sheetLink.hidden){stop(event);window.open(sheetLink.href,'_blank','noopener,noreferrer');return;}
           if(actions[action]){stop(event);openTool(actions[action],b);return;}
         }
-        if(!canUseQAIntegrations(workspaceAccess)){
+        if(!canUseFullDelivery){
           if(readOnlySettingsAction('integrations',action,b.dataset.version,b.dataset.filter)==='navigate')return;
           unavailable(event);return;
         }

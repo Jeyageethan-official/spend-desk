@@ -30,12 +30,14 @@ jobs:
           RELEASE_READY: ${{ vars.SPENDDESK_PRODUCTION_RELEASE_READY }}
           WORKSPACE_ENABLED: ${{ vars.VITE_WORKSPACE_CANDIDATE }}
           MANAGED_SHEETS_ENABLED: ${{ vars.VITE_SPENDDESK_MANAGED_SHEETS }}
+          PRODUCTION_INTEGRATIONS_ENABLED: ${{ vars.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS }}
         run: |
           set -eu
           test "$EXPECTED_SHA" = "$GITHUB_SHA"
           test "$RELEASE_READY" = true
           test "$WORKSPACE_ENABLED" = true
           test "$MANAGED_SHEETS_ENABLED" = true
+          test "$PRODUCTION_INTEGRATIONS_ENABLED" = true
       - name: Checkout approved commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -50,6 +52,7 @@ jobs:
         env:
           VITE_WORKSPACE_CANDIDATE: ${{ vars.VITE_WORKSPACE_CANDIDATE }}
           VITE_SPENDDESK_MANAGED_SHEETS: ${{ vars.VITE_SPENDDESK_MANAGED_SHEETS }}
+          VITE_SPENDDESK_PRODUCTION_INTEGRATIONS: ${{ vars.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS }}
         run: npm exec --offline -- vite build --mode production-rollout
       - name: Deploy to existing gh-pages branch
         uses: JamesIves/github-pages-deploy-action@v4
