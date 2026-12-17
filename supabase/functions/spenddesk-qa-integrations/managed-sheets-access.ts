@@ -21,6 +21,7 @@ const productionDeliveryActions = {
   google_disconnect: ['confirm'],
   drive_upload: ['expectedHash', 'backup', 'automatic'],
   drive_download: ['version'],
+  drive_trash: ['version', 'confirm'],
   telegram_auto: ['enabled'],
   telegram_preferences: ['patch'],
   telegram_phase2_preferences: ['patch'],

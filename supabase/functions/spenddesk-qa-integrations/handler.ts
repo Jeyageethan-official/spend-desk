@@ -538,6 +538,42 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         return reply({error:'drive_upload_unconfirmed'},409);
       }
     }
+    if(body.action==='drive_trash'){
+      if(!productionDelivery||body.confirm!==true||typeof body.version!=='string'||body.version==='legacy'||!validBackupVersion(body.version))return reply({error:'invalid_backup_version'},400);
+      const access=await token();
+      // The owner-scoped manifest, never a client-supplied Drive ID, selects the file.
+      // Serialize against upload/disconnect and preserve at least one confirmed backup.
+      try{
+        return await lockedGoogle(async c=>{
+          const state=(await c.queryObject<State>`select state,resource_id,revision from private.spenddesk_qa_delivery where user_id=${userId} and kind='drive' for update`).rows[0];
+          if(!state||state.state!=='ready')return reply({error:'delivery_needs_review'},409);
+          const versions=(await c.queryObject<BackupVersion>`select id,resource_id,ciphertext_hash,byte_count,automatic,created_at from private.spenddesk_qa_backup_versions where user_id=${userId} order by created_at desc,id desc`).rows;
+          const target=versions.find(v=>v.id===body.version);
+          if(!target)return reply({error:'backup_not_available'},404);
+          const safeId=(id:string)=>/^[A-Za-z0-9_-]{10,}$/.test(id);
+          if(!safeId(target.resource_id)||versions.some(v=>v.id!==target.id&&v.resource_id===target.resource_id))return reply({error:'backup_not_available'},409);
+          const inspect=async(id:string)=>googleJson('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,trashed,ownedByMe,mimeType,capabilities(canTrash)',access);
+          let survivor:BackupVersion|undefined;
+          for(const v of versions.filter(v=>v.id!==target.id&&v.ciphertext_hash&&safeId(v.resource_id)).slice(0,30)){
+            try{const info=await inspect(v.resource_id);if(info.id===v.resource_id&&info.ownedByMe===true&&info.trashed===false&&info.mimeType==='application/json'){survivor=v;break;}}catch{/* never count inaccessible backups as a safe survivor */}
+          }
+          if(!survivor)return reply({error:'last_valid_backup_protected'},409);
+          const info=await inspect(target.resource_id);
+          if(info.id!==target.resource_id||info.ownedByMe!==true||info.mimeType!=='application/json')return reply({error:'backup_not_owned'},409);
+          if(info.trashed!==true){
+            if(info.capabilities?.canTrash!==true)return reply({error:'backup_not_owned'},409);
+            await googleJson('https://www.googleapis.com/drive/v3/files/'+target.resource_id+'?fields=id,trashed',access,'PATCH',{trashed:true});
+          }
+          const confirmed=await inspect(target.resource_id);
+          if(confirmed.id!==target.resource_id||confirmed.trashed!==true)throw Error('trash_not_confirmed');
+          if(state.resource_id===target.resource_id){
+            await c.queryObject`update private.spenddesk_qa_delivery set resource_id=${survivor.resource_id},revision=null,confirmed_at=${survivor.created_at},updated_at=now() where user_id=${userId} and kind='drive'`;
+          }
+          await c.queryObject`delete from private.spenddesk_qa_backup_versions where user_id=${userId} and id=${target.id}::uuid and resource_id=${target.resource_id}`;
+          return reply({trashed:true,version:target.id});
+        });
+      }catch{return reply({error:'backup_trash_unconfirmed'},409);}
+    }
     if(body.action==='drive_download'){
       if(body.version!==undefined&&!validBackupVersion(body.version))return reply({error:'invalid_backup_version'},400);
       const version=typeof body.version==='string'&&body.version!=='legacy'?await withSecureDatabase(config,async c=>(await c.queryObject<BackupVersion>`

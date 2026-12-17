@@ -954,6 +954,16 @@ async function start() {
         engine.workspace.persistStageRows(plan.next.transactions,plan.next.lendItems);engine.workspace.markDraftChanged();
         return 'Restore staged. Cloud save follows normal conflict checks.';
       };
+      if(productionDelivery)addTool('Move backup to trash',async()=>{
+        const version=window.__spendDeskIntegrationsC1?.snapshot().selectedVersion;
+        if(!version||version==='legacy')throw Error('Backup unavailable');
+        if(!await confirmStageAction({title:'Move to trash?',message:'This backup will move to Google Drive trash. Your current records stay safe.',confirmLabel:'Move to trash',destructive:true}))return;
+        if(stageInvalidated||window.__spendDeskIntegrationsC1?.snapshot().selectedVersion!==version)return;
+        const result=await deliveryInvoke('drive_trash',{version,confirm:true});
+        if(result.trashed!==true||result.version!==version)throw Error('Trash not confirmed');
+        await refreshDelivery();
+        return 'Backup moved to trash.';
+      });
       addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const version=window.__spendDeskIntegrationsC1?.snapshot().selectedVersion;const d=await deliveryInvoke('drive_download',version?{version}:{});if(typeof d.backup!=='string')throw Error('Backup unavailable');return await restoreProtected(d.backup,hash);});
       const localRestore=document.createElement('button');localRestore.type='button';
       toolActions.set('Restore local backup',localRestore);
@@ -1083,6 +1093,7 @@ async function start() {
           if(action==='openSheet'&&!sheetLink.hidden){stop(event);window.open(sheetLink.href,'_blank','noopener,noreferrer');return;}
           if(actions[action]){stop(event);openTool(actions[action],b);return;}
         }
+        if(action==='trashBackup'&&productionDelivery){stop(event);openTool('Move backup to trash',b);return;}
         if(!canUseFullDelivery){
           if(readOnlySettingsAction('integrations',action,b.dataset.version,b.dataset.filter)==='navigate')return;
           unavailable(event);return;

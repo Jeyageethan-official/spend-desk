@@ -74,3 +74,12 @@ test('named spreadsheet creation is production gated and accepts no external wor
   assert.equal(managedSheetsAction({action:'sheets_setup',title:'My SpendDesk'},true),true);
   assert.equal(managedSheetsAction({action:'sheets_setup',title:'My SpendDesk',spreadsheetId:'foreign'},true),false);
 });
+
+
+test('backup trash accepts only owner-scoped version and confirmation in production',()=>{
+  const request={action:'drive_trash',version:'00000000-0000-4000-8000-000000000001',confirm:true};
+  assert.equal(managedSheetsAction(request),false);
+  assert.equal(managedSheetsAction(request,true),true);
+  assert.equal(managedSheetsAction({...request,resourceId:'foreign'},true),false);
+  assert.equal(managedSheetsAction({...request,userId:'foreign'},true),false);
+});
