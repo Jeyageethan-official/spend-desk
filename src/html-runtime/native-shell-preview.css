@@ -1265,3 +1265,10 @@ html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-
 @keyframes sd-route-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 html #ns-route-host .ns-route.is-active :is(#sd5 .content,#m15 .workspace,#a8 .workspace,#final6 .content,#sdc1 .main>main,#sc1 .main>main){animation:sd-route-enter 240ms cubic-bezier(.22,1,.36,1) both!important}
 @media(prefers-reduced-motion:reduce){html #ns-route-host .ns-route.is-active :is(#sd5 .content,#m15 .workspace,#a8 .workspace,#final6 .content,#sdc1 .main>main,#sc1 .main>main){animation:none!important}}
+
+/* Fast transaction sheet motion; keep one static, lighter backdrop. */
+@keyframes sd-fast-transaction-in{from{opacity:0;transform:translateY(7px) scale(.99)}to{opacity:1;transform:none}}
+html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet):not([data-sd110-exit]){animation:sd-fast-transaction-in 170ms cubic-bezier(.22,1,.36,1) both!important}
+html.sd-shell-native-toplayer [data-ns-toplayer="backdrop"]::backdrop{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+html:not(.sd-shell-native-toplayer) #ns-route-host .ns-route.is-active [data-ns-modal-background]{filter:blur(3px)!important}
+@media(prefers-reduced-motion:reduce){html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet){animation:none!important}}
