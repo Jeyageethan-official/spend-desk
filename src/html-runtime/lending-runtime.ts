@@ -266,16 +266,27 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     form.addEventListener('submit',e=>{e.preventDefault();if(submit.disabled||scope!==engine.workspace.getScope())return;submit.disabled=true;try{engine.lending.settleMany(items.map(x=>x.id),Number(input.value),workspaceDate()?new Date(workspaceDate()+'T12:00:00'):new Date(),salaryEnabled(engine)&&type==='borrowed'?readSource(form):undefined);selectionMode=false;selectedSourceIds.clear();close();sync();notify('Payment recorded');}catch(error){notify(error instanceof Error?error.message:'Payment failed',false);refresh();}});
     document.body.append(dialog);refresh();try{dialog.showModal();}catch{dialog.remove();}
   };
-  const managePerson=(person:SavedPerson,visibleIds:number[])=>{
+  let personMenu:HTMLElement|null=null,personMenuAnchor:HTMLButtonElement|null=null,personMenuAbort:AbortController|null=null;
+  const closePersonMenu=(restoreFocus=false)=>{const anchor=personMenuAnchor;personMenuAbort?.abort();personMenuAbort=null;personMenu?.remove();personMenu=null;personMenuAnchor=null;anchor?.setAttribute('aria-expanded','false');if(restoreFocus&&anchor?.isConnected)anchor.focus({preventScroll:true});};
+  const managePerson=(person:SavedPerson,visibleIds:number[],anchor:HTMLButtonElement)=>{
+    if(personMenuAnchor===anchor){closePersonMenu(true);return;}closePersonMenu();
     const items=(engine.store.getState().workspace?.lendItems||[]).filter(x=>personKey({name:x.personName,phone:x.phone||''})===personKey(person));
-    const dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-contact-manage';dialog.setAttribute('aria-label','Manage person');
-    const title=document.createElement('h3');title.textContent='Manage '+person.name;dialog.append(title);
-    const close=()=>{dialog.close();dialog.remove();};
-    const add=(label:string,action:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{close();action();};dialog.append(b);};
-    add('Edit person',()=>createPerson(person));
-    for(const type of ['lent','borrowed'] as const){const pending=items.filter(x=>x.status==='pending'&&x.type===type);if(pending.length)add(type==='lent'?'Receive payment':'Make repayment',()=>batchPayment(pending.map(x=>x.id),type));}
-    add('Select records',()=>{selectionMode=true;selectedSourceIds.clear();visibleIds.forEach(x=>selectedSourceIds.add(x));renderBulkSelection();});
-    add('Cancel',()=>{});dialog.addEventListener('cancel',e=>{e.preventDefault();close();});document.body.append(dialog);try{dialog.showModal();}catch{dialog.remove();}
+    const menu=document.createElement('div');menu.className='sd-person-context-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Manage '+person.name);
+    const icons:Record<string,string>={edit:'<path d="m15 5 4 4M4 20l4-1 12-12-4-4L4 15z"/>',receive:'<path d="M18 6 6 18M6 8v10h10"/>',repay:'<path d="M6 18 18 6M8 6h10v10"/>',select:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>'};
+    const add=(label:string,icon:string,action:()=>void)=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');b.tabIndex=-1;const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');svg.innerHTML=icons[icon];const labelNode=document.createElement('span');labelNode.textContent=label;b.append(svg,labelNode);b.onclick=()=>{closePersonMenu(true);action();};menu.append(b);};
+    add('Edit person','edit',()=>createPerson(person));
+    for(const type of ['lent','borrowed'] as const){const pending=items.filter(x=>x.status==='pending'&&x.type===type);if(pending.length)add(type==='lent'?'Receive payment':'Make repayment',type==='lent'?'receive':'repay',()=>batchPayment(pending.map(x=>x.id),type));}
+    add('Select records','select',()=>{selectionMode=true;selectedSourceIds.clear();visibleIds.forEach(x=>selectedSourceIds.add(x));renderBulkSelection();});
+    document.body.append(menu);personMenu=menu;personMenuAnchor=anchor;personMenuAbort=new AbortController();const signal=personMenuAbort.signal;
+    anchor.setAttribute('aria-expanded','true');
+    const rect=anchor.getBoundingClientRect(),width=menu.offsetWidth,height=menu.offsetHeight;
+    menu.style.left=Math.max(8,Math.min(innerWidth-width-8,rect.right-width))+'px';
+    menu.style.top=Math.max(8,rect.bottom+6+height<=innerHeight-8?rect.bottom+6:rect.top-height-6)+'px';
+    document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target as Node)&&!anchor.contains(e.target as Node))closePersonMenu();},{capture:true,signal});
+    document.addEventListener('scroll',()=>closePersonMenu(),{capture:true,passive:true,signal});
+    window.addEventListener('resize',()=>closePersonMenu(),{signal});
+    menu.addEventListener('keydown',e=>{const buttons=[...menu.querySelectorAll<HTMLButtonElement>('button')],i=buttons.indexOf(document.activeElement as HTMLButtonElement);if(e.key==='Escape'){e.preventDefault();closePersonMenu(true);}else if(e.key==='Tab'){closePersonMenu();}else if(e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End'){e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[next]?.focus({preventScroll:true});}},{signal});
+    menu.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true});
   };
   installContextualAddMenu({
     root,
@@ -492,7 +503,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     for(const [k,items] of groups){
       const first=data.get(Number(items[0].dataset.record))!;
       const wrap=document.createElement('details');wrap.className='sd-person-group sd-unified-contact';wrap.dataset.person=k;wrap.open=selectionMode||openContacts.has(k);
-      wrap.addEventListener('toggle',()=>{if(!wrap.isConnected||selectionMode)return;if(wrap.open){openContacts.clear();openContacts.add(k);list.querySelectorAll<HTMLDetailsElement>('details.sd-unified-contact[open]').forEach(other=>{if(other!==wrap)other.open=false;});}else openContacts.delete(k);});
+      wrap.addEventListener('toggle',()=>{if(!wrap.isConnected||selectionMode)return;if(!wrap.open&&personMenuAnchor&&wrap.contains(personMenuAnchor))closePersonMenu();if(wrap.open){openContacts.clear();openContacts.add(k);list.querySelectorAll<HTMLDetailsElement>('details.sd-unified-contact[open]').forEach(other=>{if(other!==wrap)other.open=false;});}else openContacts.delete(k);});
       const summary=document.createElement('summary');
       const avatar=node('span','sd-contact-avatar',(first.name.trim()[0]||'?').toUpperCase());
       const copy=node('span','sd-person-copy');copy.append(node('b','',first.name||'Unnamed'),node('small','',items.length+' records'));
@@ -513,10 +524,10 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
       }
       const actions=node('div','sd-contact-actions');
       for(const kind of ['Lent','Borrowed']){const b=document.createElement('button');b.type='button';b.textContent=kind==='Lent'?'+ Lend':'+ Borrow';b.dataset.kind=kind;b.addEventListener('click',()=>{const choose=root.querySelector<HTMLElement>('button[data-act="choose"]');if(!choose)return;choose.dataset.sdB2Bypass='true';choose.click();root.querySelector<HTMLElement>('[data-form="'+kind+'"]')?.click();const form=root.querySelector<HTMLFormElement>('#f6form');const name=form?.querySelector<HTMLInputElement>('[name=name]'),phone=form?.querySelector<HTMLInputElement>('[name=phone]');if(name)name.value=first.name;if(phone)phone.value=first.phone;});actions.append(b);}
-      const manage=document.createElement('button');manage.type='button';manage.className='sd-contact-more';manage.setAttribute('aria-label','Manage '+first.name);manage.textContent='⋯';manage.addEventListener('click',()=>managePerson({name:first.name,phone:first.phone},items.map(e=>Number(e.dataset.record))));actions.append(manage);
+      const manage=document.createElement('button');manage.type='button';manage.className='sd-contact-more';manage.setAttribute('aria-label','Manage '+first.name);manage.textContent='⋯';manage.setAttribute('aria-haspopup','menu');manage.setAttribute('aria-expanded','false');manage.addEventListener('click',e=>{e.stopPropagation();managePerson({name:first.name,phone:first.phone},items.map(e=>Number(e.dataset.record)),manage);});actions.append(manage);
       body.append(actions);wrap.append(body);frag.append(wrap);
     }
-    list.replaceChildren(frag);
+    closePersonMenu();list.replaceChildren(frag);
   };
   const decorateNames=()=>{const form=root.querySelector<HTMLElement>('#f6form');const date=form?.querySelector<HTMLInputElement>('[name=date]');if(date&&!date.dataset.globalDate){date.dataset.globalDate='true';if(workspaceDate())date.value=workspaceDate()!;}const input=form?.querySelector<HTMLInputElement>('[name=name]');if(!form||!input||form.querySelector('.sd-name-suggestions'))return;const box=document.createElement('div');box.className='sd-name-suggestions';box.hidden=true;input.after(box);const refresh=()=>{const q=input.value.trim().toLocaleLowerCase();const names=new Map<string,{name:string;phone:string}>();for(const r of allPeople()){const name=r.name.trim();if(name&&name.toLocaleLowerCase().includes(q))names.set(personKey(r),{name,phone:r.phone});}box.replaceChildren();for(const r of [...names.values()].slice(0,5)){const b=document.createElement('button');b.type='button';b.textContent=r.name+(r.phone?' · '+r.phone:'');b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=r.name;const phone=form.querySelector<HTMLInputElement>('[name=phone]');if(phone)phone.value=r.phone;box.hidden=true;input.dispatchEvent(new Event('change',{bubbles:true}));};box.append(b);}box.hidden=box.childElementCount===0;};input.addEventListener('input',refresh);input.addEventListener('focus',refresh);input.addEventListener('blur',()=>setTimeout(()=>{if(!box.contains(document.activeElement))box.hidden=true;},120));};
   let personDate:HTMLElement|null=null,personAction:HTMLButtonElement|null=null;
@@ -547,10 +558,10 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     if (panel && options.persistentShell && (selectionMode ? !panel.querySelector('.sd-lending-selection-head') || Boolean(panel.querySelector('.entry:not(.sd-lending-selection-row)')) : Boolean(panel.querySelector('[data-sd-lend-selection="start"]')))) renderBulkSelection();
   });
   navigationObserver.observe(root, { childList: true, subtree: true });decorateGroups();decorateNames();decoratePersonAction();
-  const dispose = () => { window.clearTimeout(selectionPressTimer); abort.abort(); cancelAnimationFrame(personDateFrame); personDateResize.disconnect(); personDateTheme.disconnect(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
+  const dispose = () => { closePersonMenu();window.clearTimeout(selectionPressTimer); abort.abort(); cancelAnimationFrame(personDateFrame); personDateResize.disconnect(); personDateTheme.disconnect(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
-  return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;selectionMode=false;selectedSourceIds.clear();bridge.closeSheet();closeHeaderPopover();renderBulkSelection();} };
+  return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{closePersonMenu();window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;selectionMode=false;selectedSourceIds.clear();bridge.closeSheet();closeHeaderPopover();renderBulkSelection();} };
 }
 
 if (!document.documentElement.dataset.nativeShellPreview) void mountLendingRuntime().catch(error => {
