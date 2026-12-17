@@ -10,7 +10,7 @@ import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepa
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild } from './auth-stage';
-import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
+import { isProductionWorkspaceUrl } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
 import { manualSheetsSync } from './stage-manual-sheets-sync';
 import { mayAdoptRemote } from './stage-remote-adoption';
@@ -243,10 +243,6 @@ async function start() {
     if(draft){
       releaseLock=(await tryAcquireDraftLock(loaded.user.id))??undefined;
       if(stageInvalidated){releaseLock?.();return;}
-      if(productionWorkspaceBuild&&!releaseLock){
-        loaded.dispose();
-        throw Error('The production workspace is already open in another editing tab.');
-      }
       if(!releaseLock){draft=false;draftLockUnavailable=true;}
     }
     if(draft){
@@ -327,6 +323,9 @@ async function start() {
   let googleAccountRevision:string|null=null;
   let googleAccountEmail:string|undefined;
   const projectVerifiedIntegrations = (state: any, verifiedHash=stageBaseHash) => {
+    if(stageInvalidated)return;
+    const telegram=state.telegram?.linked===true?'connected':'disconnected';
+    if(engine.store.getState().integrations.telegram!==telegram)engine.store.update(s=>({...s,integrations:{...s.integrations,telegram}}));
     const revision=state.google==='connected'&&typeof state.googleRevision==='string'?state.googleRevision:null;
     if(revision!==googleAccountRevision){
       googleAccountRevision=revision;
@@ -383,9 +382,10 @@ async function start() {
       root.querySelector<HTMLElement>('[data-act="closedialog"]')?.click();
     }
   };
-  registerPersistentShellNavigator((page, addAction) => {
+  registerPersistentShellNavigator((page, addAction, integration) => {
     const fromSettings = active === 'settings' && page === 'integrations';
     setActive(page, true, fromSettings);
+    if(integration==='telegram'&&page==='integrations'){queueMicrotask(()=>{const root=roots.integrations;const back=root.querySelector<HTMLElement>('.main > header .back');if(back)back.click();const entry=[...root.querySelectorAll<HTMLElement>('button.entry,[data-act]')].find(el=>/^Telegram(?:\s|$)/i.test((el.textContent||'').trim()));entry?.click();});}
     if (addAction && (!stage || draft)) dashboard.openAddAction(addAction);
   });
 
@@ -524,7 +524,7 @@ async function start() {
     const exit=document.createElement('button');exit.type='button';exit.textContent='Sign out';
     const renderStageNotice=()=>{
       syncTrigger.dataset.stageSync=stageSyncLabel().toLowerCase();syncTrigger.setAttribute('aria-busy',String(saveBusy));
-      if(!draft){renderSummary('Read only',draftLockUnavailable?'Close the other editing tab and retry.':'Cloud preview only.');checkSync.hidden=true;return;}
+      if(!draft){renderSummary('Read only',draftLockUnavailable?'Another tab is editing. This tab can view the workspace. Close the editing tab and choose Retry editing to take over.':'Cloud preview only.');checkSync.hidden=true;return;}
       const pending=journal?.hasDraft;
       const conflict=journal?.conflict||remoteChanged||saveConflict;
       const display=stageSyncLabel();
@@ -1623,8 +1623,6 @@ void start().catch(error => {
   document.documentElement.dataset.nativeShellError = 'true';
   const status=document.getElementById('sd112-startup');
   if(status){status.setAttribute('role','alert');status.querySelector('span')!.textContent=isAuthStage()?'Unable to load your cloud workspace safely. Close other draft tabs, check internet/storage, then reload.':'Unable to load SpendDesk. Please reload.';status.querySelector('button')!.hidden=false;
-    if(productionWorkspaceBuild&&isProductionWorkspaceUrl(new URL(location.href))){
-      const fallback=document.createElement('a');fallback.href=productionWorkspaceRoot+'?workspace=legacy';fallback.textContent='Open existing workspace';status.append(fallback);
-    }
+
   }
 });
