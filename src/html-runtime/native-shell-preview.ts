@@ -611,7 +611,7 @@ async function start() {
     if(draftLockUnavailable){const retry=document.createElement('button');retry.type='button';retry.textContent='Retry editing';retry.addEventListener('click',()=>location.reload());bar.append(retry);}
     const signOut=async()=>{
       if(exit.disabled||stageInvalidated||saveBusy||signOutBusy)return;
-      if(!await confirmStageAction({title:'Sign out?',message:journal?.hasDraft?'Your unsynced draft will stay on this device. You can sign in again to recover it.':'You can sign in again at any time.',confirmLabel:'Sign out'}))return;
+      if(!await confirmStageAction({title:'Sign out?',message:journal?.hasDraft?'Your unsynced draft will stay on this device. You can sign in again to recover it.':'You can sign in again at any time.',confirmLabel:'Sign out',destructive:true}))return;
       if(exit.disabled||stageInvalidated||saveBusy||signOutBusy)return;
       exit.disabled=true;signOutBusy=true;renderStageNotice();try{await stageSignOut();}catch(e){signOutBusy=false;exit.disabled=false;renderStageNotice();notice.textContent=stageError(e);showSignatureToast(roots[active],stageError(e),false,signatureKind(stageError(e),false));}
     };
