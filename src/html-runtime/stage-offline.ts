@@ -31,6 +31,15 @@ export class StageOfflineJournal {
       projectStageWorkspace(user,{...defaults,transactions:r.transactions,lendItems:r.lendItems,deletedTxIds:[],deletedLendIds:[]});
       if(new Set(r.transactions.map(t=>t.id)).size!==r.transactions.length||new Set(r.lendItems.map(l=>l.id)).size!==r.lendItems.length)throw Error('Duplicate IDs in local draft.');
     }
+    // A cloud save may have succeeded just before a reload. Only clear a
+    // stale journal when BOTH projected ledgers exactly match verified cloud.
+    // A genuinely different draft is never discarded or overwritten here.
+    if(this.record&&this.record.baseHash!==baseHash){
+      const confirmed=projectStageWorkspace(user,base);
+      if(canonical(this.record.transactions)===canonical(confirmed.transactions)&&canonical(this.record.lendItems)===canonical(confirmed.lendItems)){
+        this.check();this.storage.removeItem(draftKey(user.id));this.raw=null;this.record=null;
+      }
+    }
     this.conflict=!!this.record&&this.record.baseHash!==baseHash;
     if(this.record&&!this.conflict)buildStageCandidate(user,base,this.restore(projectStageWorkspace(user,base)),this.record.savedAt);
   }
