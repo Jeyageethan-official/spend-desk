@@ -94,6 +94,16 @@ function install() {
   const live = isAuthStage();
   let recoveryAuthorized = false;
   let booting = live;
+  const callbackUrl = new URL(location.href);
+  const callbackParams = new URLSearchParams(callbackUrl.hash.slice(1));
+  const returningFromAuth = live && (callbackUrl.searchParams.has('code') || callbackParams.has('access_token') || callbackUrl.searchParams.has('error') || callbackParams.has('error'));
+  const setGoogleBusy = (label: string | null) => {
+    const button = root.querySelector<HTMLButtonElement>('button[data-a="google"]');
+    if (!button) return;
+    button.disabled = !!label;
+    button.setAttribute('aria-busy', String(!!label));
+    button.innerHTML = label ? `<span class="sd-auth-spinner" aria-hidden="true"></span><span role="status">${label}</span>` : `${googleSvg} Continue with Google`;
+  };
   const trail: AuthPage[] = [];
   let submitting = false;
   let lastNotice = '';
@@ -297,7 +307,9 @@ function install() {
     } else if (a === 'google') {
       if (!live) { setNotice('Google sign-in is unavailable in this local preview.', 'error'); return; }
       submitting = true;
-      void stageClient().auth.signInWithOAuth({provider:'google',options:{redirectTo:stageAuthRedirect()}}).then(({error})=>{if(error){submitting=false;setNotice(stageError(error),'error');}}).catch(error=>{submitting=false;setNotice(stageError(error),'error');});
+      setGoogleBusy('Connecting to Google…');
+      const failed = (error: unknown) => { submitting = false; setGoogleBusy(null); setNotice(stageError(error),'error'); };
+      void Promise.resolve().then(() => stageClient().auth.signInWithOAuth({provider:'google',options:{redirectTo:stageAuthRedirect()}})).then(({error})=>{if(error) failed(error);}).catch(failed);
     } else if (a === 'terms') {
       if (dialog?.open) dialog.close();
       location.href = new URL('./terms.html?from=authentication'+(live?'&stage=auth'+(isDraftStage()?'&draft=1':''):''),location.href).href;
@@ -399,6 +411,10 @@ function install() {
     : '';
   if(signedOutNotice){const url=new URL(location.href);url.searchParams.delete('signedout');history.replaceState(history.state,'',url);}
   render(live ? '' : signedOutNotice);
+  if (returningFromAuth && page !== 'reset') setGoogleBusy('Signing you in…');
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) { submitting = false; setGoogleBusy(null); }
+  });
   if (live) {
     const c=stageClient();
     const {data:{subscription}}=c.auth.onAuthStateChange((event)=>{
@@ -407,11 +423,13 @@ function install() {
     });
     void c.auth.getSession().then(({data,error})=>{
       booting=false;
-      if(error){setNotice(stageError(error),'error');return;}
+      if(error){setGoogleBusy(null);setNotice(stageError(error),'error');return;}
       if(recoveryAuthorized){go('reset','replace');return;}
       if(page==='reset'){setNotice('Open your password recovery email in this browser.','info');return;}
-      if(data.session) enterStageShell();
-    }).catch(error=>{booting=false;setNotice(stageError(error),'error');});
+      if(data.session) { setGoogleBusy('Opening your workspace…'); enterStageShell(); return; }
+      setGoogleBusy(null);
+      if (returningFromAuth) setNotice('Sign-in was not completed. Please try again.','error');
+    }).catch(error=>{booting=false;setGoogleBusy(null);setNotice(stageError(error),'error');});
     window.addEventListener('pagehide',()=>subscription.unsubscribe(),{once:true});
   }
   document.body.dataset.authenticationLive = 'true';

@@ -1261,7 +1261,7 @@ async function start() {
     const displayName = profile?.name?.trim() || 'My Wallet';
     const initial = displayName.charAt(0).toUpperCase() || 'M';
     const sideName = shell.querySelector<HTMLElement>('.sd-dashboard-sidebar .profile .copy b');
-    if (sideName && sideName.textContent !== displayName) sideName.textContent = displayName;
+    if (sideName) { if (sideName.textContent !== displayName) sideName.textContent = displayName; sideName.title = displayName; }
     shell.querySelectorAll<HTMLElement>('.avatar').forEach(node => { if (node.textContent !== initial) node.textContent = initial; });
   };
 
@@ -1397,8 +1397,8 @@ async function start() {
         const account=shell.querySelector<HTMLElement>('.sd-native-header-pop:not(.is-closing) .sd-native-profile');
         const profile=engine.store.getState().workspace?.profile;
         const name=account?.querySelector('b');const email=account?.querySelector('span');
-        if(name)name.textContent=profile?.name?.trim()||'My Wallet';
-        if(email)email.textContent=profile?.email||'Personal account';
+        if(name){name.textContent=profile?.name?.trim()||'My Wallet';name.title=name.textContent;}
+        if(email){email.textContent=profile?.email||'Personal account';email.title=email.textContent;}
       }else if (control.closest('.sd-dashboard-sidebar')) clickSource('.sd-dashboard-sidebar .profile');
       else clickSource('.sd-dashboard-header [data-pop="account"]');
     } else if (pop === 'add') {

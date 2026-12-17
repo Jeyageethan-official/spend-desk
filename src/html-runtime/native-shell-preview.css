@@ -1002,7 +1002,11 @@ html #ns-route-host :is(#sd5 #sd5list>.transaction:has(+.sd-record-date),#sd5 #s
 #native-shell > .sd-auth-stage-bar > button{font:inherit;color:var(--accent,var(--green));background:transparent;border:1px solid var(--line);border-radius:7px;padding:7px 6px;min-height:36px;cursor:pointer}
 #native-shell > .sd-auth-stage-bar > button:hover{background:var(--soft)}
 #native-shell > .sd-auth-stage-bar > button:disabled{opacity:.55;cursor:default}
-#native-shell .sd-native-profile b,#native-shell .sd-native-profile span{overflow-wrap:anywhere}
+#native-shell .sd-native-profile{min-width:0;max-width:100%;overflow:hidden}
+#native-shell .sd-native-profile b,#native-shell .sd-native-profile span{display:block;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#native-shell .sd-dashboard-sidebar .profile .copy{flex:1;min-width:0;overflow:hidden;text-align:left}
+#native-shell .sd-dashboard-sidebar .profile .copy b,#native-shell .sd-dashboard-sidebar .profile .copy .tiny{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#native-shell .sd-dashboard-sidebar .profile :is(.avatar,.ns-profile-chev){flex-shrink:0}
 html.sd-shell-modal-active #native-shell > .sd-auth-stage-bar{pointer-events:none;visibility:hidden}
 .sd-stage-password-dialog{border:1px solid #CCD8D0;border-radius:12px;padding:18px;color:#1D1D1F;background:#F0F3F1;width:min(360px,calc(100vw - 32px));font:500 13px system-ui,sans-serif}.sd-stage-password-dialog::backdrop{background:#0006}.sd-stage-password-dialog form{display:grid;gap:14px}.sd-stage-password-dialog label{display:grid;gap:6px}.sd-stage-password-dialog input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #CCD8D0;border-radius:7px;background:#E9EEEB;color:inherit;font:inherit}.sd-stage-password-dialog form>div{display:flex;justify-content:flex-end;gap:8px}.sd-stage-password-dialog button{font:inherit;padding:8px 12px;border:1px solid #CCD8D0;border-radius:7px;background:transparent;color:inherit;cursor:pointer}.sd-stage-password-dialog button[type=submit]{background:#326B56;color:#fff;border-color:#326B56}html.dark .sd-stage-password-dialog{background:#19191C;color:#F5F5F7;border-color:#303034}html.dark .sd-stage-password-dialog input{background:#101012;border-color:#303034}
 

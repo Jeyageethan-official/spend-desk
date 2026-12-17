@@ -450,3 +450,9 @@ html.dark .y5-shell {
   .app *, .field.shake, .strength-bars span { animation: none !important; transition: none !important; }
   .lineDraw { stroke-dashoffset: 0; }
 }
+
+/* In-button feedback keeps the approved auth form stable during OAuth. */
+.google[aria-busy="true"]{cursor:progress;opacity:1}
+.sd-auth-spinner{display:inline-block;box-sizing:border-box;width:16px;height:16px;flex:0 0 16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sd-auth-spin .8s linear infinite}
+@keyframes sd-auth-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.sd-auth-spinner{animation:none}}

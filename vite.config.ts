@@ -410,7 +410,8 @@ const productionRolloutEntry = {
     order: 'pre' as const,
     handler(html: string, context: { path: string }) {
       if (context.path !== '/index.html') return html;
-      return html.replace('/src/main.tsx', '/src/html-runtime/production-entry.tsx');
+      return html.replace('/src/main.tsx', '/src/html-runtime/production-entry.tsx')
+        .replace('<div id="root"></div>', '<div id="root"><div role="status" aria-live="polite" style="position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#E3E9E5;color:#285C49;font:500 14px system-ui,sans-serif"><style>@keyframes sd-entry-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.sd-entry-spinner{animation:none!important}}@media(prefers-color-scheme:dark){#root>div[role=status]{background:#101012!important;color:#8bc4a6!important}}</style><span class="sd-entry-spinner" aria-hidden="true" style="width:24px;height:24px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sd-entry-spin .8s linear infinite"></span><strong style="font-size:17px">SpendDesk</strong><span>Opening your workspace…</span></div></div>');
     },
   },
 };
