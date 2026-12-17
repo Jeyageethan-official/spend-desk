@@ -226,6 +226,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       carry.onclick=()=>{try{if(engine.transactions.acceptCarryForward(date.value)){refreshCarry();notify('Yesterday balance continued');}}catch(e){notify((e as Error).message,false);}};
       date.addEventListener('change',refreshCarry);date.parentElement?.after(carry);refreshCarry();
     }
+    const details=date.closest('.c1x-setting')?.parentElement; if(details){details.querySelectorAll<HTMLElement>('.c1x-setting').forEach(row=>{row.style.borderBottom='';});const visible=[...details.querySelectorAll<HTMLElement>('.c1x-setting')].filter(row=>!row.hidden);visible.forEach((row,i)=>{row.style.borderBottom=i<visible.length-1?'1px solid var(--line)':'0';});}
     date.hidden=true;date.id='sd5date';date.insertAdjacentHTML('afterend',`<button type="button" class="sd5-date-trigger" data-form-date aria-label="Choose transaction date"><span>${prettyDate(date.value)}</span>${bridge.icon('Calendar')}</button>`);renderReceipt();amountState();
   }
   function activeModal(){return $('.sd5-photo-card')||$('.sd5-calendar-layer .calendar')||$('.sd5-delete-dialog')||$('.c1x-sheet')||$('.sd5-record-sheet')||$('.overlay .dialog');}
