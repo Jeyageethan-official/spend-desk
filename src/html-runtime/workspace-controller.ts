@@ -22,6 +22,7 @@ export class WorkspaceController {
   private readOnly = false;
   private draft = false;
   private stageLocked = false;
+  private stageLockReason = 'Cloud changed. Open Sync status to review your draft.';
   private stageJournal?: (workspace:RuntimeWorkspace)=>void;
 
   constructor(private readonly store: HtmlRuntimeStore) {}
@@ -83,12 +84,12 @@ export class WorkspaceController {
   }
   isStageWorkspace(): boolean { return this.readOnly || this.draft; }
   isStageDraft(): boolean { return this.draft; }
-  lockStageDraft(locked:boolean): void { this.stageLocked = locked; }
+  lockStageDraft(locked:boolean,reason?:string): void { this.stageLocked = locked; if(reason)this.stageLockReason=reason; }
   markDraftChanged(): void { if(this.draft) this.store.update(state=>({...state,sync:{...state.sync,phase:'queued'}})); }
   assertLegacyWritable(): void { this.assertWritable(); if(this.isStageWorkspace()) throw Error('This action is not available in authenticated staging.'); }
   getScope(): string { return this.scope; }
   isReadOnly(): boolean { return this.readOnly; }
-  assertWritable(): void { if(this.readOnly||this.stageLocked)throw new Error('Staging workspace is locked.'); this.ensureActive(); }
+  assertWritable(): void { if(this.readOnly)throw new Error('Read-only tab. Close the other editing tab and choose Retry editing.');if(this.stageLocked)throw new Error(this.stageLockReason);this.ensureActive(); }
 
   async clearLocalData(): Promise<void> {
     this.assertLegacyWritable();
