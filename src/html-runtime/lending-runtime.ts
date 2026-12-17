@@ -537,6 +537,11 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     for(const prop of ['background','border','border-radius','box-shadow']){const value=style.getPropertyValue(prop);if(value&&b.style.getPropertyValue(prop)!==value)b.style.setProperty(prop,value,'important');}
     const icon=date.querySelector('svg');b.style.color=icon?getComputedStyle(icon).color:style.color;
     b.style.setProperty('--sd-person-date-size',height+'px');
+    // The source date wrapper has asymmetric spacing. Align the actual painted
+    // controls rather than their flex boxes, without moving the date control.
+    b.style.setProperty('--sd-person-date-offset','0px');
+    const target=visual.getBoundingClientRect(),actual=b.getBoundingClientRect();
+    b.style.setProperty('--sd-person-date-offset',((target.top+target.height/2)-(actual.top+actual.height/2))+'px');
   };
   const personDateResize=new ResizeObserver(matchPersonDate);
   let personDateFrame=0;const schedulePersonDate=()=>{if(!personDateFrame)personDateFrame=requestAnimationFrame(()=>{personDateFrame=0;matchPersonDate();});};
