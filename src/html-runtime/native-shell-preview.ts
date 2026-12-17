@@ -12,6 +12,7 @@ import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemot
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild } from './auth-stage';
 import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
+import { manualSheetsSync } from './stage-manual-sheets-sync';
 import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
 import { installNativeDataStates } from './native-data-states';
 import './dashboard-refinements.css';
@@ -563,33 +564,38 @@ async function start() {
         }catch{saveConflict=true;notice.textContent='Cloud acknowledged · reload to review; export any retained draft.';return;}
       }catch{saveUncertain=true;feedback('Save not confirmed. Draft retained; retry from Sync status.','warning');}finally{saveBusy=false;if(!stageInvalidated)renderStageNotice();}
     };
-    const syncHeaderSheets=async()=>{
-      if(!canUseSheets||!stageBaseHash||stageInvalidated)return 'Cloud is up to date.';
+    const syncSheetsNow=async(allowUnlinked=false)=>{
+      if(!canUseSheets){if(allowUnlinked)return 'Cloud is up to date. Google Sheets is not linked.';throw Error('Sheets unavailable');}
       const revision=stageBaseHash;
-      await deliveryChain;
-      if(!canDeliverRevision(revision)||journal?.hasDraft)throw Error('Cloud changed');
-      const state=await sheetsInvoke('status');
-      if(state.google!=='connected'||!state.sheets.configured){await refreshIntegrationStatus?.();return 'Cloud is up to date.';}
-      const v=await sheetsInvoke('sheets_sync',{expectedHash:revision});
-      await refreshIntegrationStatus?.();
-      if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');
-      return 'Cloud and Sheets are up to date.';
+      if(!revision)throw Error('Cloud revision unavailable');
+      // The same serialized provider call serves both visible Sync now controls.
+      // The server verifies expectedHash again before any Google write.
+      const work=deliveryChain.then(()=>manualSheetsSync({
+        revision,
+        isCurrent:()=>canDeliverRevision(revision)&&!journal?.hasDraft&&!journal?.conflict&&!remoteChanged&&!saveConflict&&!saveUncertain&&!saveBusy,
+        send:()=>sheetsInvoke('sheets_sync',{expectedHash:revision}),
+        refresh:async()=>{await refreshIntegrationStatus?.();},
+        allowUnlinked,
+      }));
+      deliveryChain=work.then(()=>undefined,()=>undefined);
+      return work;
     };
-    cloudSave.addEventListener('click',()=>{void (async()=>{await commitQA(true);if(!journal?.hasDraft&&!saveConflict&&!saveUncertain){try{feedback(await syncHeaderSheets(),'success');}catch{feedback('Cloud saved. Sheets sync not confirmed.','warning');}}})();});
+    cloudSave.addEventListener('click',()=>{void (async()=>{await commitQA(true);if(!journal?.hasDraft&&!saveConflict&&!saveUncertain){try{feedback(await syncSheetsNow(true),'success');}catch{feedback('Cloud saved. Sheets sync not confirmed.','warning');}}})();});
     const checkSync=document.createElement('button');checkSync.type='button';checkSync.textContent='Sync now';
     let resolveRemoteCheck:((status:RemoteNotice)=>void)|undefined;
     const checkedNotice=document.createElement('span');checkedNotice.hidden=true;checkedNotice.setAttribute('role','status');
     checkSync.addEventListener('click',async()=>{
       if(checkSync.disabled||stageInvalidated)return;
       const report=(message:string)=>{checkedNotice.textContent=message;checkedNotice.hidden=false;};
-      checkSync.disabled=true;checkSync.textContent='Checking…';checkSync.setAttribute('aria-busy','true');report('Checking the cloud revision…');
+      checkSync.disabled=true;checkSync.textContent='Syncing…';checkSync.setAttribute('aria-busy','true');report('Syncing…');
       try{
         if(!navigator.onLine){report('Offline. Your local draft is retained.');return;}
         if(!draft){report('Read-only session. Open an editing tab to sync.');return;}
         if(saveBusy||signOutBusy){report('Cloud action already running.');return;}
+        if(stageRemote==='current'&&!remoteChanged&&!journal?.conflict&&!saveConflict&&!saveUncertain){report(await syncSheetsNow(true));return;}
         const status=await new Promise<RemoteNotice>(resolve=>{const timer=window.setTimeout(()=>{resolveRemoteCheck=undefined;resolve('unavailable');},15000);resolveRemoteCheck=value=>{window.clearTimeout(timer);resolveRemoteCheck=undefined;resolve(value);};startRemoteWatch();});
         if(stageInvalidated)return;
-        if(status==='current'){report('Syncing Google Sheets…');report(await syncHeaderSheets());}else report(status==='changed'?'Cloud changed. Review before editing.':'Cloud status not confirmed.');
+        if(status==='current'){report('Syncing Google Sheets…');report(await syncSheetsNow(true));}else report(status==='changed'?'Cloud changed. Review before editing.':'Cloud status not confirmed.');
       }catch{report('Status not confirmed. Try again when online.');}
       finally{checkSync.disabled=false;checkSync.textContent='Sync now';checkSync.removeAttribute('aria-busy');}
     });
@@ -778,7 +784,7 @@ async function start() {
         if(state.sheets.available){if(state.sheets.url)showSheetLink(state.sheets.url);return 'Existing spreadsheet is ready.';}
         requireClean();const v=await sheetsInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';
       });
-      addTool('Sync Sheets now',async()=>{requireClean();const v=await sheetsInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
+      addTool('Sync Sheets now',async()=>{requireClean();return syncSheetsNow();});
       if(showDiagnostics){
         const result=document.createElement('p');result.setAttribute('role','status');
         let preflightHash:string|undefined;
@@ -824,7 +830,7 @@ async function start() {
         requireClean();
         const result=await sheetsInvoke('sheets_auto',{enabled});
         if(result.enabled!==enabled||(await refreshDelivery()).sheets.auto!==enabled)throw Error('Preference not confirmed');
-        if(enabled&&stageBaseHash){const v=await sheetsInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))feedback('Auto-sync enabled. Initial sync not confirmed.','warning');}
+        if(enabled&&stageBaseHash){try{await syncSheetsNow();}catch{feedback('Auto-sync enabled. Initial sync not confirmed.','warning');}}
       },true);
       addTool('Connect Telegram',async()=>{const {data,error}=await telegramInvoke({action:'create_link'});if(error||stageInvalidated)throw Error('Telegram unavailable');const url=new URL(data.deepLink);const parts=url.pathname.split('/');if(url.origin!=='https://t.me'||parts.length!==2||!/^[A-Za-z0-9_]+$/.test(parts[1])||!/^sdsk_[A-Za-z0-9_-]+$/.test(url.searchParams.get('start')||''))throw Error('Invalid link');location.assign(url.href);});
       addTool('Disconnect Telegram',async()=>{
