@@ -57,3 +57,7 @@ html #final6 #f6list .sd-unified-contact>summary>.sd-contact-totals{grid-area:1/
 html #final6 #f6list .sd-unified-contact>summary>.sd-contact-chevron{grid-area:1/4!important;justify-self:center!important}
 html #final6 #f6list .sd-unified-contact>summary::after{display:none!important}
 html #final6 #f6list .sd-unified-contact{border-bottom:1px solid var(--line)!important}
+
+#final6 .sd-person-date-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#final6 .sd-create-person-action{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--soft);color:var(--green);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sd-create-person form{display:grid;gap:14px}.sd-create-person label{display:grid;gap:6px}.sd-create-person input{display:block;width:100%;min-width:0;box-sizing:border-box}.sd-create-person .sd-p2-confirm-actions{margin-top:5px}
