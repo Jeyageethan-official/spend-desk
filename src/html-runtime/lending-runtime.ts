@@ -228,11 +228,27 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     actions?.querySelector('[data-act="confirm"]')?.insertAdjacentElement('afterend', action);
   };
 
+  type SavedPerson={name:string;phone:string};
+  const peopleKey=()=> 'spenddesk:persons:'+engine.workspace.getScope();
+  const savedPeople=():SavedPerson[]=>{try{const value=JSON.parse(localStorage.getItem(peopleKey())||'[]');return Array.isArray(value)?value.filter(p=>typeof p?.name==='string'&&typeof p?.phone==='string'):[];}catch{return [];}};
+  const personKey=(p:SavedPerson)=>p.name.trim().toLocaleLowerCase()+'|'+p.phone.trim();
+  const allPeople=()=>[...new Map([...savedPeople(),...bridge.getRows().map(r=>({name:r.name,phone:r.phone}))].filter(p=>p.name.trim()).map(p=>[personKey(p),p])).values()];
+  const createPerson=()=>{
+    if(engine.workspace.isStageWorkspace()&&!engine.workspace.isStageDraft())return;
+    const scope=engine.workspace.getScope();
+    const dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-create-person';
+    dialog.innerHTML='<form><h3>Create person</h3><label>Name<input name="personName" required maxlength="100" autocomplete="name"></label><label>Phone (optional)<input name="personPhone" type="tel" maxlength="40" autocomplete="tel"></label><div class="sd-p2-confirm-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="is-primary">Save person</button></div></form>';
+    document.body.append(dialog);const close=()=>{dialog.close();dialog.remove();};
+    dialog.querySelector('[data-cancel]')?.addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+    dialog.querySelector('form')!.addEventListener('submit',e=>{e.preventDefault();if(scope!==engine.workspace.getScope()){close();return;}const f=new FormData(dialog.querySelector('form')!);const person={name:String(f.get('personName')||'').trim(),phone:String(f.get('personPhone')||'').trim()};if(!person.name)return;if(allPeople().some(p=>personKey(p)===personKey(person))){notify('Person already exists',false);return;}try{localStorage.setItem(peopleKey(),JSON.stringify([...savedPeople(),person]));close();notify('Person saved');}catch{notify('Unable to save person',false);}});
+    try{dialog.showModal();}catch{dialog.remove();}
+  };
   installContextualAddMenu({
     root,
     trigger: () => root.querySelector<HTMLElement>('button[data-act="choose"]'),
     items: lendingAddItems,
     onAction: action => {
+      if(action==='person'){createPerson();return;}
       const choose = root.querySelector<HTMLElement>('button[data-act="choose"]');
       if (!choose) return;
       choose.dataset.sdB2Bypass = 'true'; choose.click();
@@ -465,7 +481,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     }
     list.replaceChildren(frag);
   };
-  const decorateNames=()=>{const form=root.querySelector<HTMLElement>('#f6form');const date=form?.querySelector<HTMLInputElement>('[name=date]');if(date&&!date.dataset.globalDate){date.dataset.globalDate='true';if(workspaceDate())date.value=workspaceDate()!;}const input=form?.querySelector<HTMLInputElement>('[name=name]');if(!form||!input||form.querySelector('.sd-name-suggestions'))return;const box=document.createElement('div');box.className='sd-name-suggestions';box.hidden=true;input.after(box);const refresh=()=>{const q=input.value.trim().toLocaleLowerCase();const names=new Map<string,{name:string;phone:string}>();for(const r of bridge.getRows()){const name=r.name.trim();if(name&&name.toLocaleLowerCase().includes(q)&&name.toLocaleLowerCase()!==q&&!names.has(name.toLocaleLowerCase()))names.set(name.toLocaleLowerCase(),{name,phone:r.phone});}box.replaceChildren();for(const r of [...names.values()].slice(0,5)){const b=document.createElement('button');b.type='button';b.textContent=r.name;b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=r.name;const phone=form.querySelector<HTMLInputElement>('[name=phone]');if(phone&&!phone.value&&r.phone)phone.value=r.phone;box.hidden=true;input.dispatchEvent(new Event('change',{bubbles:true}));};box.append(b);}box.hidden=box.childElementCount===0;};input.addEventListener('input',refresh);input.addEventListener('focus',refresh);input.addEventListener('blur',()=>setTimeout(()=>{if(!box.contains(document.activeElement))box.hidden=true;},120));};
+  const decorateNames=()=>{const form=root.querySelector<HTMLElement>('#f6form');const date=form?.querySelector<HTMLInputElement>('[name=date]');if(date&&!date.dataset.globalDate){date.dataset.globalDate='true';if(workspaceDate())date.value=workspaceDate()!;}const input=form?.querySelector<HTMLInputElement>('[name=name]');if(!form||!input||form.querySelector('.sd-name-suggestions'))return;const box=document.createElement('div');box.className='sd-name-suggestions';box.hidden=true;input.after(box);const refresh=()=>{const q=input.value.trim().toLocaleLowerCase();const names=new Map<string,{name:string;phone:string}>();for(const r of allPeople()){const name=r.name.trim();if(name&&name.toLocaleLowerCase().includes(q))names.set(personKey(r),{name,phone:r.phone});}box.replaceChildren();for(const r of [...names.values()].slice(0,5)){const b=document.createElement('button');b.type='button';b.textContent=r.name+(r.phone?' · '+r.phone:'');b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=r.name;const phone=form.querySelector<HTMLInputElement>('[name=phone]');if(phone)phone.value=r.phone;box.hidden=true;input.dispatchEvent(new Event('change',{bubbles:true}));};box.append(b);}box.hidden=box.childElementCount===0;};input.addEventListener('input',refresh);input.addEventListener('focus',refresh);input.addEventListener('blur',()=>setTimeout(()=>{if(!box.contains(document.activeElement))box.hidden=true;},120));};
   const navigationObserver = new MutationObserver(() => {
     decorateGroups();decorateNames();
     decorateCompletedNavigation(root);
