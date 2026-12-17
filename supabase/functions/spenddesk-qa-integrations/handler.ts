@@ -356,6 +356,8 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       }
     }
     if(body.action==='sheets_setup'){
+      if(body.title!==undefined&&(!productionDelivery||!validManagedTitle(body.title)))return reply({error:'invalid_sheet_title'},400);
+      const createTitle=typeof body.title==='string'?body.title.trim():mirrorTitle;
       const old=await get('sheets');if(managed&&old?.state==='review')return reply({error:'delivery_needs_review'},409);
       // Never silently create a replacement workbook for an existing legacy link.
       if(managed&&!pilot&&!old?.resource_id){
@@ -367,7 +369,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       if(locked.resource_id){await finish('sheets','ready',locked.resource_id,locked.revision);return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+locked.resource_id+'/edit'});}
       let resource:string|null=null;
       try{
-        const made=await googleJson('https://sheets.googleapis.com/v4/spreadsheets',access,'POST',{properties:{title:mirrorTitle},sheets:MIRROR_TABS.map((title,i)=>({properties:{title,sheetId:100+i,gridProperties:{rowCount:1000,columnCount:30}}}))});
+        const made=await googleJson('https://sheets.googleapis.com/v4/spreadsheets',access,'POST',{properties:{title:createTitle},sheets:MIRROR_TABS.map((title,i)=>({properties:{title,sheetId:100+i,gridProperties:{rowCount:1000,columnCount:30}}}))});
         if(typeof made.spreadsheetId!=='string'||!/^[A-Za-z0-9_-]{15,}$/.test(made.spreadsheetId))throw Error('invalid_sheet_id');
         const id=made.spreadsheetId as string;
         resource=id;
@@ -383,7 +385,9 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
           if(assertPremiumOwnership(confirmed,id,identity).version!==PREMIUM_TEMPLATE_VERSION)throw Error('premium_version_unconfirmed');
           revision=current===null?null:await hash(current);
         }
-        await finish('sheets','ready',id,revision,revision!==null);
+        if(body.title!==undefined){
+          await lockedGoogle(async c=>{await c.queryObject`update private.spenddesk_qa_delivery set sheet_title=${createTitle},state='ready',resource_id=${id},revision=${revision},confirmed_at=case when ${revision!==null} then now() else confirmed_at end,updated_at=now() where user_id=${userId} and kind=${sheetsKind} and state='busy'`;});
+        }else await finish('sheets','ready',id,revision,revision!==null);
         return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+id+'/edit'});
       }catch{await finish('sheets','review',resource,null);return reply({error:'sheet_creation_unconfirmed'},409);}
     }

@@ -1256,3 +1256,7 @@ html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-
 #ns-integrations button[data-act="createSheet"][data-sd-inline-label]>svg{display:none}
 #ns-integrations button[data-act="createSheet"][data-sd-inline-label]::before{margin-inline-end:0}
 #ns-integrations button[data-act="createSheet"][data-sd-inline-label]::after{content:attr(data-sd-inline-label);font-size:13px;line-height:1.4;white-space:nowrap}
+
+/* Centered name dialog must not inherit the overlay's shrink-to-fit grid track. */
+#ns-route-host #sdc1 .layer .dialog:has(#c1name){box-sizing:border-box!important;width:min(340px,calc(100vw - 36px))!important;max-width:calc(100vw - 36px)!important;min-width:0!important}
+#ns-route-host #sdc1 .layer .dialog:has(#c1name) input{box-sizing:border-box;width:100%;min-width:0}

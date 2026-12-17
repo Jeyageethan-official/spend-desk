@@ -1,4 +1,4 @@
-import { confirmStageAction } from './stage-confirmation';
+import { confirmStageAction, askSpreadsheetName } from './stage-confirmation';
 import { syncPresentation } from './stage-sync-presentation';
 import { inlineAction } from './stage-inline-action';
 import { resolveWorkspaceAccess, canUseQAIntegrations, isQAIdentity, type WorkspaceAccess } from './stage-release-access';
@@ -727,7 +727,7 @@ async function start() {
       toolActions.set('Encrypted backup',backup);
       toolActions.set('Restore preview',restore);
       const sheetLink=document.createElement('a');sheetLink.hidden=true;sheetLink.target='_blank';sheetLink.rel='noopener noreferrer';sheetLink.textContent=managedSheets?'Open managed spreadsheet':'Open QA spreadsheet';sheetLink.style.cssText='grid-column:1/-1;padding:6px;color:var(--accent,var(--green));overflow-wrap:anywhere';
-      const showSheetLink=(raw:unknown)=>{if(typeof raw!=='string')return;const url=new URL(raw),parts=url.pathname.split('/');if(url.origin==='https://docs.google.com'&&parts.length===5&&parts[1]==='spreadsheets'&&parts[2]==='d'&&/^[A-Za-z0-9_-]+$/.test(parts[3])&&parts[4]==='edit'){sheetLink.href=url.href;sheetLink.hidden=false;}};
+      const showSheetLink=(raw:unknown)=>{if(typeof raw!=='string')return;const url=new URL(raw),parts=url.pathname.split('/');if(url.origin==='https://docs.google.com'&&parts.length===5&&parts[1]==='spreadsheets'&&parts[2]==='d'&&/^[A-Za-z0-9_-]+$/.test(parts[3])&&parts[4]==='edit'){if(productionDelivery){url.search='';url.hash='gid=200';}sheetLink.href=url.href;sheetLink.hidden=false;}};
       const refreshDelivery=async()=>{
         const state=await sheetsInvoke('status');
         deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
@@ -766,7 +766,12 @@ async function start() {
             showSheetLink(v.url);await refreshDelivery();return 'Existing spreadsheet upgraded.';
           }
         }
-        const v=await sheetsInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';
+        const state=await refreshDelivery();
+        if(state.sheets.available){if(state.sheets.url)showSheetLink(state.sheets.url);return 'Existing spreadsheet is ready.';}
+        const title=productionDelivery?await askSpreadsheetName():undefined;
+        if(title===null)return;
+        requireClean();
+        const v=await sheetsInvoke('sheets_setup',title===undefined?{}:{title});showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';
       });
       addTool('Sync Sheets now',async()=>{requireClean();const v=await sheetsInvoke('sheets_sync',{expectedHash:stageBaseHash});await refreshDelivery();if(!['synced','already_synced'].includes(v.sheets))throw Error('Sheets sync not confirmed');return v.sheets==='already_synced'?'Already up to date.':'Spreadsheet synced.';});
       if(showDiagnostics){

@@ -52,6 +52,7 @@ export function managedSheetsOwner(value: unknown): { id: string; email: string 
 export function managedSheetsAction(value: Record<string, unknown>, productionDelivery = false): boolean {
   const action = value.action;
   if (typeof action !== 'string') return false;
+  if(action==='sheets_setup'&&Object.hasOwn(value,'title'))return productionDelivery&&Object.keys(value).every(key=>key==='action'||key==='title');
   const fields: readonly string[] | undefined = Object.hasOwn(actions, action)
     ? actions[action as keyof typeof actions]
     : productionDelivery && Object.hasOwn(productionDeliveryActions, action)

@@ -13,3 +13,5 @@ html.dark .sd-p2-confirm{background:#202124;border-color:#383b3a;color:#f5f5f7}h
 .sd-p2-confirm button.is-primary{background:var(--sd-accent,#326b56);color:var(--sd-accent-ink,#fff);border-color:var(--sd-accent,#326b56)}
 @media(hover:hover) and (pointer:fine){.sd-p2-confirm button:not(.is-primary):not(.is-danger):hover{background:var(--sd-hover,#e3e9e5)}.sd-p2-confirm button:is(.is-primary,.is-danger):hover{filter:brightness(1.07)}}
 @media(prefers-reduced-motion:reduce){.sd-p2-confirm button{transition:none}}
+
+.sd-sheet-name form{display:grid;gap:12px}.sd-sheet-name h3{margin:0}.sd-sheet-name label{font-size:12px;color:var(--sd-ink-muted,#59645e)}.sd-sheet-name input{box-sizing:border-box;width:100%;min-width:0;height:44px;padding:10px 12px;border:1px solid var(--sd-border,#ccd8d0);border-radius:9px;background:transparent;color:inherit;font:inherit}.sd-sheet-name input:focus{outline:2px solid #408269;outline-offset:1px}.sd-sheet-name .sd-p2-confirm-actions{margin-top:4px}

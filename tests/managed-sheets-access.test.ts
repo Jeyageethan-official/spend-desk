@@ -67,3 +67,10 @@ test('production delivery expands only explicit actions and never accepts foreig
   assert.equal(managedSheetsAction({ action: 'settings', patch: {} }, true), false);
   assert.equal(managedSheetsAction({ action: '__proto__' }, true), false);
 });
+
+
+test('named spreadsheet creation is production gated and accepts no external workbook ID',()=>{
+  assert.equal(managedSheetsAction({action:'sheets_setup',title:'My SpendDesk'}),false);
+  assert.equal(managedSheetsAction({action:'sheets_setup',title:'My SpendDesk'},true),true);
+  assert.equal(managedSheetsAction({action:'sheets_setup',title:'My SpendDesk',spreadsheetId:'foreign'},true),false);
+});
