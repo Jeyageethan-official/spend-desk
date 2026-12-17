@@ -519,7 +519,25 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     list.replaceChildren(frag);
   };
   const decorateNames=()=>{const form=root.querySelector<HTMLElement>('#f6form');const date=form?.querySelector<HTMLInputElement>('[name=date]');if(date&&!date.dataset.globalDate){date.dataset.globalDate='true';if(workspaceDate())date.value=workspaceDate()!;}const input=form?.querySelector<HTMLInputElement>('[name=name]');if(!form||!input||form.querySelector('.sd-name-suggestions'))return;const box=document.createElement('div');box.className='sd-name-suggestions';box.hidden=true;input.after(box);const refresh=()=>{const q=input.value.trim().toLocaleLowerCase();const names=new Map<string,{name:string;phone:string}>();for(const r of allPeople()){const name=r.name.trim();if(name&&name.toLocaleLowerCase().includes(q))names.set(personKey(r),{name,phone:r.phone});}box.replaceChildren();for(const r of [...names.values()].slice(0,5)){const b=document.createElement('button');b.type='button';b.textContent=r.name+(r.phone?' · '+r.phone:'');b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=r.name;const phone=form.querySelector<HTMLInputElement>('[name=phone]');if(phone)phone.value=r.phone;box.hidden=true;input.dispatchEvent(new Event('change',{bubbles:true}));};box.append(b);}box.hidden=box.childElementCount===0;};input.addEventListener('input',refresh);input.addEventListener('focus',refresh);input.addEventListener('blur',()=>setTimeout(()=>{if(!box.contains(document.activeElement))box.hidden=true;},120));};
-  const decoratePersonAction=()=>{const date=root.querySelector<HTMLElement>('.datebar');if(!date||date.parentElement?.querySelector('[data-create-person]'))return;const b=document.createElement('button');b.type='button';b.dataset.createPerson='true';b.className='sd-create-person-action';b.setAttribute('aria-label','Create person');b.title='Create person';b.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M19 8v6m-3-3h6"/></svg>';date.before(b);date.parentElement?.classList.add('sd-person-date-actions');const style=getComputedStyle(date);for(const prop of ['background-color','color','border-top-color','border-top-width','border-top-style','border-radius','box-shadow'])b.style.setProperty(prop,style.getPropertyValue(prop));};
+  let personDate:HTMLElement|null=null,personAction:HTMLButtonElement|null=null;
+  const matchPersonDate=()=>{
+    const date=personDate,b=personAction;if(!date?.isConnected||!b?.isConnected)return;
+    const style=getComputedStyle(date),height=date.getBoundingClientRect().height;if(!height)return;
+    for(const prop of ['background-color','border-top-color','border-top-width','border-top-style','border-radius','box-shadow','margin-top','margin-bottom'])b.style.setProperty(prop,style.getPropertyValue(prop));
+    const icon=date.querySelector('svg');b.style.color=icon?getComputedStyle(icon).color:style.color;
+    b.style.setProperty('--sd-person-date-size',height+'px');
+  };
+  const personDateResize=new ResizeObserver(matchPersonDate);
+  const personDateTheme=new MutationObserver(matchPersonDate);
+  personDateTheme.observe(document.documentElement,{attributes:true,attributeFilter:['class','data-theme','style']});
+  personDateTheme.observe(root,{attributes:true,subtree:true,attributeFilter:['class','data-theme']});
+  const decoratePersonAction=()=>{
+    const date=root.querySelector<HTMLElement>('.datebar');if(!date)return;
+    if(personDate===date&&personAction?.isConnected){matchPersonDate();return;}
+    personDateResize.disconnect();personAction?.remove();
+    const b=document.createElement('button');b.type='button';b.dataset.createPerson='true';b.className='sd-create-person-action';b.setAttribute('aria-label','Create person');b.title='Create person';b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M19 8v6m-3-3h6"/></svg>';
+    date.before(b);date.parentElement?.classList.add('sd-person-date-actions');personDate=date;personAction=b;matchPersonDate();personDateResize.observe(date);
+  };
   const navigationObserver = new MutationObserver(() => {
     decorateGroups();decorateNames();decoratePersonAction();
     decorateCompletedNavigation(root);
@@ -528,7 +546,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     if (panel && options.persistentShell && (selectionMode ? !panel.querySelector('.sd-lending-selection-head') || Boolean(panel.querySelector('.entry:not(.sd-lending-selection-row)')) : Boolean(panel.querySelector('[data-sd-lend-selection="start"]')))) renderBulkSelection();
   });
   navigationObserver.observe(root, { childList: true, subtree: true });decorateGroups();decorateNames();decoratePersonAction();
-  const dispose = () => { window.clearTimeout(selectionPressTimer); abort.abort(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
+  const dispose = () => { window.clearTimeout(selectionPressTimer); abort.abort(); personDateResize.disconnect(); personDateTheme.disconnect(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
   return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;selectionMode=false;selectedSourceIds.clear();bridge.closeSheet();closeHeaderPopover();renderBulkSelection();} };
