@@ -1272,3 +1272,8 @@ html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .s
 html.sd-shell-native-toplayer [data-ns-toplayer="backdrop"]::backdrop{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
 html:not(.sd-shell-native-toplayer) #ns-route-host .ns-route.is-active [data-ns-modal-background]{filter:blur(3px)!important}
 @media(prefers-reduced-motion:reduce){html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet){animation:none!important}}
+
+/* Approved minimal single-row carry-forward action above Notes. */
+html #ns-route-host .ns-route #sd5 .sd5-carry-highlight{display:flex;align-items:center;gap:8px;padding:8px 10px;margin:10px 0;background:var(--sd-accent-soft,#D4E1D8);color:var(--sd-accent,#285C49);border-radius:8px;min-width:0;box-sizing:border-box}
+html #ns-route-host .ns-route #sd5 .sd5-carry-highlight[hidden]{display:none!important}
+#sd5 .sd5-carry-icon{display:grid;place-items:center;flex:0 0 17px}#sd5 .sd5-carry-highlight strong{font-size:13px;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}#sd5 .sd5-carry-label{flex:1;min-width:0;font-size:11px;line-height:1.25;color:inherit}#sd5 .sd5-carry-highlight button{flex:none;white-space:nowrap;background:var(--sd-accent,#326B56);color:var(--sd-accent-ink,#fff);border:0;border-radius:6px;font:600 12px/1.2 inherit;padding:8px 12px;cursor:pointer}#sd5 .sd5-carry-highlight button:disabled{opacity:.55}
