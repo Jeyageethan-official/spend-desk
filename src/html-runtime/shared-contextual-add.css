@@ -82,3 +82,6 @@ html.dark .sd-p22-add,html.sd-theme-prepaint-dark .sd-p22-add,.dark .sd-p22-add 
   .sd-p22-add .sd-b2-stack,.sd-p22-add .sd-b2-action { animation:none!important; transition:none!important; }
   .sd-b2-open svg { transition:none!important; }
 }
+
+.sd-p22-add .sd-b2-action.borrow { --p22-tone:var(--sd-digital,var(--p22-reader)); --p22-tint:var(--p22-reader-soft); }
+.sd-p22-add .sd-b2-action.borrow .sd-b2-icon { background:var(--p22-tint);color:var(--p22-tone);border-radius:7px; }
