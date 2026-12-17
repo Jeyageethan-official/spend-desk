@@ -45,6 +45,27 @@ const sheetsApi = await fetch(root+'google-sheets-api',{
 });
 if(sheetsApi.status!==401)throw Error('Sheets API did not require authentication: '+sheetsApi.status);
 console.log('PASS production Sheets API rejects missing authentication');passed++;
+
+const managedSheets = 'spenddesk-managed-sheets';
+const managedOrigin = await fetch(root+managedSheets,{
+  method:'OPTIONS',
+  headers:{Origin:bad,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization,apikey,content-type'},
+  signal:AbortSignal.timeout(15000),
+});
+if(managedOrigin.ok||[bad,'*'].includes(managedOrigin.headers.get('access-control-allow-origin')??'')){
+  throw Error('Managed Sheets accepted an untrusted origin');
+}
+console.log('PASS managed Sheets rejects unknown origins');passed++;
+const managedAnonymous = await fetch(root+managedSheets,{
+  method:'POST',
+  headers:{Origin:good[1],'Content-Type':'application/json'},
+  body:JSON.stringify({action:'status'}),
+  signal:AbortSignal.timeout(15000),
+});
+if(![401,403].includes(managedAnonymous.status)){
+  throw Error('Managed Sheets did not reject the unauthenticated request: '+managedAnonymous.status);
+}
+console.log('PASS managed Sheets rejects missing authentication');passed++;
 console.log('All '+passed+' live endpoint security checks passed.');
 
 export {};
