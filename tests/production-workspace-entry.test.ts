@@ -7,7 +7,7 @@ test('only the real app base path can route to the production workspace', () => 
   assert.equal(productionWorkspaceDestination(new URL(productionWorkspaceRoot))?.href,
     productionWorkspaceRoot + 'native-shell-preview.html?stage=auth&draft=1');
   assert.equal(productionWorkspaceDestination(new URL(productionWorkspaceRoot+'?google_sheets=connected'))?.href,
-    productionWorkspaceRoot + 'native-shell-preview.html?stage=auth&draft=1&route=integrations');
+    productionWorkspaceRoot + 'native-shell-preview.html?stage=auth&draft=1&route=integrations&google_sheets=connected');
   for (const url of [
     'https://jeyageethan-official.github.io/',
     'https://jeyageethan-official.github.io/spend-desk-fake/',
