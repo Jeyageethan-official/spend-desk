@@ -1525,6 +1525,7 @@ async function start() {
   if(stageInvalidated)return;
   document.documentElement.dataset.nativeShellReady = 'true';
   document.getElementById('sd112-startup')?.remove();
+  if(stage && draft && workspaceSave && active==='dashboard') window.dispatchEvent(new Event('spenddesk:offer-daily-carry'));
 
   const onPopState = (event: PopStateEvent) => {
     const nextRoute = routeFromUrl();
