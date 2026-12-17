@@ -48,6 +48,11 @@ check('offline draft survives reconstruction',new StageOfflineJournal(owner,comm
 const newer={...committed,updatedAt:2};
 const stale=new StageOfflineJournal(owner,newer,await snapshotHash(newer),storage);
 check('remote revision change protects retained draft',stale.conflict&&stale.hasDraft);
+const acknowledged=buildStageCandidate(owner,committed,edited,3);
+const recovered=new StageOfflineJournal(owner,acknowledged,await snapshotHash(acknowledged),storage);
+check('exact cloud acknowledgement unlocks stale draft without losing records',!recovered.conflict&&!recovered.hasDraft&&recovered.restore(projectStageWorkspace(owner,acknowledged)).transactions[0].amount===1200);
+check('acknowledged journal is cleared only after matching verified ledger',mem.size===0);
+
 const pass='synthetic-passphrase-123';
 const backup=await exportLedgerBackup(owner,committed,clean,pass,1);
 check('backup envelope is encrypted and excludes raw notes',JSON.parse(backup).format==='spenddesk-ledger-backup'&&!backup.includes('synthetic'));
