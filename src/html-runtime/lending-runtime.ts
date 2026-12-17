@@ -492,7 +492,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     for(const [k,items] of groups){
       const first=data.get(Number(items[0].dataset.record))!;
       const wrap=document.createElement('details');wrap.className='sd-person-group sd-unified-contact';wrap.dataset.person=k;wrap.open=selectionMode||openContacts.has(k);
-      wrap.addEventListener('toggle',()=>{if(wrap.open)openContacts.add(k);else openContacts.delete(k);});
+      wrap.addEventListener('toggle',()=>{if(!wrap.isConnected||selectionMode)return;if(wrap.open){openContacts.clear();openContacts.add(k);list.querySelectorAll<HTMLDetailsElement>('details.sd-unified-contact[open]').forEach(other=>{if(other!==wrap)other.open=false;});}else openContacts.delete(k);});
       const summary=document.createElement('summary');
       const avatar=node('span','sd-contact-avatar',(first.name.trim()[0]||'?').toUpperCase());
       const copy=node('span','sd-person-copy');copy.append(node('b','',first.name||'Unnamed'),node('small','',items.length+' records'));
@@ -522,18 +522,19 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   let personDate:HTMLElement|null=null,personAction:HTMLButtonElement|null=null;
   const matchPersonDate=()=>{
     const date=personDate,b=personAction;if(!date?.isConnected||!b?.isConnected)return;
-    const style=getComputedStyle(date),height=date.getBoundingClientRect().height;if(!height)return;
-    for(const prop of ['background-color','border-top-color','border-top-width','border-top-style','border-radius','box-shadow','margin-top','margin-bottom'])b.style.setProperty(prop,style.getPropertyValue(prop));
+    const visual=date.matches('button')?date:date.querySelector<HTMLElement>('button')||date;const style=getComputedStyle(visual),height=visual.getBoundingClientRect().height;if(!height)return;
+    for(const prop of ['background','border','border-radius','box-shadow']){const value=style.getPropertyValue(prop);if(value&&b.style.getPropertyValue(prop)!==value)b.style.setProperty(prop,value,'important');}
     const icon=date.querySelector('svg');b.style.color=icon?getComputedStyle(icon).color:style.color;
     b.style.setProperty('--sd-person-date-size',height+'px');
   };
   const personDateResize=new ResizeObserver(matchPersonDate);
-  const personDateTheme=new MutationObserver(matchPersonDate);
+  let personDateFrame=0;const schedulePersonDate=()=>{if(!personDateFrame)personDateFrame=requestAnimationFrame(()=>{personDateFrame=0;matchPersonDate();});};
+  const personDateTheme=new MutationObserver(schedulePersonDate);
   personDateTheme.observe(document.documentElement,{attributes:true,attributeFilter:['class','data-theme','style']});
-  personDateTheme.observe(root,{attributes:true,subtree:true,attributeFilter:['class','data-theme']});
+  personDateTheme.observe(root,{attributes:true,attributeFilter:['class','data-theme']});
   const decoratePersonAction=()=>{
     const date=root.querySelector<HTMLElement>('.datebar');if(!date)return;
-    if(personDate===date&&personAction?.isConnected){matchPersonDate();return;}
+    if(personDate===date&&personAction?.isConnected)return;
     personDateResize.disconnect();personAction?.remove();
     const b=document.createElement('button');b.type='button';b.dataset.createPerson='true';b.className='sd-create-person-action';b.setAttribute('aria-label','Create person');b.title='Create person';b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M19 8v6m-3-3h6"/></svg>';
     date.before(b);date.parentElement?.classList.add('sd-person-date-actions');personDate=date;personAction=b;matchPersonDate();personDateResize.observe(date);
@@ -546,7 +547,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     if (panel && options.persistentShell && (selectionMode ? !panel.querySelector('.sd-lending-selection-head') || Boolean(panel.querySelector('.entry:not(.sd-lending-selection-row)')) : Boolean(panel.querySelector('[data-sd-lend-selection="start"]')))) renderBulkSelection();
   });
   navigationObserver.observe(root, { childList: true, subtree: true });decorateGroups();decorateNames();decoratePersonAction();
-  const dispose = () => { window.clearTimeout(selectionPressTimer); abort.abort(); personDateResize.disconnect(); personDateTheme.disconnect(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
+  const dispose = () => { window.clearTimeout(selectionPressTimer); abort.abort(); cancelAnimationFrame(personDateFrame); personDateResize.disconnect(); personDateTheme.disconnect(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
   return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;selectionMode=false;selectedSourceIds.clear();bridge.closeSheet();closeHeaderPopover();renderBulkSelection();} };
