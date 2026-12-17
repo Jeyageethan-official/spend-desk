@@ -240,7 +240,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     if(root.closest('[data-sd-route-reset]')){commit();return;}
     if(closing)return;closing=true;
     const form=$('.c1x-sheet')||$('.overlay .dialog');const desktop=root.querySelector('.app')?.classList.contains('desktop');
-    if(form)await animate(form,[{opacity:1,transform:'none'},{opacity:0,transform:desktop?'translateY(8px) scale(.975)':'translateY(100%)'}],240,motion.close);
+    if(form){form.dataset.sd110Exit='true';await animate(form,[{opacity:1,transform:'none'},{opacity:0,transform:desktop?'translateY(4px) scale(.99)':'translateY(24px)'}],150,motion.close);}
     if(layer&&layer!==$('.overlay')){closing=false;return;}
     commit();
   }
