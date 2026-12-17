@@ -742,10 +742,11 @@ async function start() {
           if(qaToolsBusy||stageInvalidated||saveBusy||signOutBusy)return;
           const checked=switchPreference?inlineTrigger?.getAttribute('aria-checked'):null;
           const enabled=checked==='true'?false:checked==='false'?true:undefined;
-          const pending=enabled===undefined?label+'…':enabled?'Enabling…':'Disabling…';
+          const sheetCreate=inlineTrigger?.getAttribute('data-act')==='createSheet';
+          const pending=sheetCreate?'Preparing…':enabled===undefined?label+'…':enabled?'Enabling…':'Disabling…';
           qaToolsBusy=true;buttons.forEach(x=>x.disabled=true);const ui=startInline(pending);
-          try{const message=await work(enabled);if(message&&!switchPreference){if(ui)ui.finish(message,'success');else feedback(message,'success');}else ui?.cancel();}
-          catch(e){if(!stageInvalidated){const message=e instanceof Error&&e.message==='Save pending records or reload verified cloud data first.'?e.message:switchPreference?'Couldn’t update. Tap the switch to retry.':'Request not confirmed. Check connection/status before retrying.';if(ui)ui.finish(message,'error');else feedback(message,'warning');}}
+          try{const message=await work(enabled);if(message&&!switchPreference){if(ui&&!sheetCreate)ui.finish(message,'success');else{ui?.cancel();feedback(message,'success');}}else ui?.cancel();}
+          catch(e){if(!stageInvalidated){const message=e instanceof Error&&e.message==='Save pending records or reload verified cloud data first.'?e.message:switchPreference?'Couldn’t update. Tap the switch to retry.':'Request not confirmed. Check connection/status before retrying.';if(ui&&!sheetCreate)ui.finish(message,'error');else{ui?.cancel();feedback(message,'warning');}}}
           finally{qaToolsBusy=false;buttons.forEach(x=>x.disabled=false);}
         });
       };
@@ -758,7 +759,7 @@ async function start() {
           const state=await refreshDelivery();
           if(!state.sheets.available){
             const expectedHash=stageBaseHash!;
-            if(!await confirmStageAction({title:'Upgrade your existing spreadsheet?',message:'Keep the same Google spreadsheet ID. Existing report tabs with conflicting names will be renamed as archives, with their contents preserved. New Premium reports will be added. Close older SpendDesk tabs first.',confirmLabel:'Upgrade existing spreadsheet'}))return;
+            if(!await confirmStageAction({title:'Upgrade spreadsheet?',message:'Keep your current spreadsheet and add Premium reports. Conflicting tabs will be archived, not deleted. Close older SpendDesk tabs first.',confirmLabel:'Upgrade'}))return;
             requireClean();if(stageBaseHash!==expectedHash)throw Error('Cloud changed');
             const v=await deliveryInvoke('sheets_adopt_legacy',{expectedHash,confirm:true});
             if(v.configured!==true)throw Error('Spreadsheet upgrade not confirmed');

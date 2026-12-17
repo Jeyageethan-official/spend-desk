@@ -1250,3 +1250,9 @@ html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-
   --sd-h5-block:0px;
   --sd-h5-radius:9px;
 }
+
+/* Spreadsheet action feedback stays within its existing grid cell. */
+#ns-integrations button[data-act="createSheet"][data-sd-inline-label]{font-size:0;position:relative;white-space:nowrap}
+#ns-integrations button[data-act="createSheet"][data-sd-inline-label]>svg{display:none}
+#ns-integrations button[data-act="createSheet"][data-sd-inline-label]::before{margin-inline-end:0}
+#ns-integrations button[data-act="createSheet"][data-sd-inline-label]::after{content:attr(data-sd-inline-label);font-size:13px;line-height:1.4;white-space:nowrap}
