@@ -238,7 +238,7 @@ export function nativeCategoryPanels(capacity:number,dashboardCategories:number,
  requests.push(...contentPanel(grid(200,23,dashboardEnd,10,19)),panelHeading(grid(200,23,24,10,19)));
  return requests;
 }
-function nativeProgressBars(capacity:number){
+export function nativeProgressBars(capacity:number){
  const requests:unknown[]=[];
  const pair=(cash:string,bank:string)=>'SPARKLINE({'+cash+','+bank+'},{"charttype","bar";"max",'+cash+'+'+bank+';"color1","'+PROGRESS_COLOR+'";"color2","'+DISTRIBUTION_COLOR+'"})';
  const guarded=(max:string,spark:string)=>'=IFERROR(IF('+max+'>0,'+spark+',"") ,"")';
@@ -254,12 +254,12 @@ function nativeProgressBars(capacity:number){
   [200,16,10,19,24,'P15',"MAX(1,SUM(P13:P14,'SD Calc v1'!$H$2))"],
   [202,9,1,19,35,'H8','MAX(1,B8)']
  ] as const){
-  requests.push(rowHeight(id,row,row+1,height),formatRange(grid(id,row,row+1,left,right),{backgroundColor:id===202?PALETTE.canvas:PALETTE.surface}),
+  requests.push(rowHeight(id,row,row+1,height),formatRange(grid(id,row,row+1,left,right),{backgroundColor:id===202?PALETTE.canvas:PALETTE.surface,padding:{top:Math.floor((height-7)/2),bottom:Math.ceil((height-7)/2),left:0,right:0}}),
    formula(id,row,left,slimProgressFormula(amount,max,true)));
  }
  for(const [id,start,end,left,right] of [[200,25,25+capacity,7,9],[202,56,58,4,6],[202,56,56+capacity,17,19]]){
   const range=grid(id,start,end,left,right);
-  requests.push(rowHeight(id,start,end,id===200?18:30),formatRange(range,{padding:{top:5,right:0,bottom:5,left:0}}));
+  requests.push(rowHeight(id,start,end,id===200?18:30),formatRange(range,{padding:{top:10,right:0,bottom:11,left:0}}));
   if(id===202&&left===4){
    requests.push(formatRange(range,{backgroundColor:PALETTE.surface,borders:{}}));
   }

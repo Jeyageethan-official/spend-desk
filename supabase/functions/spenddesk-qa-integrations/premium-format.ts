@@ -1,5 +1,5 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
-export const PREMIUM_TEMPLATE_VERSION=9;
+export const PREMIUM_TEMPLATE_VERSION=10;
 export const PREMIUM_TABS=[
  {title:'Dashboard',sheetId:200,widths:[32,74,74,74,73,73,16,88,88,16,88,88,16,50,60,62,72,62,62,32]},
  {title:'Transactions',sheetId:201,widths:[32,64,120,118,190,96,86,115,115,116,116,32,24]},
@@ -21,12 +21,11 @@ export const PALETTE={
 };
 export const PROGRESS_COLOR='#326B56';
 export const DISTRIBUTION_COLOR='#A1BBAC';
-// A native line sparkline caps the visible stroke at six pixels in rows shared with labels.
+// Native stacked bar: normalized share and complementary track, never negative values.
 export function slimProgressFormula(amount:string,max:string,showEmptyTrack=false){
- const line=(data:string,color:string)=>'SPARKLINE('+data+',{"charttype","line";"ymin",0;"ymax",2;"linewidth",6;"color","'+color+'"})';
- const progress='ARRAYFORMULA(IF(SEQUENCE(1,101,0,1)<=ROUND(100*MIN(1,'+amount+'/'+max+')),1,-100))';
- const empty=showEmptyTrack?line('{1,1}','#C5D3CA'):'""';
- return '=IFERROR(IF(AND(ISNUMBER('+amount+'),'+amount+'>0),'+line(progress,PROGRESS_COLOR)+','+empty+'),"")';
+ const ratio='MAX(0,MIN(1,IFERROR('+amount+'/('+max+'),0)))';
+ const bar='SPARKLINE({'+ratio+',1-'+ratio+'},{"charttype","bar";"max",1;"color1","'+PROGRESS_COLOR+'";"color2","#C5D3CA"})';
+ return '=IFERROR(IF(AND(ISNUMBER('+amount+'),'+(showEmptyTrack?'TRUE':amount+'>0')+'),'+bar+',"") ,"")';
 }
 export const MONEY_FORMAT={type:'NUMBER',pattern:'"Rs "#,##0.00;-"Rs "#,##0.00;"—"'};
 export function localSyncTime(iso:string){

@@ -172,3 +172,14 @@ test('v7 display cleanup preserves returned-principal accounting and leaves sync
  assert.equal(chart.widthPixels,1104);
  assert.ok(text.includes('SD Calc v1')&&text.includes('$H$2'));
 });
+
+
+test('v9 progress correction uses normalized native bars without deleting report tabs',()=>{
+ const existing=installed();
+ for(const target of [existing,...existing.sheets])for(const metadata of target.developerMetadata??[])if(metadata.metadataKey==='spenddesk.qa.premium.version')metadata.metadataValue='9';
+ const requests=planFullPremiumRefresh(w,existing,resource,identity,today,stamp,PREMIUM_CATEGORY_CAPACITY).requests as any[];
+ const formulas=requests.flatMap(r=>r.updateCells?.rows?.flatMap((row:any)=>row.values?.map((cell:any)=>cell.userEnteredValue?.formulaValue).filter(Boolean)??[])??[]).filter((x:string)=>x.includes('SPARKLINE'));
+ assert.ok(formulas.some((x:string)=>x.includes('MAX(0,MIN(1,IFERROR(')&&x.includes('"charttype","bar"')));
+ assert.ok(formulas.every((x:string)=>!x.includes(',-100)')));
+ assert.ok(requests.every(r=>!r.deleteSheet));
+});

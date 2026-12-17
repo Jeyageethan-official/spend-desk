@@ -9,7 +9,7 @@ import {buildSheetsPreview,MIRROR_TABS} from './mirror.ts';
 import {dashboardDateFormatting,dashboardCompactSelector,salaryCurrentPeriod} from './premium-filters.ts';
 import {dashboardKpiBindings} from './premium-bindings.ts';
 import {dashboardCategoryBindings,salaryCategoryBindings,salaryKpiBindings,salaryHistoryBindings} from './premium-salary-bindings.ts';
-import {premiumPresentationRequests,repairPremiumPresentation,premiumVisualPolish,structuredCardGeometry,nativePremiumTheme,nativeCategoryPanels,upgradePremiumThemeRules,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
+import {premiumPresentationRequests,repairPremiumPresentation,premiumVisualPolish,structuredCardGeometry,nativePremiumTheme,nativeCategoryPanels,upgradePremiumThemeRules,nativeProgressBars,PRESENTATION_HELPER_COLUMNS,type PresentationSheet} from './premium-presentation.ts';
 import {grid,checkRequestBudget,reportRows,merge,localSyncTime,PREMIUM_TEMPLATE_VERSION} from './premium-format.ts';
 type Workspace={transactions:Transaction[];lendItems:LendItem[]};
 type OwnershipBook=Parameters<typeof assertPremiumOwnership>[0];
@@ -45,14 +45,14 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
  requests.push(reportRows(200,2,16,[[localSyncTime(syncedAt)]]),reportRows(202,2,16,[[localSyncTime(syncedAt)]]));
  if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardDateFormatting(),...salaryKpiBindings(),...salaryCategoryBindings(categoryCapacity));
  if(version===1)requests.push(...premiumPresentationRequests(book.sheets));
- else if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...repairPremiumPresentation(book.sheets));
+ else if(repairPresentation||version<9)requests.push(...repairPremiumPresentation(book.sheets));
  if(version<3)requests.push(...premiumVisualPolish(true,categoryCapacity));
  if(version<7)requests.push(...dashboardCompactSelector(),...salaryCurrentPeriod());
- if(version<PREMIUM_TEMPLATE_VERSION)requests.push(...structuredCardGeometry());
+ if(version<9)requests.push(...structuredCardGeometry());
  if(version<8)requests.push(...migrateSalaryHistory(),...salaryHistoryBindings(),
   {updateCells:{range:grid(202,58,60,1,9),rows:[],fields:'userEnteredValue'}});
 
- if(version<PREMIUM_TEMPLATE_VERSION){
+ if(version<9){
   const categoryRows=grid(200,25,25+categoryCapacity,1,9);
   const note=grid(202,37,38,1,19);
   requests.push({unmergeCells:{range:categoryRows}},{updateCells:{range:categoryRows,rows:[],fields:'userEnteredValue'}},
@@ -62,8 +62,9 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
   }
  }
  if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardCategoryBindings(categoryCapacity));
- if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardKpiBindings(),...nativePremiumTheme(categoryCapacity));
- if(version>1&&version<PREMIUM_TEMPLATE_VERSION)requests.push(...upgradePremiumThemeRules(book.sheets));
+ if(repairPresentation||version<9)requests.push(...dashboardKpiBindings(),...nativePremiumTheme(categoryCapacity));
+ if(version===9&&!repairPresentation)requests.push(...nativeProgressBars(categoryCapacity));
+ if(version>1&&version<9)requests.push(...upgradePremiumThemeRules(book.sheets));
  requests.push(...nativeCategoryPanels(categoryCapacity,calc.dashboardCategories,calc.salaryCategories));
  if(version<PREMIUM_TEMPLATE_VERSION)requests.push({updateDeveloperMetadata:{
   dataFilters:[{developerMetadataLookup:{metadataKey:VERSION_KEY,metadataValue:String(version),visibility:'PROJECT'}}],
