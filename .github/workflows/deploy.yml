@@ -1,33 +1,57 @@
-name: Deploy to GitHub Pages
+name: Deploy SpendDesk production rollout to GitHub Pages
 
+# Explicit cutover only. Merging release preparation must not publish a
+# legacy/default build or accidentally enable an unready account rollout.
 on:
-  push:
-    branches: ["main", "master"]
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: 'Exact approved main commit SHA'
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: spenddesk-production-pages
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
+      - name: Require explicit production readiness and exact commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          RELEASE_READY: ${{ vars.SPENDDESK_PRODUCTION_RELEASE_READY }}
+          WORKSPACE_ENABLED: ${{ vars.VITE_WORKSPACE_CANDIDATE }}
+          MANAGED_SHEETS_ENABLED: ${{ vars.VITE_SPENDDESK_MANAGED_SHEETS }}
+        run: |
+          set -eu
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          test "$RELEASE_READY" = true
+          test "$WORKSPACE_ENABLED" = true
+          test "$MANAGED_SHEETS_ENABLED" = true
+      - name: Checkout approved commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-
-      - name: Install Dependencies
-        run: npm install --legacy-peer-deps
-
-      - name: Build Web Application
-        run: npm run build
-
-      - name: Deploy to gh-pages Branch
+          node-version: '22'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build production workspace entry
+        env:
+          VITE_WORKSPACE_CANDIDATE: ${{ vars.VITE_WORKSPACE_CANDIDATE }}
+          VITE_SPENDDESK_MANAGED_SHEETS: ${{ vars.VITE_SPENDDESK_MANAGED_SHEETS }}
+        run: npm exec --offline -- vite build --mode production-rollout
+      - name: Deploy to existing gh-pages branch
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           folder: dist
