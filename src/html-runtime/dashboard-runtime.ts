@@ -126,6 +126,13 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     return { today, monthLabel: now.toLocaleDateString('en-GB',{month:'long',year:'numeric'}), daysLeft: `${days} days left` };
   };
 
+  function projectTelegramStatus(){
+    const state=engine.store.getState().integrations.telegram;
+    const label=state==='connected'?'Connected':state==='disconnected'?'Not connected':'Checking…';
+    const telegram=$<HTMLElement>('.telegram .row:last-child');
+    if(telegram&&telegram.textContent?.trim()!==label){telegram.innerHTML='<span class="dot" style="background:'+(state==='connected'?'var(--sd-income,#326B56)':'var(--muted)')+'"></span>'+label;}
+    const pop=telegramPopover?.querySelector('.sd5-telegram-status span:last-child');if(pop&&pop.textContent!==label)pop.textContent=label;
+  }
   function projectFinancials() {
     const state = engine.store.getState(), workspace = state.workspace; if (!workspace) return;
     const today=projectionDate(), daily=engine.workspace.isStageWorkspace()||!!workspaceDate(), history=workspace.transactions.filter(t=>!daily||t.date<=today), period=daily?history.filter(t=>t.date===today):history, allSummary=calculateSummary(history,history), summary=calculateSummary(history,salaryEnabled(engine)?bySource(period,salaryFilter):period);
@@ -149,8 +156,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       const period=panel.querySelectorAll<HTMLElement>(':scope > .row.tiny:nth-child(2) span');period[0].textContent=now.toLocaleDateString('en-GB',{month:'long',year:'numeric'});period[1].textContent=`${days} days left`;
       panel.querySelector<HTMLElement>('[data-dialog]')!.textContent=budget>0?'Edit budget':'Set budget';
     }
-    const telegram=$('.telegram .row:last-child');
-    if(telegram){const connected=state.integrations.telegram==='connected';telegram.innerHTML='<span class="dot" style="background:'+(connected?'var(--sd-income,#326B56)':'var(--muted)')+'"></span>'+(connected?'Connected':'Not connected');}
+    projectTelegramStatus();
     const syncLabel=$('.header [data-pop="sync"] .dateword:last-of-type');if(syncLabel)syncLabel.textContent=state.sync.phase==='queued'?'Saved locally':'Local';
     const date=$('.header [data-pop="calendar"] .dateword');if(date)date.textContent=(workspaceDate()?'':'Today, ')+prettyDate(today).replace(/ \d{4}$/,'');
   }
@@ -290,7 +296,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   function openTelegramPopover(button:HTMLElement){
     if(telegramPopover){closeTelegramPopover();return;}
     const app=$('.app')!,triggerRect=button.getBoundingClientRect(),appRect=app.getBoundingClientRect();
-    const status=engine.store.getState().integrations.telegram==='connected'?'Connected':'Not connected';
+    const value=engine.store.getState().integrations.telegram;const status=value==='connected'?'Connected':value==='disconnected'?'Not connected':'Checking…';
     const pop=document.createElement('div');pop.className='pop sd5-telegram-pop';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','Telegram alerts');
     pop.innerHTML=`<div class="sd5-telegram-head"><b>Telegram alerts</b><button type="button" data-close-telegram aria-label="Close Telegram alerts">×</button></div><div class="sd5-telegram-status"><span class="dot"></span><span>${status}</span></div><div class="rule"></div><button type="button" class="sd5-telegram-settings" data-telegram-settings>Manage settings ${bridge.icon('Right')}</button>`;
     app.append(pop);const left=Math.max(8,Math.min(app.clientWidth-pop.offsetWidth-8,triggerRect.right-appRect.left-pop.offsetWidth));let top=triggerRect.bottom-appRect.top+5;if(top+pop.offsetHeight>app.clientHeight-8)top=Math.max(8,triggerRect.top-appRect.top-pop.offsetHeight-5);pop.style.left=left+'px';pop.style.top=top+'px';telegramPopover=pop;button.setAttribute('aria-expanded','true');pop.querySelector<HTMLElement>('button')?.focus({preventScroll:true});
@@ -389,7 +395,8 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(readThemePreference()==='system')setTheme('system');},{signal:abort.signal});
   let resize:ReturnType<typeof setTimeout>;window.addEventListener('resize',()=>{clearTimeout(resize);resize=setTimeout(()=>{setViewport();sync();setTheme(readThemePreference());},100);},{signal:abort.signal});
   const observer=new MutationObserver(()=>{decorateCompletedNavigation(root);if(activeModal()!==lastModal)enhance();const h=$('.records-enhanced');if(h)sourceFilter(h,engine,salaryFilter,v=>{if(salaryFilter!==v){salaryFilter=v;sync();}});});observer.observe(root,{childList:true,subtree:true});
-  const unsubscribe=engine.store.subscribe(state=>{if(state.identity.storageScope!==observedScope){observedScope=state.identity.storageScope;resetReceipt();editing=null;bridge.closeDialog();numbers.dispose();sync();}});
+  let lastTelegram=engine.store.getState().integrations.telegram;
+  const unsubscribe=engine.store.subscribe(state=>{if(state.identity.storageScope!==observedScope){observedScope=state.identity.storageScope;resetReceipt();editing=null;bridge.closeDialog();numbers.dispose();sync();}if(lastTelegram!==state.integrations.telegram){lastTelegram=state.integrations.telegram;projectTelegramStatus();}});
   const openApprovedTransactionAction = (action: 'cash-in'|'expense'|'bank-sms') => {
     trigger = null; editing = null; resetReceipt();
     bridge.openDialog(action === 'cash-in' ? 'Cash In' : action === 'expense' ? 'Expense' : 'Bank SMS Reader');
