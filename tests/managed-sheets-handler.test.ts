@@ -28,12 +28,18 @@ test('managed Sheets handler isolates workbook status across verified accounts',
               queryObject(parts, owner, kind) {
                 const query = parts.join('?');
                 if (config.pilot ? owner !== '${QA_ID}' : !['${ownerA}', '${ownerB}'].includes(owner)) throw Error('Unverified account');
-                if (query.includes('private.google_sheets_connections')) return { rows: [{ status: 'connected' }] };
+                if (query.includes('private.google_sheets_connections')) return { rows: [{ status: 'connected', revision: owner+'-revision' }] };
                 if (query.includes('private.spenddesk_qa_delivery_events')) {
                   if (kind !== (config.pilot ? 'managed_sheet_pilot_sync' : 'sheet_sync')) throw Error('Wrong event stream');
                   return { rows: [] };
                 }
+                if (query.includes('private.spenddesk_qa_backup_versions')) {
+                  if (config.pilot) throw Error('Pilot cannot access Drive history');
+                  return { rows: [{ id: owner+'-backup', created_at: '2026-12-17', automatic: false, byte_count: 30 }] };
+                }
                 if (query.includes('private.spenddesk_qa_delivery')) {
+                  if (!config.pilot && kind === 'drive') return { rows: [{ resource_id: owner+'-drive', state: 'ready' }] };
+                  if (!config.pilot && kind === 'telegram') return { rows: [{ state: 'ready', auto_enabled: owner === '${ownerA}' }] };
                   if (kind !== (config.pilot ? 'managed_sheets_pilot' : 'sheets')) throw Error('Wrong workbook storage');
                   const resource_id = config.pilot ? 'separate-pilot-workbook' : owner === '${ownerA}' ? 'workbook-for-owner-a' : 'workbook-for-owner-b';
                   return { rows: [{ resource_id, state: 'ready' }] };
@@ -69,6 +75,10 @@ test('managed Sheets handler isolates workbook status across verified accounts',
     const id = auth === 'Bearer owner-a' ? ownerA : ownerB;
     if (target.pathname === '/auth/v1/user') {
       return Response.json({ id, email: 'fixture@example.invalid', email_confirmed_at: '2026-12-16' });
+    }
+    if (target.pathname === '/rest/v1/telegram_links') {
+      assert.equal(target.searchParams.get('user_id'), 'eq.' + id);
+      return Response.json(id === ownerA ? [{ chat_id: '123456', alerts_enabled: true }] : []);
     }
     assert.equal(target.pathname, '/rest/v1/spenddesk_validated_accounts');
     assert.equal(target.searchParams.get('user_id'), 'eq.' + id);
@@ -112,6 +122,25 @@ test('managed Sheets handler isolates workbook status across verified accounts',
       assert.deepEqual(result.drive.versions, []);
       assert.equal(result.telegram.linked, false);
     }
+    env.set('SPENDDESK_PRODUCTION_INTEGRATIONS_ENABLED', 'true');
+    const productionA = await call('Bearer owner-a');
+    const productionB = await call('Bearer owner-b');
+    assert.equal(productionA.status, 200);
+    assert.equal(productionB.status, 200);
+    const a = await productionA.json(), b = await productionB.json();
+    assert.equal(a.drive.versions[0].id, ownerA+'-backup');
+    assert.equal(b.drive.versions[0].id, ownerB+'-backup');
+    assert.equal(a.telegram.linked, true);
+    assert.equal(b.telegram.linked, false);
+    assert.equal((await call('Bearer owner-a', { action: 'drive_download', userId: ownerB })).status, 400);
+    assert.equal((await call('Bearer owner-a', { action: 'telegram_auto', enabled: true, chatId: '123456' })).status, 400);
+    assert.equal((await call('Bearer wrong-owner', { action: 'drive_download' })).status, 403);
+    assert.equal((await call('Bearer dedicated-qa', { action: 'drive_download' }, QA_ORIGIN)).status, 400);
+    const pilotAfterFlag = await call('Bearer dedicated-qa', { action: 'status' }, QA_ORIGIN);
+    assert.equal(pilotAfterFlag.status, 200);
+    const isolated = await pilotAfterFlag.json();
+    assert.deepEqual(isolated.drive.versions, []);
+    assert.equal(isolated.telegram.linked, false);
   } finally {
     Reflect.set(globalThis, 'Deno', previousDeno);
     globalThis.fetch = previousFetch;

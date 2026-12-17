@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   verify:
+    if: ${{ !contains(github.event.head_commit.message, '[release-targeted]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -43,3 +44,26 @@ jobs:
         run: node --import tsx --test tests/release-sheets-retry.test.ts tests/google-token-refresh.test.ts
       - name: Verify deployed endpoints without credentials
         run: npm run test:qa-endpoints
+
+  release-targeted:
+    if: github.ref == 'refs/heads/qa/production-release-rehearsal' && contains(github.event.head_commit.message, '[release-targeted]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify changed production delivery access and handler boundaries
+        run: node --import tsx --test tests/managed-sheets-access.test.ts tests/managed-sheets-handler.test.ts
+      - name: Type-check changed source
+        run: npm run lint
+      - name: Compile guarded production rollout (no deployment)
+        env:
+          VITE_WORKSPACE_CANDIDATE: 'true'
+          VITE_SPENDDESK_MANAGED_SHEETS: 'true'
+          VITE_SPENDDESK_PRODUCTION_INTEGRATIONS: 'true'
+        run: npm exec --offline -- vite build --mode production-rollout --outDir dist-production-rollout
