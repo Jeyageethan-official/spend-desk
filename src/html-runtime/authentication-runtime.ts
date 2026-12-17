@@ -261,7 +261,9 @@ function install() {
     else url.searchParams.set('page', next);
     url.hash = '';
     history[mode === 'push' ? 'pushState' : 'replaceState']({ page: next }, '', url);
-    render();
+    const motion=()=>render();
+    const transition=(document as Document & {startViewTransition?:(update:()=>void)=>unknown}).startViewTransition;
+    if(transition&&!matchMedia('(prefers-reduced-motion: reduce)').matches)transition.call(document,motion);else motion();
   };
 
   window.addEventListener('popstate', () => {
