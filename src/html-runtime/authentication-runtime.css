@@ -456,3 +456,10 @@ html.dark .y5-shell {
 .sd-auth-spinner{display:inline-block;box-sizing:border-box;width:16px;height:16px;flex:0 0 16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sd-auth-spin .8s linear infinite}
 @keyframes sd-auth-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.sd-auth-spinner{animation:none}}
+
+/* Authentication transitions — no delay to authentication requests. */
+@keyframes sd-auth-out{to{opacity:0;transform:translateY(-4px)}}
+@keyframes sd-auth-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+::view-transition-old(root){animation:sd-auth-out 140ms ease-in both}
+::view-transition-new(root){animation:sd-auth-in 240ms cubic-bezier(.22,1,.36,1) both}
+@media(prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none!important}}
