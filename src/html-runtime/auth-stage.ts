@@ -28,12 +28,14 @@ export const stageClient = () => {
 export function stageUrl(page: 'auth' | 'shell', reset = false) {
   const url = new URL(page === 'auth' ? './authentication.html' : './native-shell-preview.html', location.href);
   url.search = 'stage=auth';
-  if (isDraftStage()) url.searchParams.set('draft','1');
+  if (productionWorkspaceBuild || isDraftStage()) url.searchParams.set('draft','1');
   if (reset) url.searchParams.set('page', 'reset');
   return url;
 }
-export const enterStageShell = () => location.replace(stageUrl('shell').href);
-export const enterStageAuth = () => location.replace(productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth').href);
+// Production authentication returns through the owner-verified root router.
+export const enterStageShell = () => location.replace(productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('shell').href);
+export const enterStageAuth = () => location.replace(stageUrl('auth').href);
+export const stageAuthRedirect = (reset = false) => productionWorkspaceBuild ? productionWorkspaceRoot : stageUrl('auth', reset).href;
 export async function stageSignOut() {
   // Do not invoke legacy signOutSupabase: that also deletes a Google token row.
   const { error } = await stageClient().auth.signOut({ scope: 'local' });

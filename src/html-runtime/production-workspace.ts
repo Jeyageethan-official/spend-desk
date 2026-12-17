@@ -21,3 +21,16 @@ export function productionWorkspaceDestination(url: URL): URL | null {
   }
   return destination;
 }
+
+/** Use the approved native sign-in on the actual production origin only. */
+export function productionAuthenticationDestination(url: URL): URL | null {
+  if (!isProductionWorkspaceUrl(url) || url.searchParams.get('workspace') === 'legacy') return null;
+  const destination = new URL('authentication.html', productionWorkspaceRoot);
+  destination.search = url.search;
+  destination.searchParams.set('stage', 'auth');
+  destination.searchParams.set('draft', '1');
+  const hash = new URLSearchParams(url.hash.slice(1));
+  destination.searchParams.set('page', url.searchParams.get('type') === 'recovery' || hash.get('type') === 'recovery' ? 'reset' : 'signin');
+  destination.hash = url.hash;
+  return destination;
+}

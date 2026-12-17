@@ -48,6 +48,10 @@ jobs:
           node-version: '22'
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify authentication routing and type safety
+        run: |
+          node --import tsx --test tests/production-workspace-entry.test.ts
+          npm run lint
       - name: Build production workspace entry
         env:
           VITE_WORKSPACE_CANDIDATE: ${{ vars.VITE_WORKSPACE_CANDIDATE }}

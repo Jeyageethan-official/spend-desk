@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { productionWorkspaceDestination, productionWorkspaceRoot } from '../src/html-runtime/production-workspace.ts';
+import { productionWorkspaceDestination, productionWorkspaceRoot, productionAuthenticationDestination } from '../src/html-runtime/production-workspace.ts';
 import { resolveWorkspaceAccess } from '../src/html-runtime/stage-release-access.ts';
 
 test('only the real app base path can route to the production workspace', () => {
@@ -33,4 +33,17 @@ test('production opt-in requires a capability bound to the current owner', async
   let reads = 0;
   assert.equal(await resolveWorkspaceAccess(owner, true, async () => capability,
     async () => reads++ === 0 ? owner.id : 'owner-b', true), 'local');
+});
+
+test('signed-out production root selects native auth and retains recovery callbacks', () => {
+  const url = new URL(productionWorkspaceRoot);
+  assert.equal(productionAuthenticationDestination(url)?.href, productionWorkspaceRoot + 'authentication.html?stage=auth&draft=1&page=signin');
+  assert.equal(productionAuthenticationDestination(new URL(productionWorkspaceRoot+'?workspace=legacy')), null);
+  assert.equal(productionAuthenticationDestination(new URL('https://example.invalid/')), null);
+  const recovery = productionAuthenticationDestination(new URL(productionWorkspaceRoot+'#access_token=fixture&type=recovery'));
+  assert.equal(recovery?.searchParams.get('page'), 'reset');
+  assert.equal(recovery?.hash, '#access_token=fixture&type=recovery');
+  const callback = productionAuthenticationDestination(new URL(productionWorkspaceRoot+'?code=fixture'));
+  assert.equal(callback?.searchParams.get('code'), 'fixture');
+  assert.equal(callback?.searchParams.get('draft'), '1');
 });

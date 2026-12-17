@@ -1,4 +1,4 @@
-import { isAuthStage, isDraftStage, stageClient, stageUrl, enterStageShell, stageError } from './auth-stage';
+import { isAuthStage, isDraftStage, stageClient, stageUrl, enterStageShell, stageError, stageAuthRedirect } from './auth-stage';
 import { clearSignatureToast } from './signature-toast';
 import './authentication-runtime.css';
 import { readThemePreference, resolveTheme } from '../design-system/theme';
@@ -297,7 +297,7 @@ function install() {
     } else if (a === 'google') {
       if (!live) { setNotice('Google sign-in is unavailable in this local preview.', 'error'); return; }
       submitting = true;
-      void stageClient().auth.signInWithOAuth({provider:'google',options:{redirectTo:stageUrl('auth').href}}).then(({error})=>{if(error){submitting=false;setNotice(stageError(error),'error');}}).catch(error=>{submitting=false;setNotice(stageError(error),'error');});
+      void stageClient().auth.signInWithOAuth({provider:'google',options:{redirectTo:stageAuthRedirect()}}).then(({error})=>{if(error){submitting=false;setNotice(stageError(error),'error');}}).catch(error=>{submitting=false;setNotice(stageError(error),'error');});
     } else if (a === 'terms') {
       if (dialog?.open) dialog.close();
       location.href = new URL('./terms.html?from=authentication'+(live?'&stage=auth'+(isDraftStage()?'&draft=1':''):''),location.href).href;
@@ -365,12 +365,12 @@ function install() {
           if(error) throw error;
           enterStageShell();
         } else if (page === 'signup') {
-          const {data,error} = await c.auth.signUp({email:field('email').trim(),password:field('pass'),options:{data:{full_name:field('name').trim()},emailRedirectTo:stageUrl('auth').href}});
+          const {data,error} = await c.auth.signUp({email:field('email').trim(),password:field('pass'),options:{data:{full_name:field('name').trim()},emailRedirectTo:stageAuthRedirect()}});
           if(error) throw error;
           if(data.session) { const result=await c.auth.signOut({scope:'local'});if(result.error)throw result.error; }
           go('signin','replace');setNotice(data.session?'Account created. Sign in to continue.':'Check your email to confirm your account.','success');
         } else if (page === 'recover') {
-          const {error}=await c.auth.resetPasswordForEmail(field('email').trim(),{redirectTo:stageUrl('auth',true).href});
+          const {error}=await c.auth.resetPasswordForEmail(field('email').trim(),{redirectTo:stageAuthRedirect(true)});
           if(error)throw error;
           setNotice('If this account exists, a password reset link has been sent.','success');
         } else if (page === 'reset') {
