@@ -11,3 +11,6 @@
 #sdc1 .sd-records-calendar .actions{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px}#sdc1 .sd-records-calendar .actions button{height:42px;border-radius:7px;font-size:13px;font-weight:600}#sdc1 .sd-records-calendar .secondary{border:1px solid var(--line);background:var(--panel);color:var(--ink)}#sdc1 .sd-records-calendar .primary{border:1px solid var(--green);background:var(--green);color:var(--btn)}
 #sdc1 .overlay{align-items:end!important;padding:0!important}#sdc1 .dialog{width:min(100%,520px)!important;max-width:520px!important;max-height:min(82dvh,680px)!important;border-radius:16px 16px 0 0!important;overflow:auto!important}
 #sdc1 [data-act="connect:telegram"] svg{display:none!important}
+
+/* Linked state is explicit; the row order is based on creation date. */
+#ns-integrations .sd-sheet-choice .grow{min-width:0}#ns-integrations .sd-sheet-choice h3{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ns-integrations .sd-sheet-linked{flex:none;font-size:11px;font-weight:600;padding:4px 9px;border-radius:6px;color:var(--green,#285C49);background:var(--soft,#D4E1D8);white-space:nowrap}

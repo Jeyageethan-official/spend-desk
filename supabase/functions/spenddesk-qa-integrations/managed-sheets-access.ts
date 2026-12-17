@@ -18,6 +18,8 @@ const actions = {
 const productionDeliveryActions = {
   sheets_adopt_legacy: ['expectedHash', 'confirm'],
   sheets_trash: ['expectedResource','confirm'],
+  sheets_list: [],
+  sheets_select: ['id','expectedResource'],
   google_account: ['revision'],
   google_disconnect: ['confirm'],
   drive_upload: ['expectedHash', 'backup', 'automatic'],

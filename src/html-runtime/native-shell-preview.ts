@@ -341,7 +341,7 @@ async function start() {
           }).catch(()=>undefined);
       }
     }
-    integrations.setVerifiedStatus({googleAccountEmail,sheetCanTrash:productionDelivery&&state.sheets.state==='ready'&&state.sheets.available,sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===verifiedHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
+    integrations.setVerifiedStatus({googleAccountEmail,sheetResourceId:productionDelivery&&state.sheets.url?new URL(state.sheets.url).pathname.split('/')[3]:undefined,sheetCanTrash:productionDelivery&&state.sheets.state==='ready'&&state.sheets.available,sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===verifiedHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
   };
   // Viewing an authenticated QA workspace must not imply a disconnected
   // provider merely because a different tab holds its exclusive draft lock.
@@ -779,7 +779,7 @@ async function start() {
           requireClean();const expectedResource=state.sheets.url?new URL(state.sheets.url).pathname.split('/')[3]:null;
           const v=await sheetsInvoke('sheets_setup',{title,replace:true,expectedResource});
           if(v.configured!==true)throw Error('Creation not confirmed');
-          showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet created.';
+          showSheetLink(v.url);await refreshDelivery();window.__spendDeskIntegrationsC1?.showSheets();return 'Spreadsheet created.';
         }
         if(state.sheets.available){if(state.sheets.url)showSheetLink(state.sheets.url);return 'Existing spreadsheet is ready.';}
         requireClean();const v=await sheetsInvoke('sheets_setup');showSheetLink(v.url);await refreshDelivery();return 'Spreadsheet ready.';
@@ -886,6 +886,34 @@ async function start() {
         return attached?'Managed spreadsheet linked.':'Spreadsheet unlinked. The file remains in Google Drive.';
       };
       addTool('Link managed spreadsheet',async()=>setSheetAttachment(true));
+      let catalogRequest=0;
+      const loadSheetCatalog=async()=>{
+        if(!productionDelivery)return;
+        const request=++catalogRequest,connection=googleAccountRevision;
+        integrations.setSheetCatalog([],true);
+        try{
+          const result=await sheetsInvoke('sheets_list');
+          if(stageInvalidated||request!==catalogRequest||connection!==googleAccountRevision)return;
+          const files=Array.isArray(result.files)?result.files.filter((file:any)=>typeof file.id==='string'&&/^[A-Za-z0-9_-]{15,256}$/.test(file.id)&&typeof file.name==='string'&&typeof file.created==='string'):[];
+          integrations.setSheetCatalog(files,false,result.limited===true);
+        }catch{if(!stageInvalidated&&request===catalogRequest&&connection===googleAccountRevision)integrations.setSheetCatalog([],false,false,true);}
+      };
+      let selectingSheet=false;
+      const selectCatalogSheet=async(id:string)=>{
+        if(selectingSheet||qaToolsBusy||saveBusy||signOutBusy)return;
+        selectingSheet=true;
+        try{
+          requireClean();const state=await refreshDelivery();
+          const expectedResource=state.sheets.url?new URL(state.sheets.url).pathname.split('/')[3]:null;
+          if(expectedResource===id&&state.sheets.configured){window.__spendDeskIntegrationsC1?.showSheets();return;}
+          requireClean();const result=await sheetsInvoke('sheets_select',{id,expectedResource});
+          if(result.selected!==true||result.id!==id)throw Error('Selection not confirmed');
+          await refreshDelivery();
+          window.__spendDeskIntegrationsC1?.showSheets();
+          try{await syncSheetsNow();feedback('Spreadsheet linked and synced.','success');}catch{feedback('Spreadsheet linked. Sync not confirmed.','warning');}
+        }catch{feedback('Spreadsheet selection not confirmed.','warning');}
+        finally{selectingSheet=false;}
+      };
       addTool('Unlink managed spreadsheet',async()=>setSheetAttachment(false));
       if(productionDelivery)addTool('Delete spreadsheet',async()=>{
         requireClean();const state=await refreshDelivery();if(!state.sheets.url)throw Error('No spreadsheet selected');
@@ -1105,6 +1133,8 @@ async function start() {
             'connect:sheets':'Connect Google Sheets', unlink:'Unlink managed spreadsheet',
             createSheet:createSheetLabel, sync:'Sync Sheets now',
           };
+          if(productionDelivery&&action==='go:selectSheet'){void loadSheetCatalog();return;}
+          if(productionDelivery&&b.dataset.file){stop(event);void selectCatalogSheet(b.dataset.file);return;}
           if(b.dataset.file==='1'){stop(event);openTool('Link managed spreadsheet',b);return;}
           if(b.dataset.toggle==='auto'){stop(event);openTool('Toggle Sheets auto-sync',b);return;}
           if(action==='renameSheet'||action==='cancelDialog')return;

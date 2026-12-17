@@ -9,11 +9,13 @@ import { installContextualAddMenu, transactionAddItems } from './shared-contextu
 import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
 
 type SessionBackupStatus = {enabled:boolean;next:string;time:string;mode?:'Manual'|'Daily'|'Weekly'|'Monthly';zone?:string;day?:string;monthday?:string;network?:'any'|'wifi'};
-type VerifiedStatus = { sheetCanTrash?:boolean;googleAccountEmail?:string; sheetTitle?:string;sheetAvailable?:boolean;sheetHistory?:string[];backupVersions?:{id:string;createdAt:string;automatic:boolean|null;bytes:number|null}[];reminders?:boolean;reminderTime?:string;reminderZone?:string;backupSuccess?:boolean;backupFailure?:boolean; sessionBackup?:SessionBackupStatus; google:boolean; telegram:boolean; sheetReady:boolean; sheetAuto:boolean; sheetSynced:boolean; backup:boolean; telegramAuto:boolean;telegramAmounts?:boolean;telegramLanguage?:'English'|'தமிழ்';sheetConfirmedAt?:string|null;driveConfirmedAt?:string|null;driveState?:string;sheetState?:string };
+type SheetCatalogEntry={id:string;name:string;created:string};
+type VerifiedStatus = { sheetResourceId?:string;sheetCatalog?:SheetCatalogEntry[];sheetCatalogLoading?:boolean;sheetCatalogLimited?:boolean;sheetCatalogError?:boolean;sheetCanTrash?:boolean;googleAccountEmail?:string; sheetTitle?:string;sheetAvailable?:boolean;sheetHistory?:string[];backupVersions?:{id:string;createdAt:string;automatic:boolean|null;bytes:number|null}[];reminders?:boolean;reminderTime?:string;reminderZone?:string;backupSuccess?:boolean;backupFailure?:boolean; sessionBackup?:SessionBackupStatus; google:boolean; telegram:boolean; sheetReady:boolean; sheetAuto:boolean; sheetSynced:boolean; backup:boolean; telegramAuto:boolean;telegramAmounts?:boolean;telegramLanguage?:'English'|'தமிழ்';sheetConfirmedAt?:string|null;driveConfirmedAt?:string|null;driveState?:string;sheetState?:string };
 const disconnectedStatus:VerifiedStatus={google:false,telegram:false,sheetReady:false,sheetAuto:false,sheetSynced:false,backup:false,telegramAuto:false};
 type IntegrationBridge = {
   root: HTMLElement;
   snapshot: () => { page: string; dialogAction?:string; selectedVersion?:string; reminderDraft?:{time:string;zone:string}; scheduleDraft?:{mode?:string;time?:string;zone?:string;day?:string;monthday?:string;network?:'any'|'wifi'}; status: { sheets: boolean; drive: boolean; telegram: boolean } };
+  showSheets:()=>void;
   setStatus: (status: { sheets: boolean; drive: boolean; telegram: boolean }) => void;
   setVerifiedStatus: (status: VerifiedStatus) => void;
   setDevice: (device: 'Desktop' | 'Tablet' | 'Mobile') => void;
@@ -36,7 +38,7 @@ export type IntegrationsRuntimeOptions = {
   stageMode?: boolean;
   onContextualAdd?: (action: 'cash-in' | 'expense' | 'bank-sms') => void;
 };
-export type IntegrationsRuntimeHandle = { dispose(): void; update(): void; setVerifiedStatus(status:VerifiedStatus):void; setGoogleAccountEmail(email?:string):void; setSessionBackup(status:SessionBackupStatus):void };
+export type IntegrationsRuntimeHandle = { dispose(): void; update(): void; setVerifiedStatus(status:VerifiedStatus):void; setGoogleAccountEmail(email?:string):void; setSessionBackup(status:SessionBackupStatus):void;setSheetCatalog(files:SheetCatalogEntry[],loading:boolean,limited?:boolean,error?:boolean):void };
 
 export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptions = {}): Promise<IntegrationsRuntimeHandle> {
   const bridge = window.__spendDeskIntegrationsC1;
@@ -101,6 +103,6 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
   const dispose = () => { abort.abort(); observer.disconnect(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
-  return { dispose, update: () => { project(); syncChrome(); }, setVerifiedStatus:status=>{verifiedStatus={...status,sessionBackup:verifiedStatus.sessionBackup};project();syncChrome();}, setGoogleAccountEmail:email=>{verifiedStatus={...verifiedStatus,googleAccountEmail:email};project();syncChrome();}, setSessionBackup:status=>{verifiedStatus={...verifiedStatus,sessionBackup:status};project();syncChrome();} };
+  return { dispose, update: () => { project(); syncChrome(); }, setVerifiedStatus:status=>{verifiedStatus={...status,sessionBackup:verifiedStatus.sessionBackup,sheetCatalog:status.google?verifiedStatus.sheetCatalog:undefined,sheetCatalogLoading:status.google?verifiedStatus.sheetCatalogLoading:undefined,sheetCatalogLimited:status.google?verifiedStatus.sheetCatalogLimited:undefined,sheetCatalogError:status.google?verifiedStatus.sheetCatalogError:undefined};project();syncChrome();}, setGoogleAccountEmail:email=>{verifiedStatus={...verifiedStatus,googleAccountEmail:email};project();syncChrome();}, setSessionBackup:status=>{verifiedStatus={...verifiedStatus,sessionBackup:status};project();syncChrome();},setSheetCatalog:(files,loading,limited,error)=>{verifiedStatus={...verifiedStatus,sheetCatalog:files,sheetCatalogLoading:loading,sheetCatalogLimited:limited,sheetCatalogError:error};project();syncChrome();} };
 }
 if (!document.documentElement.dataset.nativeShellPreview) void mountIntegrationsRuntime();

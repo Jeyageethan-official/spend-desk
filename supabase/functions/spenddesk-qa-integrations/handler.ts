@@ -395,6 +395,51 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+id+'/edit'});
       }catch{await finish('sheets','review',replacing?(locked.resource_id??resource):resource,replacing?locked.revision:null);return reply({error:'sheet_creation_unconfirmed'},409);}
     }
+    // List only accessible, owned SpendDesk workbooks. Listing never changes the active link.
+    if(body.action==='sheets_list'){
+      if(!productionDelivery)return reply({error:'production_required'},403);
+      const access=await token();
+      const current=await get('sheets');
+      const query=new URLSearchParams({q:"trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet' and 'me' in owners",fields:'nextPageToken,files(id,name,createdTime)',orderBy:'createdTime desc',pageSize:'30'});
+      const listed=await googleJson('https://www.googleapis.com/drive/v3/files?'+query,access);
+      const candidates=Array.isArray(listed.files)?listed.files.slice(0,30):[];
+      const files:{id:string;name:string;created:string}[]=[];
+      for(let i=0;i<candidates.length;i+=4){
+        const batch=await Promise.all(candidates.slice(i,i+4).map(async(file:any)=>{
+          if(typeof file.id!=='string'||!/^[A-Za-z0-9_-]{15,256}$/.test(file.id)||typeof file.name!=='string'||typeof file.createdTime!=='string')return null;
+          try{
+            const book=await googleJson('https://sheets.googleapis.com/v4/spreadsheets/'+file.id+'?fields='+encodeURIComponent('spreadsheetId,developerMetadata,sheets(properties(sheetId,title),developerMetadata)'),access);
+            assertPremiumOwnership(book,file.id,await premiumIdentity(file.id));
+            return {id:file.id,name:file.name,created:file.createdTime};
+          }catch{return null;}
+        }));
+        files.push(...batch.filter((v):v is NonNullable<typeof v>=>v!==null));
+      }
+      return reply({files,activeId:current?.sheet_attached!==false?current?.resource_id??null:null,limited:!!listed.nextPageToken});
+    }
+    if(body.action==='sheets_select'){
+      if(!productionDelivery||typeof body.id!=='string'||!/^[A-Za-z0-9_-]{15,256}$/.test(body.id)||(body.expectedResource!==null&&(typeof body.expectedResource!=='string'||!/^[A-Za-z0-9_-]{15,256}$/.test(body.expectedResource))))return reply({error:'invalid_sheet_selection'},400);
+      const id=body.id,existing=await get('sheets');
+      if((existing?.resource_id??null)!==body.expectedResource||(existing&&existing.state!=='ready'))return reply({error:'sheet_selection_changed'},409);
+      const access=await token(),locked=await claim('sheets');
+      if(!locked)return reply({error:'delivery_needs_review'},409);
+      if((locked.resource_id??null)!==body.expectedResource){await finish('sheets','ready',locked.resource_id,locked.revision);return reply({error:'sheet_selection_changed'},409);}
+      try{
+        const file=await googleJson('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,name,ownedByMe,trashed,mimeType,capabilities(canEdit)',access);
+        if(file.id!==id||file.ownedByMe!==true||file.trashed!==false||file.mimeType!=='application/vnd.google-apps.spreadsheet'||file.capabilities?.canEdit!==true||typeof file.name!=='string')throw Error('sheet_not_owned');
+        const book=await googleJson('https://sheets.googleapis.com/v4/spreadsheets/'+id+'?fields='+encodeURIComponent(premiumFields),access);
+        assertPremiumOwnership(book,id,await premiumIdentity(id));
+        const changed=await lockedGoogle(async c=>{
+          await c.queryObject`select pg_advisory_xact_lock(hashtext(${id}),hashtext('spenddesk-workbook-adoption'))`;
+          const conflict=await c.queryObject<{conflict:boolean}>`select exists(select 1 from private.spenddesk_qa_delivery where resource_id=${id} and user_id<>${userId} and kind in ('sheets','managed_sheets_pilot')) or exists(select 1 from public.user_workspaces where user_id<>${userId} and workspace->'activeSheet'->>'id'=${id}) as conflict`;
+          if(conflict.rows[0]?.conflict!==false)return false;
+          const changed=await c.queryObject`update private.spenddesk_qa_delivery set resource_id=${id},sheet_title=${file.name},sheet_attached=true,state='ready',revision=case when resource_id=${id} then revision else null end,confirmed_at=case when resource_id=${id} then confirmed_at else null end,updated_at=now() where user_id=${userId} and kind=${sheetsKind} and state='busy' returning resource_id`;
+          return changed.rows.length===1;
+        });
+        if(!changed)throw Error('sheet_selection_conflict');
+        return reply({selected:true,id});
+      }catch{await finish('sheets','ready',locked.resource_id,locked.revision);return reply({error:'sheet_selection_unconfirmed'},409);}
+    }
     if(body.action==='sheets_trash'){
       if(!productionDelivery||body.confirm!==true||typeof body.expectedResource!=='string'||!/^[A-Za-z0-9_-]{15,}$/.test(body.expectedResource))return reply({error:'invalid_sheet_selection'},400);
       const existing=await get('sheets');

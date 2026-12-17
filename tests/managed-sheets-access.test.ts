@@ -93,3 +93,10 @@ test('explicit production spreadsheet replacement and trash reject arbitrary tar
  assert.equal(managedSheetsAction(trash),false);assert.equal(managedSheetsAction(trash,true),true);
  assert.equal(managedSheetsAction({...trash,userId:'foreign'},true),false);
 });
+
+test('catalog operations are production-only and reject extra targeting fields',()=>{
+ assert.equal(managedSheetsAction({action:'sheets_list'}),false);
+ assert.equal(managedSheetsAction({action:'sheets_list'},true),true);
+ assert.equal(managedSheetsAction({action:'sheets_select',id:'known_sheet_id',expectedResource:null},true),true);
+ assert.equal(managedSheetsAction({action:'sheets_select',id:'known_sheet_id',expectedResource:null,userId:'foreign'},true),false);
+});
