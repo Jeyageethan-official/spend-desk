@@ -16,6 +16,7 @@ export interface CloudWorkspace {
   profile: UserProfile;
   currency: string;
   dailyRefresh?: boolean;
+  dateFormat?: 'DD/MM/YYYY'|'MM/DD/YYYY'|'YYYY-MM-DD';
   /** Tombstones travel with the workspace so a delete stays deleted on every
    *  device: without them another device's stale push resurrects the record. */
   deletedTxIds?: string[];

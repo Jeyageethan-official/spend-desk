@@ -190,15 +190,15 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-14 sm:h-16">
           {/* Logo & App Title */}
-          <div 
+          <button
+            type="button"
             onClick={onGoHome}
             className="flex items-center gap-2.5 sm:gap-3 cursor-pointer select-none md:hidden"
-            role="button"
-            tabIndex={0}
-            title="Go to Home"
+            aria-label="Go to dashboard"
+            title="Go to dashboard"
           >
             <SpendDeskLogo size="md" />
-          </div>
+          </button>
 
           {/* Desktop (md+): contextual page title where the brand row is hidden */}
           <div className="hidden md:block min-w-0">

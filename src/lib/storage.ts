@@ -116,11 +116,37 @@ export const saveStoredProfile = (profile: Partial<UserProfile>, email?: string 
   }
 };
 
+export const clearScopedWorkspaceData = (email?: string | null): void => {
+  const cleanEmail = email && email !== 'guest' ? email.trim().toLowerCase() : null;
+  const scopedBases = [
+    TX_STORAGE_KEY,
+    DELETED_TX_IDS_KEY,
+    LEND_STORAGE_KEY,
+    DELETED_LEND_IDS_KEY,
+    BUDGET_CONFIG_KEY,
+    CUSTOM_CATEGORIES_KEY,
+    UNIFIED_CATEGORIES_KEY,
+    SHEET_META_KEY,
+    WEBHOOK_URL_KEY,
+    ALERT_PHONE_KEY,
+    TELEGRAM_ALERT_KEY,
+    PROFILE_NAME_KEY,
+    CUSTOM_AVATAR_KEY,
+    PROFILE_EMAIL_KEY,
+  ];
+  try {
+    scopedBases.forEach((base) => localStorage.removeItem(getScopedKey(base, cleanEmail)));
+  } catch (e) {
+    console.error('Failed to clear scoped workspace data', e);
+  }
+};
+
 export interface CategoryDef {
   id: string;
   name: string;
   iconName: string;
   color?: string;
+  type?: 'Income' | 'Expense';
 }
 
 export const DEFAULT_INITIAL_CATEGORIES: CategoryDef[] = [

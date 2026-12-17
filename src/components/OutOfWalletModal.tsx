@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, User, X } from 'lucide-react';
 import { formatCurrency } from '../lib/calculations';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 export interface OutOfWalletBorrowPayload {
   amount: number;
@@ -35,6 +36,9 @@ export const OutOfWalletModal: React.FC<OutOfWalletModalProps> = ({
   onDismiss,
   onSaveBorrowed,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useDialogA11y(isOpen, dialogRef, onDismiss, closeButtonRef);
   const [step, setStep] = useState<'ask' | 'details'>('ask');
   const [amountStr, setAmountStr] = useState('');
   const [reason, setReason] = useState('');
@@ -70,6 +74,8 @@ export const OutOfWalletModal: React.FC<OutOfWalletModalProps> = ({
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-[5px] animate-in fade-in duration-150">
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="w-full sm:max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         role="dialog"
         aria-modal="true"
@@ -92,6 +98,7 @@ export const OutOfWalletModal: React.FC<OutOfWalletModalProps> = ({
             </h3>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onDismiss}
             className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"

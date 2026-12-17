@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   X, 
   MessageSquare, 
@@ -13,6 +13,7 @@ import {
 import { Transaction } from '../types/finance';
 import { parseBankSms, SAMPLE_SMS_TEMPLATES } from '../lib/smsParser';
 import { formatCurrency } from '../lib/calculations';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface SmsParserModalProps {
   isOpen: boolean;
@@ -27,6 +28,9 @@ export const SmsParserModal: React.FC<SmsParserModalProps> = ({
   onAddTransaction,
   currency = 'Rs',
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useDialogA11y(isOpen, dialogRef, onClose, closeButtonRef);
   const [smsInput, setSmsInput] = useState('');
   const [parsed, setParsed] = useState(() => parseBankSms(''));
 
@@ -79,6 +83,8 @@ export const SmsParserModal: React.FC<SmsParserModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-[5px] animate-in fade-in duration-150">
       <div 
+        ref={dialogRef}
+        tabIndex={-1}
         className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200/90 overflow-hidden max-h-[92vh] flex flex-col"
         role="dialog"
         aria-modal="true"
@@ -99,6 +105,7 @@ export const SmsParserModal: React.FC<SmsParserModalProps> = ({
             </div>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer transition-colors"

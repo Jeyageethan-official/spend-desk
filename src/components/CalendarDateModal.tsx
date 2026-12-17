@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   ChevronLeft, 
   ChevronRight
 } from 'lucide-react';
 import { DateFilterType } from '../types/finance';
+import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
 interface CalendarDateModalProps {
   isOpen: boolean;
@@ -30,6 +32,10 @@ export const CalendarDateModal: React.FC<CalendarDateModalProps> = ({
   onApply,
   mode = 'range',
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useDialogA11y(isOpen, dialogRef, onClose, closeRef);
+  useModalScrollLock(isOpen);
   const [tempStart, setTempStart] = useState<string>(startDate || '');
   const [tempEnd, setTempEnd] = useState<string>(endDate || '');
   // Range mode: the date tapped FIRST (pending From until a second tap lands).
@@ -121,6 +127,8 @@ export const CalendarDateModal: React.FC<CalendarDateModalProps> = ({
       /* iOS-style date sheet: large title, weekday initials, filled-circle
          selection and text-only footer actions (header calendar uses this). */
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="w-full max-w-[20rem] bg-white rounded-[28px] shadow-2xl border border-slate-200/70 overflow-hidden px-4 pt-4 pb-3"
         role="dialog"
         aria-modal="true"
@@ -134,6 +142,7 @@ export const CalendarDateModal: React.FC<CalendarDateModalProps> = ({
           </span>
           <div className="flex items-center gap-1 text-slate-500">
             <button
+              ref={closeRef}
               type="button"
               onClick={handlePrevMonth}
               className="p-1.5 rounded-full hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"

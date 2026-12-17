@@ -1,0 +1,463 @@
+import { workspaceDate } from './selected-workspace-date';
+import { enabled as salaryEnabled, makeSource, readSource } from './salary-ui';
+import { canUndoLocally, deleteLendingWithUndo } from './undo-delete';
+import { hasChangedFields } from './final-native-polish';
+import { finishModalExit } from './interaction-motion';
+import './lending-refinements.css';
+import { calculateSummary } from '../lib/calculations';
+import { applyThemePreference, readThemePreference, resolveTheme } from '../design-system/theme';
+import type { LendItem } from '../types/finance';
+import { SpendDeskApplicationEngine } from './application-engine';
+import { completedPageFor, decorateCompletedNavigation, navigateCompletedPreview, navigateToAuthentication } from './cumulative-preview';
+import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboard-header';
+import { installContextualAddMenu, lendingAddItems } from './shared-contextual-add';
+import { closeSharedHeaderPopovers, installSharedNativePrecision, openRecordsCalendar, openSharedAccountMenu, openSharedConfirmation, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
+
+type SourceL7Row = {
+  id: number;
+  name: string;
+  type: 'Lent' | 'Borrowed';
+  amount: number;
+  date: string;
+  status: 'Pending' | 'Settled';
+  note: string;
+  phone: string;
+};
+type LendingBridge = {
+  root: HTMLElement;
+  getRows(): SourceL7Row[];
+  setData(rows: SourceL7Row[], wallet: number): void;
+  getDateRange(): { start: string; end: string };
+  setDateRange(range: { start: string; end: string }): void;
+  getSelected(): number | null;
+  closeSheet(): void;
+  toast(message: string): void;
+  setDevice(device: 'Desktop' | 'Tablet' | 'Mobile'): void;
+  setTheme(theme: 'Light' | 'Dark'): void;
+};
+
+const runtime = window as Window & { __spendDeskLendingL7?: LendingBridge };
+
+const toSource = (item: LendItem, id: number): SourceL7Row => ({
+  id,
+  name: item.personName,
+  type: item.type === 'lent' ? 'Lent' : 'Borrowed',
+  amount: item.status === 'pending' ? Math.max(0, item.amount - (item.settledAmount || 0)) : item.amount,
+  date: item.date,
+  status: item.status === 'settled' ? 'Settled' : 'Pending',
+  note: item.thingsOrReason,
+  phone: item.phone || '',
+});
+
+const fromSource = (row: SourceL7Row): Omit<LendItem, 'id' | 'createdAt' | 'settledAt' | 'settlementTxId'> => ({
+  personName: row.name,
+  thingsOrReason: row.note || '',
+  amount: Math.abs(row.amount),
+  type: row.type === 'Lent' ? 'lent' : 'borrowed',
+  status: row.status === 'Settled' ? 'settled' : 'pending',
+  date: row.date,
+  phone: row.phone || undefined,
+});
+
+export type LendingRuntimeOptions = { engine?: SpendDeskApplicationEngine; persistentShell?: boolean };
+export type LendingRuntimeHandle = { dispose(): void; update(): void; setWorkspaceDate(date:string):void; resetTransient(): void };
+
+export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): Promise<LendingRuntimeHandle> {
+  const bridge = runtime.__spendDeskLendingL7;
+  if (!bridge) throw new Error('Lending bridge unavailable.');
+  const root = bridge.root, engine = options.engine ?? new SpendDeskApplicationEngine('lending');
+  const ownsEngine = !options.engine;
+  if (ownsEngine) await engine.initialize();
+  const abort = new AbortController();
+  let sourceIdByEngineId = new Map<string, number>();
+  let engineIdBySourceId = new Map<number, string>();
+  let nextSourceId = 1;
+  let selectionMode = false;
+  const selectedSourceIds = new Set<number>();
+  let selectionPressTimer: number | undefined;
+  let suppressSelectionClick = false;
+  let projectionSignature = '';
+
+  // Seed fixture rows only when ?demo=1 is explicitly requested.
+  if (new URLSearchParams(location.search).has('demo') && !engine.store.getState().workspace?.lendItems.length && !engine.store.getState().sync.pendingLendWrites) {
+    [...bridge.getRows()].reverse().forEach(row => engine.lending.create(fromSource(row)));
+  }
+
+  const sourceIdFor = (item: LendItem) => {
+    const existing = sourceIdByEngineId.get(item.id);
+    if (existing) return existing;
+    const id = nextSourceId++;
+    sourceIdByEngineId.set(item.id, id);
+    return id;
+  };
+  const decorateHeader = () => { renderDashboardHeader(root, 'Lend & Borrow'); renderDashboardSidebar(root, 'Lend & Borrow'); };
+  const setViewport = () => {
+    bridge.setDevice(innerWidth <= 620 ? 'Mobile' : innerWidth < 900 ? 'Tablet' : 'Desktop');
+    decorateHeader();
+  };
+  const setTheme = (preference = readThemePreference()) => {
+    bridge.setTheme(resolveTheme(preference) === 'dark' ? 'Dark' : 'Light');
+    decorateHeader();
+  };
+  const commitTheme = (preference: 'light' | 'dark' | 'system') => {
+    applyThemePreference(preference); engine.settings.setAppearance(preference); setTheme(preference);
+  };
+  const sync = () => {
+    const workspace = engine.store.getState().workspace;
+    if (!workspace) return;
+    const valid = new Set(workspace.lendItems.map(item => item.id));
+    sourceIdByEngineId = new Map([...sourceIdByEngineId].filter(([id]) => valid.has(id)));
+    engineIdBySourceId = new Map();
+    const rows = [...workspace.lendItems]
+      .sort((left, right) => `${right.date}${right.createdAt}`.localeCompare(`${left.date}${left.createdAt}`))
+      .map(item => {
+        const sourceId = sourceIdFor(item); engineIdBySourceId.set(sourceId, item.id);
+        return toSource(item, sourceId);
+      });
+    const wallet = calculateSummary(workspace.transactions, workspace.transactions).currentCashBalance;
+    const signature = JSON.stringify([rows, wallet]);
+    if (signature !== projectionSignature) {
+      bridge.setData(rows, wallet);
+      projectionSignature = signature;
+    }
+    decorateCompletedNavigation(root);
+    decorateHeader();
+    const headerStatus = root.querySelector<HTMLElement>('.header .sub');
+    if (headerStatus) headerStatus.textContent = engine.store.getState().sync.phase === 'queued' ? 'Saved locally' : 'Local workspace';
+    requestAnimationFrame(renderBulkSelection);
+  };
+  const stop = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+  const requestSheetClose = (sheet: HTMLElement) => {
+    if (root.querySelector('.sd-native-confirm')) return;
+    const close = () => finishModalExit(sheet,()=>{if(sheet.isConnected&&root.closest('.ns-route.is-active'))bridge.closeSheet();});
+    const form=sheet.querySelector<HTMLElement>('#f6form');
+    if(form && !root.closest('[data-sd-route-reset]') && hasChangedFields(form)) {
+      openSharedConfirmation(root,{title:'Discard changes?',message:'Your unsaved record will be lost.',confirmLabel:'Discard',destructive:true,onConfirm:close});
+    } else close();
+  };
+
+  const notify = (message: string, positive = true) => showSharedToast(root, message, positive);
+  const closeHeaderPopover = () => closeSharedHeaderPopovers(root);
+  const openAccountPopover = () => {
+    openSharedAccountMenu(root, action => {
+      if (action === 'settings') { navigateCompletedPreview('settings'); return; }
+      if (action === 'theme') { const next = resolveTheme(readThemePreference()) === 'dark' ? 'light' : 'dark'; commitTheme(next); return; }
+      if (action === 'signout') { openSharedSignOutConfirmation(root, navigateToAuthentication); return; }
+      notify(action === 'sheets' ? 'Google Sheets is not connected in this isolated preview' : 'Sign out is available when Authentication is integrated', false);
+    });
+  };
+  const currentEngineId = () => {
+    const sourceId = bridge.getSelected();
+    return sourceId === null ? undefined : engineIdBySourceId.get(sourceId);
+  };
+  const selectedLendingItems = () => [...selectedSourceIds]
+    .map(sourceId => engineIdBySourceId.get(sourceId))
+    .filter((id): id is string => Boolean(id))
+    .map(id => engine.store.getState().workspace?.lendItems.find(item => item.id === id))
+    .filter((item): item is LendItem => Boolean(item));
+  const visibleSourceIds = () => [...root.querySelectorAll<HTMLButtonElement>('.entry[data-record]')]
+    .map(row => Number(row.dataset.record)).filter(Number.isFinite);
+  const exitSelection = () => { selectionMode = false; selectedSourceIds.clear(); sync(); };
+  const renderBulkSelection = () => {
+    const panel = root.querySelector<HTMLElement>('.panel:has(.toolbar)');
+    const toolbar = panel?.querySelector<HTMLElement>('.toolbar');
+    if (!panel || !toolbar) return;
+    panel.querySelector('.sd-lending-selection-head')?.remove();
+    root.querySelector('.sd-lending-management')?.remove();
+    if(selectionMode)root.querySelectorAll<HTMLDetailsElement>('.sd-person-group').forEach(group=>{group.open=true;});
+    const visibleIds = new Set(visibleSourceIds());
+    selectedSourceIds.forEach(id => { if (!engineIdBySourceId.has(id) || !visibleIds.has(id)) selectedSourceIds.delete(id); });
+    toolbar.hidden = selectionMode;
+    toolbar.querySelector('[data-sd-lend-selection="start"]')?.remove();
+    root.querySelectorAll<HTMLButtonElement>('.entry[data-record]').forEach(row => {
+      const sourceId = Number(row.dataset.record);
+      row.classList.toggle('sd-lending-selection-row', selectionMode);
+      row.classList.toggle('sd-lending-selected', selectionMode && selectedSourceIds.has(sourceId));
+      if (selectionMode) row.setAttribute('aria-pressed', String(selectedSourceIds.has(sourceId))); else row.removeAttribute('aria-pressed');
+      row.querySelector('.sd-lending-selection-circle')?.remove();
+      if (selectionMode) {
+        const circle = document.createElement('span');
+        circle.className = `sd-lending-selection-circle${selectedSourceIds.has(sourceId) ? ' checked' : ''}`;
+        circle.setAttribute('aria-hidden', 'true');
+        circle.textContent = selectedSourceIds.has(sourceId) ? '✓' : '';
+        row.prepend(circle);
+      }
+    });
+    if (!selectionMode) return;
+    const visible = visibleSourceIds();
+    const selectedVisible = visible.filter(id => selectedSourceIds.has(id));
+    const head = document.createElement('div');
+    head.className = 'selectionhead sd-lending-selection-head';
+    head.innerHTML = `<button type="button" class="clear" data-sd-lend-selection="cancel">Cancel</button><strong aria-live="polite">${selectedSourceIds.size} selected</strong><button type="button" class="clear" data-sd-lend-selection="all">${visible.length && selectedVisible.length === visible.length ? 'Deselect all' : 'Select all'}</button>`;
+    toolbar.before(head);
+    const selected = selectedLendingItems();
+    const total = (type: LendItem['type']) => selected.filter(item => item.type === type).reduce((sum, item) => sum + (item.status==='pending' ? Math.max(0,item.amount-(item.settledAmount||0)) : item.amount), 0);
+    const management = document.createElement('div');
+    management.className = 'management sd-lending-management sd-bulk-management';
+    management.innerHTML = `<div class="selectedtotals"><div><div class="label">Selected lent</div><strong class="income">Rs ${total('lent').toLocaleString('en-LK')}</strong></div><div class="right"><div class="label">Selected borrowed</div><strong class="borrowed">Rs ${total('borrowed').toLocaleString('en-LK')}</strong></div></div><div class="sd-bulk-actions"><button type="button" class="sd-bulk-cancel" data-sd-lend-selection="cancel">Cancel</button><button type="button" class="bulkbutton" data-sd-lend-selection="delete" ${selected.length ? '' : 'disabled'}>Delete selected (${selected.length})</button></div>`;
+    root.querySelector('.app > .main')?.append(management);
+  };
+  const toggleSelection = (sourceId: number) => {
+    if (selectedSourceIds.has(sourceId)) selectedSourceIds.delete(sourceId); else selectedSourceIds.add(sourceId);
+    renderBulkSelection();
+  };
+  const installLendingDeletionAction = () => {
+    const sheet = root.querySelector<HTMLElement>('.sheet');
+    if (!sheet) return;
+    if(salaryEnabled(engine)){
+      const form=sheet.querySelector<HTMLElement>('#f6form');
+      if(form&&!form.querySelector('.sd-salary-source')&&sheet.querySelector('.sheethead h3')?.textContent?.includes('Lend'))form.querySelector('.actions')?.before(makeSource('Lend from'));
+      const id=currentEngineId(),item=engine.store.getState().workspace?.lendItems.find(r=>r.id===id);
+      if(item&&item.status==='pending'&&sheet.querySelector('[data-act="confirm"]')&&!sheet.querySelector('.sd-salary-repayment')){
+        const box=document.createElement('div');box.className='sd-salary-repayment';const remaining=Math.round((item.amount-(item.settledAmount||0))*100)/100;const label=document.createElement('label');label.textContent='Repayment amount · LKR';const amount=document.createElement('input');amount.type='number';amount.inputMode='decimal';amount.min='.01';amount.step='.01';amount.name='salaryRepayment';amount.value=String(remaining);label.append(amount);box.append(label);if(item.type==='borrowed')box.append(makeSource('Repay from'));else{const source=document.createElement('p');source.className='sd-repay-return';source.textContent='Return to '+(item.salarySource||'General');box.append(source);}const hint=document.createElement('div');hint.className='sd-salary-line sd-repay-remaining';box.append(hint);const action=sheet.querySelector<HTMLButtonElement>('[data-act="confirm"]')!;const refresh=()=>{const n=Number(amount.value),valid=Number.isFinite(n)&&n>0&&n<=remaining;hint.textContent=valid?'Remaining after repayment · Rs '+(remaining-n).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2}):'Enter an amount within the outstanding balance.';action.disabled=!valid;const text=valid&&n<remaining?'Save repayment':'Mark as Settled';if(action.dataset.repayLabel!==text){action.dataset.repayLabel=text;const svg=action.querySelector('svg');action.replaceChildren();if(svg)action.append(svg);action.append(document.createTextNode(' '+text));}};amount.addEventListener('input',refresh);sheet.querySelector('.actions')?.before(box);refresh();
+
+      }
+    }
+    if (sheet.querySelector('.sd-lending-delete-action')) return;
+    // The approved L7 detail layout has one primary record action. Keep that
+    // layout intact and add deletion as the final explicit, destructive
+    // action only when an actual selected engine record is present.
+    if (!sheet.querySelector('[data-act="confirm"]') || !currentEngineId()) return;
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'btn secondary delete sd-lending-delete-action';
+    action.dataset.sdLendDelete = 'true';
+    action.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16m-10 4v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg> Delete';
+    const actions = sheet.querySelector<HTMLElement>('.actions');
+    actions?.classList.add('sd-lending-detail-actions');
+    actions?.querySelector('[data-act="confirm"]')?.insertAdjacentElement('afterend', action);
+  };
+
+  installContextualAddMenu({
+    root,
+    trigger: () => root.querySelector<HTMLElement>('button[data-act="choose"]'),
+    items: lendingAddItems,
+    onAction: action => {
+      const choose = root.querySelector<HTMLElement>('button[data-act="choose"]');
+      if (!choose) return;
+      choose.dataset.sdB2Bypass = 'true'; choose.click();
+      window.setTimeout(() => root.querySelector<HTMLElement>(`[data-form="${action === 'lend' ? 'Lent' : 'Borrowed'}"]`)?.click(), 0);
+    },
+  });
+  document.body.dataset.lendingLive = 'true';
+  installSharedNativePrecision(root);
+  setViewport(); setTheme(); sync();
+
+  document.addEventListener('click', event => {
+    const target = event.target as HTMLElement;
+    if (!root.contains(target)) {
+      if (!target.closest('#native-shell')) closeHeaderPopover();
+      return;
+    }
+    // Let the immutable L7 handler switch its preview device/theme first,
+    // then decorate its newly rendered shell on the following turn.
+    if (target.closest('[data-device],[data-theme]')) window.setTimeout(() => { decorateCompletedNavigation(root); decorateHeader(); }, 0);
+    const customDate = target.closest<HTMLElement>('.datebar');
+    if (target.closest('[data-pop="calendar"],.datebar')) {
+      stop(event); const range = bridge.getDateRange();
+      openRecordsCalendar(root, { ...range, placement: customDate ? 'dropdown' : 'center', anchor: customDate, onApply: bridge.setDateRange });
+      return;
+    }
+    if (target.closest('[data-pop="sync"]')) { stop(event); closeHeaderPopover(); notify('Local workspace · external sync disabled', false); return; }
+    if (target.closest('[data-pop="account"]')) { stop(event); openAccountPopover(); return; }
+    const route = completedPageFor(target);
+    const navigation = target.closest<HTMLElement>('[data-page],.nav,.bottom > div');
+    if (route && navigation) { stop(event); navigateCompletedPreview(route); return; }
+    const selectionAction = target.closest<HTMLButtonElement>('[data-sd-lend-selection]')?.dataset.sdLendSelection;
+    if (selectionAction === 'start') { stop(event); selectionMode = true; renderBulkSelection(); return; }
+    if (selectionAction === 'cancel') { stop(event); exitSelection(); return; }
+    if (selectionAction === 'all') {
+      stop(event);
+      const visible = visibleSourceIds();
+      const allSelected = visible.length > 0 && visible.every(id => selectedSourceIds.has(id));
+      visible.forEach(id => allSelected ? selectedSourceIds.delete(id) : selectedSourceIds.add(id));
+      renderBulkSelection(); return;
+    }
+    if (selectionAction === 'delete') {
+      stop(event);
+      const selected = selectedLendingItems();
+      if (!selected.length) return;
+      openSharedConfirmation(root, {
+        title: selected.length === 1 ? 'Delete record?' : `Delete ${selected.length} records?`,
+        identity: selected.length === 1 ? `${selected[0].personName} · Rs ${selected[0].amount.toLocaleString('en-LK')}` : undefined,
+        message: selected.some(item=>item.status==='settled') ? (canUndoLocally(engine)?'Linked repayments will also be removed. Undo restores them briefly.':'Linked repayments will also be removed.') : (canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.'),
+        confirmLabel: 'Delete', destructive: true,
+        onConfirm: () => {
+          try {
+            deleteLendingWithUndo(engine,root,selected.map(item=>item.id));
+            selectionMode = false; selectedSourceIds.clear(); sync();
+            
+          } catch (error) { sync(); notify(error instanceof Error ? error.message : 'Delete failed', false); }
+        },
+      });
+      return;
+    }
+    const entry = target.closest<HTMLButtonElement>('.entry[data-record]');
+    if (entry && selectionMode) {
+      stop(event);
+      if (suppressSelectionClick) { suppressSelectionClick = false; return; }
+      toggleSelection(Number(entry.dataset.record)); return;
+    }
+    const button = target.closest<HTMLButtonElement>('button');
+    if (!button) {if(options.persistentShell&&target.matches('.overlay[data-backdrop]')){const sheet=root.querySelector<HTMLElement>('.sheet');if(sheet){stop(event);requestSheetClose(sheet);}}return;}
+    if (options.persistentShell && button.dataset.act === 'close') {
+      const sheet=root.querySelector<HTMLElement>('.sheet'); if(sheet){stop(event);requestSheetClose(sheet);return;}
+    }
+    if (button.dataset.act === 'confirm') {
+      stop(event);
+      const id = currentEngineId();
+      const item = id ? engine.store.getState().workspace?.lendItems.find(record => record.id === id) : undefined;
+      if (!item) { notify('Lending record was not found.', false); return; }
+      const settling = item.status === 'pending';
+      const repaymentField=root.querySelector<HTMLInputElement>('[name=salaryRepayment]');const repayment=repaymentField?Number(repaymentField.value):Math.max(0,item.amount-(item.settledAmount||0));const repaySource=salaryEnabled(engine)?readSource(root):undefined;
+      if(settling&&(!Number.isFinite(repayment)||repayment<=0||repayment>item.amount-(item.settledAmount||0))){notify('Enter a valid repayment amount.',false);return;}
+      openSharedConfirmation(root, {
+        title: settling ? 'Confirm repayment?' : 'Re-open record?',
+        identity: `${item.personName} · Rs ${(settling ? repayment : (item.settledAmount || item.amount)).toLocaleString('en-LK')}`,
+        message: settling ? (item.type === 'lent' ? 'Confirm repayment received.' : 'Confirm repayment paid.') : 'Reverse the recorded repayment?',
+        confirmLabel: settling ? 'Confirm repayment' : 'Re-open',
+        onConfirm: () => {
+          try {
+            const next = settling?engine.lending.settle(id,repayment,workspaceDate()?new Date(workspaceDate()+'T12:00:00'):new Date(),repaySource):engine.lending.toggleSettlement(id);
+            bridge.closeSheet(); sync(); notify(next.status === 'settled' ? 'Settlement confirmed' : settling?'Repayment saved':'Record re-opened');
+          } catch (error) { notify(error instanceof Error ? error.message : 'Settlement could not be completed.', false); }
+        },
+      });
+      return;
+    }
+    if (button.dataset.sdLendDelete === 'true') {
+      stop(event);
+      const id = currentEngineId();
+      const item = id ? engine.store.getState().workspace?.lendItems.find(record => record.id === id) : undefined;
+      if (!item) { notify('Lending record was not found.', false); return; }
+      openSharedConfirmation(root, {
+        title: item.type === 'lent' ? 'Delete lending record?' : 'Delete borrowing record?',
+        identity: `${item.personName || 'Record'} · Rs ${item.amount.toLocaleString('en-LK')}`,
+        message: item.status === 'settled' ? (canUndoLocally(engine)?'Linked repayment will also be removed. Undo restores it briefly.':'The linked repayment will also be removed.') : (canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.'),
+        confirmLabel: 'Delete',
+        destructive: true,
+        onConfirm: () => {
+          try { deleteLendingWithUndo(engine,root,[id]); bridge.closeSheet(); sync(); }
+          catch (error) { notify(error instanceof Error ? error.message : 'Delete failed', false); }
+        },
+      });
+      return;
+    }
+    if (button.dataset.act === 'settle') {
+      stop(event);
+      const id = currentEngineId();
+      if (!id) { notify('Lending record was not found.', false); return; }
+      try {
+        const item = engine.lending.toggleSettlement(id);
+        bridge.closeSheet(); sync(); notify(item.status === 'settled' ? 'Settlement confirmed' : 'Record re-opened');
+      } catch (error) { notify(error instanceof Error ? error.message : 'Settlement could not be completed.', false); }
+      return;
+    }
+    // The approved document's Reset demo button must never overwrite the
+    // isolated engine workspace.
+    if (button.dataset.act === 'reset') { stop(event); sync(); notify('Local data was preserved', false); return; }
+    if (button.dataset.theme) {
+      const preference = button.dataset.theme.toLowerCase() === 'dark' ? 'dark' : 'light';
+      commitTheme(preference);
+    }
+  }, { capture: true, signal: abort.signal });
+
+  let pressX=0,pressY=0;
+  root.addEventListener('contextmenu',event=>{if('pointerType' in event&&(event as PointerEvent).pointerType==='touch'){event.preventDefault();return;}const row=(event.target as HTMLElement).closest<HTMLElement>('.entry[data-record]');if(!row)return;stop(event);selectionMode=true;suppressSelectionClick=false;toggleSelection(Number(row.dataset.record));},{capture:true,signal:abort.signal});
+  document.addEventListener('pointermove',event=>{if(Math.hypot(event.clientX-pressX,event.clientY-pressY)>10)window.clearTimeout(selectionPressTimer);},{capture:true,signal:abort.signal});
+  document.addEventListener('pointerdown', event => {
+    const entry = (event.target as HTMLElement).closest<HTMLButtonElement>('.entry[data-record]');
+    if (!entry || !root.contains(entry) || event.button !== 0 || event.pointerType === 'mouse') return;
+    if (selectionMode) { suppressSelectionClick = false; return; }
+    suppressSelectionClick=false;pressX=event.clientX;pressY=event.clientY;
+    window.clearTimeout(selectionPressTimer);
+    selectionPressTimer = window.setTimeout(() => {
+      if(!entry.isConnected || (options.persistentShell && !root.closest('.ns-route.is-active')))return;
+      selectionMode = true;
+      selectedSourceIds.add(Number(entry.dataset.record));
+      suppressSelectionClick = true;
+      renderBulkSelection();
+    }, 520);
+  }, { capture: true, signal: abort.signal });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(name => document.addEventListener(name, () => window.clearTimeout(selectionPressTimer), { capture: true, signal: abort.signal }));
+
+  document.addEventListener('submit', event => {
+    const form = event.target as HTMLFormElement;
+    if (!root.contains(form) || form.id !== 'f6form') return;
+    stop(event);
+    const fields = new FormData(form);
+    const selectedKind = root.querySelector<HTMLInputElement>('.sheet form input[name="amount"]')?.closest('form')?.closest('.sheet')?.querySelector('.sheethead h3')?.textContent;
+    const type = selectedKind?.includes('Borrow') ? 'borrowed' : 'lent';
+    try {
+      engine.lending.create({
+        personName: String(fields.get('name') || '').trim(),
+        thingsOrReason: String(fields.get('note') || '').trim(),
+        amount: Number(fields.get('amount')),
+        type,
+        status: 'pending',
+        date: String(fields.get('date') || ''),
+        phone: String(fields.get('phone') || '').trim() || undefined,
+        ...(salaryEnabled(engine)?{salarySource:type==='borrowed'?'General' as const:readSource(form)}:{}),
+      });
+      bridge.closeSheet(); sync(); notify(engine.workspace.isStageWorkspace()?'Record saved on device':'Record saved');
+    } catch (error) { notify(error instanceof Error ? error.message : 'Record could not be saved.', false); }
+  }, { capture: true, signal: abort.signal });
+
+  document.addEventListener('keydown', event => {
+    if (options.persistentShell && !root.closest('.ns-route.is-active')) return;
+    if (event.key === 'Escape' && selectionMode && !root.querySelector('.sheet,.sd-native-confirm,.sd-records-calendar-layer,.sd-b2-add-layer.open')) {stop(event);exitSelection();return;}
+    if (((event.key === 'Enter' && event.shiftKey)||event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')) && (event.target as HTMLElement).closest('.entry[data-record]')) {const entry=(event.target as HTMLElement).closest<HTMLElement>('.entry[data-record]')!;stop(event);selectionMode=true;toggleSelection(Number(entry.dataset.record));return;}
+    if (event.key === 'Escape' && options.persistentShell && root.querySelector('.sheet') && !root.querySelector('.sd-native-confirm,.sd-records-calendar-layer') && !root.querySelector('.sheet [data-act="detail"]')) { const sheet=root.querySelector<HTMLElement>('.sheet')!;stop(event);requestSheetClose(sheet);return;}
+    if (event.key === 'Escape' && root.querySelector('.sd-native-header-pop')) { stop(event); closeHeaderPopover(); return; }
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const route = completedPageFor(event.target as Element); if (!route) return;
+    stop(event); navigateCompletedPreview(route);
+  }, { capture: true, signal: abort.signal });
+
+  let resizeTimer: number | undefined;
+  window.addEventListener('resize', () => { window.clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => { setViewport(); setTheme(); }, 100); }, { signal: abort.signal });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (readThemePreference() === 'system') setTheme('system'); }, { signal: abort.signal });
+  const unsubscribe = engine.store.subscribe(state => { if (state.workspace) sync(); });
+  // The approved L7 source re-renders its shell after its own device/theme
+  // controls change. Restore the single shared Dashboard header only for a
+  // newly-created source header; the renderer itself is left untouched.
+  // Shared chrome is part of the detached source commit. Do not use a
+  // post-render observer as a visible shell correction.
+  // Repeated counterparties group automatically. Unique records remain date-grouped.
+  const decorateGroups=()=>{
+    const list=root.querySelector<HTMLElement>('#f6list');if(!list)return;
+    root.querySelector('[data-sd-group-person]')?.remove();
+    const entries=[...list.querySelectorAll<HTMLButtonElement>('.entry[data-record]')];if(!entries.length)return;
+    const data=new Map(bridge.getRows().map(x=>[x.id,x]));
+    const key=JSON.stringify([selectionMode,entries.map(x=>[x.dataset.record,data.get(Number(x.dataset.record))?.status,data.get(Number(x.dataset.record))?.amount]).sort()]);
+    if(list.dataset.groupSignature===key&&list.querySelector('.sd-record-date'))return;list.dataset.groupSignature=key;
+    const groups=new Map<string,HTMLButtonElement[]>();for(const entry of entries){const row=data.get(Number(entry.dataset.record));if(!row)continue;const k=(row.name.trim().toLocaleLowerCase()||'record-'+row.id)+'|'+row.type+'|'+row.phone.trim();const items=groups.get(k)||[];items.push(entry);groups.set(k,items);}
+    const dateOf=(item:HTMLButtonElement)=>data.get(Number(item.dataset.record))!.date;for(const entry of entries){const r=data.get(Number(entry.dataset.record));if(r)entry.dataset.loanTone=r.type==='Lent'?'lent':'borrowed';}
+    const dateHead=(day:string)=>{const h=document.createElement('div');h.className='sd-record-date';h.textContent=window.__sdFormatDate?window.__sdFormatDate(day):new Date(day+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});return h;};
+    const previousOpen=new Set([...list.querySelectorAll<HTMLDetailsElement>('.sd-person-group[open]')].map(x=>x.dataset.person));
+    const sorted=[...groups.entries()].map(([k,items])=>[k,items.sort((a,b)=>dateOf(b).localeCompare(dateOf(a)))] as const).sort((a,b)=>dateOf(b[1][0]).localeCompare(dateOf(a[1][0])));
+    const frag=document.createDocumentFragment();let day='';let card:HTMLElement|null=null;
+    for(const [k,items] of sorted){const first=data.get(Number(items[0].dataset.record))!;if(first.date!==day){day=first.date;frag.append(dateHead(day));card=document.createElement('div');card.className='sd-date-group';frag.append(card);}if(items.length===1){card!.append(items[0]);continue;}
+     const wrap=document.createElement('details');wrap.className='sd-person-group';wrap.dataset.person=k;wrap.open=selectionMode||previousOpen.has(k);const summary=document.createElement('summary');const copy=document.createElement('span');copy.className='sd-person-copy';const name=document.createElement('b');name.textContent=first.name||'Unnamed';const sub=document.createElement('small');sub.textContent=first.type+' · '+items.length+' records';copy.append(name,sub);const total=document.createElement('strong');total.className=first.type==='Lent'?'lent':'borrowed';total.textContent='Rs '+items.reduce((a,x)=>{const r=data.get(Number(x.dataset.record));return a+(r?.status==='Pending'?r.amount:0);},0).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});summary.append(copy,total);const chevron=document.createElement('span');chevron.className='sd-person-chevron';chevron.textContent='⌄';summary.append(chevron);wrap.append(summary);let innerDay='';for(const item of items){const d=dateOf(item);if(d!==innerDay){wrap.append(dateHead(d));innerDay=d;}wrap.append(item);}card!.append(wrap);
+    }list.replaceChildren(frag);
+  };
+  const decorateNames=()=>{const form=root.querySelector<HTMLElement>('#f6form');const date=form?.querySelector<HTMLInputElement>('[name=date]');if(date&&!date.dataset.globalDate){date.dataset.globalDate='true';if(workspaceDate())date.value=workspaceDate()!;}const input=form?.querySelector<HTMLInputElement>('[name=name]');if(!form||!input||form.querySelector('.sd-name-suggestions'))return;const box=document.createElement('div');box.className='sd-name-suggestions';box.hidden=true;input.after(box);const refresh=()=>{const q=input.value.trim().toLocaleLowerCase();const names=new Map<string,{name:string;phone:string}>();for(const r of bridge.getRows()){const name=r.name.trim();if(name&&name.toLocaleLowerCase().includes(q)&&name.toLocaleLowerCase()!==q&&!names.has(name.toLocaleLowerCase()))names.set(name.toLocaleLowerCase(),{name,phone:r.phone});}box.replaceChildren();for(const r of [...names.values()].slice(0,5)){const b=document.createElement('button');b.type='button';b.textContent=r.name;b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{input.value=r.name;const phone=form.querySelector<HTMLInputElement>('[name=phone]');if(phone&&!phone.value&&r.phone)phone.value=r.phone;box.hidden=true;input.dispatchEvent(new Event('change',{bubbles:true}));};box.append(b);}box.hidden=box.childElementCount===0;};input.addEventListener('input',refresh);input.addEventListener('focus',refresh);input.addEventListener('blur',()=>setTimeout(()=>{if(!box.contains(document.activeElement))box.hidden=true;},120));};
+  const navigationObserver = new MutationObserver(() => {
+    decorateGroups();decorateNames();
+    decorateCompletedNavigation(root);
+    installLendingDeletionAction();
+    const panel = root.querySelector<HTMLElement>('.panel:has(.toolbar)');
+    if (panel && options.persistentShell && (selectionMode ? !panel.querySelector('.sd-lending-selection-head') || Boolean(panel.querySelector('.entry:not(.sd-lending-selection-row)')) : Boolean(panel.querySelector('[data-sd-lend-selection="start"]')))) renderBulkSelection();
+  });
+  navigationObserver.observe(root, { childList: true, subtree: true });decorateGroups();decorateNames();
+  const dispose = () => { window.clearTimeout(selectionPressTimer); abort.abort(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
+  if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
+  root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
+  return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;selectionMode=false;selectedSourceIds.clear();bridge.closeSheet();closeHeaderPopover();renderBulkSelection();} };
+}
+
+if (!document.documentElement.dataset.nativeShellPreview) void mountLendingRuntime().catch(error => {
+  console.error('Lending initialization failed', error);
+  const root = document.getElementById('final6'); if (!root) return;
+  root.innerHTML = '<section class="l7-runtime-error"><h1>Lending could not start</h1><p>Refresh the local preview and try again.</p></section>';
+});

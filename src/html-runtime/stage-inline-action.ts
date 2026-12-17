@@ -1,0 +1,42 @@
+export type InlineTone='pending'|'success'|'error'|'info';
+type Identity={attribute:string;value:string};
+const identity=(el:HTMLElement):Identity|undefined=>{for(const attribute of ['data-act','data-toggle','data-a','id']){const value=el.getAttribute(attribute);if(value)return {attribute,value};}};
+const current=new WeakMap<HTMLElement,()=>void>();
+/** Scoped to the originating action and page. Reattach after native rendering,
+ * never invent a successful result. Only the caller can confirm completion. */
+export function inlineAction(root:HTMLElement,trigger:HTMLElement,initial:string,page:()=>string){
+  current.get(root)?.();
+  const id=identity(trigger),origin=page();
+  let tone:InlineTone='pending',message=initial,disposed=false;
+  let button:HTMLElement|undefined;
+  const note=document.createElement('div');note.className='sd-inline-action-status';note.setAttribute('role','status');note.setAttribute('aria-live','polite');
+  const updateSwitchStatus=(target:HTMLElement|undefined,text?:string)=>{
+    if(!target)return false;
+    const status=target.closest('.entry')?.querySelector<HTMLElement>('[data-sd-switch-status]');
+    if(!status)return false;
+    const label=text??'';
+    status.hidden=!label;
+    if(status.textContent!==label)status.textContent=label;
+    return true;
+  };
+  const clearButton=()=>{updateSwitchStatus(button);button?.removeAttribute('data-sd-inline-busy');button?.removeAttribute('aria-busy');button=undefined;};
+  const apply=()=>{
+    if(disposed)return;
+    if(page()!==origin){clearButton();note.remove();return;}
+    const next=trigger.isConnected?trigger:id?Array.from(root.querySelectorAll<HTMLElement>('['+id.attribute+']')).find(el=>el.getAttribute(id.attribute)===id.value):undefined;
+    if(next!==button){clearButton();button=next;}
+    if(!button){note.remove();return;}
+    if(tone==='pending'){button.setAttribute('data-sd-inline-busy','true');button.setAttribute('aria-busy','true');}
+    else{button.removeAttribute('data-sd-inline-busy');button.removeAttribute('aria-busy');}
+    if(updateSwitchStatus(button,tone==='pending'?message:undefined)&&tone==='pending'){note.remove();return;}
+    if(!message){note.remove();return;}
+    if(note.dataset.tone!==tone)note.dataset.tone=tone;
+    if(note.textContent!==message)note.textContent=message;
+    const anchor=button.closest<HTMLElement>('.entry')??button;
+    if(anchor.nextElementSibling!==note)anchor.insertAdjacentElement('afterend',note);
+  };
+  const observer=new MutationObserver(apply);observer.observe(root,{childList:true,subtree:true});
+  const dispose=()=>{disposed=true;observer.disconnect();clearButton();note.remove();};
+  current.set(root,dispose);apply();
+  return {finish(text:string,kind:Exclude<InlineTone,'pending'>='info'){if(disposed)return;tone=kind;message=text;apply();},cancel(){if(disposed)return;tone='info';message='';apply();}};
+}

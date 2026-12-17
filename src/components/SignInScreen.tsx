@@ -600,15 +600,13 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
                 )}
                 {/* Email */}
                 <div className={`${mode === 'signup' ? 'mt-2.5 sm:mt-3' : 'mt-4 sm:mt-6'}`}>
-                  {mode === 'signup' && (
-                    <label htmlFor="signup-email" className="mb-1.5 block text-[12px] font-semibold text-slate-600">
-                      Email address
-                    </label>
-                  )}
+                  <label htmlFor="auth-email" className="mb-1.5 block text-[12px] font-semibold text-slate-600">
+                    Email address
+                  </label>
                   <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
-                    id={mode === 'signup' ? 'signup-email' : undefined}
+                    id="auth-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -624,15 +622,13 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
                 {mode !== 'forgot' && (
                   <>
                     <div className="mt-2.5 sm:mt-3">
-                      {mode === 'signup' && (
-                        <label htmlFor="signup-password" className="mb-1.5 block text-[12px] font-semibold text-slate-600">
-                          Password
-                        </label>
-                      )}
+                      <label htmlFor="auth-password" className="mb-1.5 block text-[12px] font-semibold text-slate-600">
+                        {mode === 'signup' ? 'Password' : 'Password'}
+                      </label>
                       <div className="relative">
                       <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                       <input
-                        id={mode === 'signup' ? 'signup-password' : undefined}
+                        id="auth-password"
                         type={showPassword ? 'text' : 'password'}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
@@ -645,7 +641,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 transition-colors hover:text-slate-600 cursor-pointer"
+                        className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition-colors hover:text-slate-600 cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>

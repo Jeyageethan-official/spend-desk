@@ -30,6 +30,7 @@ import {
 } from '../lib/storage';
 import { getCategoryIcon } from '../lib/icons';
 import { triggerFeedback } from '../lib/haptics';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -106,6 +107,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const receiptFileRef = useRef<HTMLInputElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  useDialogA11y(isOpen, overlayRef, handleClose, amountInputRef);
 
   const handleReceiptUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

@@ -39,6 +39,7 @@ import {
   saveKnownSpreadsheet,
   removeKnownSpreadsheet
 } from '../lib/storage';
+import './approved-settings-integration.css';
 
 interface SheetManagerViewProps {
   onBack: () => void;
@@ -329,7 +330,7 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
   const formatAmount = (amount: number) => `Rs ${Math.abs(amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
-    <div className="min-h-screen bg-slate-50/60 pb-24 animate-in fade-in duration-200">
+    <main id="main-content" role="main" tabIndex={-1} className="approved-integrations-c1 min-h-screen bg-slate-50/60 pb-24 animate-in fade-in duration-200">
       {/* Top Minimalist App Bar */}
       <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-2xs">
         <div className="max-w-2xl md:max-w-4xl lg:max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
@@ -784,6 +785,6 @@ export const SheetManagerView: React.FC<SheetManagerViewProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 };
