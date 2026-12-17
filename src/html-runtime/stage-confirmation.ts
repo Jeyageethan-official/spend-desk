@@ -1,5 +1,5 @@
 import './stage-confirmation.css';
-export type StageConfirmation={title:string;message:string;confirmLabel:string;destructive?:boolean};
+export type StageConfirmation={title:string;message:string;confirmLabel:string;cancelLabel?:string;destructive?:boolean};
 /** Native top-layer dialog. A second request cannot implicitly approve the first.
  * Fail closed when the browser cannot open the dialog. */
 let active=false;
@@ -11,7 +11,7 @@ export function confirmStageAction(options:StageConfirmation):Promise<boolean>{
     const title=document.createElement('h3');title.id='sd-p2-confirm-title';title.textContent=options.title;
     const message=document.createElement('p');message.id='sd-p2-confirm-message';message.textContent=options.message;
     const actions=document.createElement('div');actions.className='sd-p2-confirm-actions';
-    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent=options.cancelLabel||'Cancel';
     const ok=document.createElement('button');ok.type='button';ok.textContent=options.confirmLabel;ok.className=options.destructive?'is-danger':'is-primary';
     actions.append(cancel,ok);dialog.append(title,message,actions);document.body.append(dialog);
     active=true;let settled=false;
