@@ -195,6 +195,8 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     const management = document.createElement('div');
     management.className = 'management sd-lending-management sd-bulk-management';
     management.innerHTML = `<div class="selectedtotals"><div><div class="label">Selected lent</div><strong class="income">Rs ${total('lent').toLocaleString('en-LK')}</strong></div><div class="right"><div class="label">Selected borrowed</div><strong class="borrowed">Rs ${total('borrowed').toLocaleString('en-LK')}</strong></div></div><div class="sd-bulk-actions"><button type="button" class="sd-bulk-cancel" data-sd-lend-selection="cancel">Cancel</button><button type="button" class="bulkbutton" data-sd-lend-selection="delete" ${selected.length ? '' : 'disabled'}>Delete selected (${selected.length})</button></div>`;
+    const pending=selected.filter(x=>x.status==='pending');
+    for(const type of ['lent','borrowed'] as const){const batch=pending.filter(x=>x.type===type);if(!batch.length)continue;const button=document.createElement('button');button.type='button';button.className='sd-bulk-payment';button.dataset.sdLendSelection=type==='lent'?'receive':'repay';button.textContent=type==='lent'?'Receive selected':'Repay selected';management.querySelector('.sd-bulk-actions')?.prepend(button);}
     root.querySelector('.app > .main')?.append(management);
   };
   const toggleSelection = (sourceId: number) => {
@@ -233,16 +235,47 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const savedPeople=():SavedPerson[]=>{try{const value=JSON.parse(localStorage.getItem(peopleKey())||'[]');return Array.isArray(value)?value.filter(p=>typeof p?.name==='string'&&typeof p?.phone==='string'):[];}catch{return [];}};
   const personKey=(p:SavedPerson)=>p.name.trim().toLocaleLowerCase()+'|'+p.phone.trim();
   const allPeople=()=>[...new Map([...savedPeople(),...bridge.getRows().map(r=>({name:r.name,phone:r.phone}))].filter(p=>p.name.trim()).map(p=>[personKey(p),p])).values()];
-  const createPerson=()=>{
+  const createPerson=(existing?:SavedPerson)=>{
     if(engine.workspace.isStageWorkspace()&&!engine.workspace.isStageDraft())return;
     if(document.querySelector('.sd-create-person[open]'))return;
     const scope=engine.workspace.getScope();
     const dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-create-person sd-sheet-name';dialog.setAttribute('aria-labelledby','sd-create-person-title');
     dialog.innerHTML='<form><h3 id="sd-create-person-title">Create person</h3><label>Name<input name="personName" required maxlength="100" autocomplete="name"></label><label>Phone (optional)<input name="personPhone" type="tel" maxlength="40" autocomplete="tel"></label><div class="sd-p2-confirm-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="is-primary">Save person</button></div></form>';
+    if(existing){dialog.querySelector('h3')!.textContent='Edit person';dialog.querySelector<HTMLInputElement>('[name=personName]')!.value=existing.name;dialog.querySelector<HTMLInputElement>('[name=personPhone]')!.value=existing.phone;dialog.querySelector<HTMLButtonElement>('[type=submit]')!.textContent='Save changes';}
     document.body.append(dialog);const close=()=>{finishModalExit(dialog,()=>{dialog.close();dialog.remove();});};
     dialog.querySelector('[data-cancel]')?.addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
-    dialog.querySelector('form')!.addEventListener('submit',e=>{e.preventDefault();if(scope!==engine.workspace.getScope()){close();return;}const f=new FormData(dialog.querySelector('form')!);const person={name:String(f.get('personName')||'').trim(),phone:String(f.get('personPhone')||'').trim()};if(!person.name)return;if(allPeople().some(p=>personKey(p)===personKey(person))){notify('Person already exists',false);return;}try{localStorage.setItem(peopleKey(),JSON.stringify([...savedPeople(),person]));close();notify('Person saved');}catch{notify('Unable to save person',false);}});
+    dialog.querySelector('form')!.addEventListener('submit',e=>{e.preventDefault();if(scope!==engine.workspace.getScope()){close();return;}const f=new FormData(dialog.querySelector('form')!);const person={name:String(f.get('personName')||'').trim(),phone:String(f.get('personPhone')||'').trim()};if(!person.name)return;if(allPeople().some(p=>personKey(p)===personKey(person)&&(!existing||personKey(existing)!==personKey(p)))){notify('Person already exists',false);return;}try{if(existing){const ids=(engine.store.getState().workspace?.lendItems||[]).filter(x=>personKey({name:x.personName,phone:x.phone||''})===personKey(existing)).map(x=>x.id);if(ids.length)engine.lending.renamePerson(ids,person.name,person.phone);}localStorage.setItem(peopleKey(),JSON.stringify([...savedPeople().filter(p=>!existing||personKey(p)!==personKey(existing)),person]));close();sync();notify(existing?'Person updated':'Person saved');}catch(error){notify(error instanceof Error?error.message:'Unable to save person',false);}});
     try{dialog.showModal();}catch{dialog.remove();}
+  };
+  const batchPayment=(ids:string[],type:LendItem['type'])=>{
+    if(document.querySelector('.sd-contact-payment[open]'))return;
+    const scope=engine.workspace.getScope();
+    const items=(engine.store.getState().workspace?.lendItems||[]).filter(x=>ids.includes(x.id)&&x.type===type&&x.status==='pending').sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt-b.createdAt||a.id.localeCompare(b.id));
+    const balance=(x:LendItem)=>Math.max(0,Math.round((x.amount-(x.settledAmount||0))*100));
+    const total=items.reduce((n,x)=>n+balance(x),0);if(!total){notify('No outstanding records',false);return;}
+    const fmt=(n:number)=>'Rs '+(n/100).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-sheet-name sd-contact-payment';dialog.setAttribute('aria-label',type==='lent'?'Receive payment':'Make repayment');
+    dialog.innerHTML='<form><h3>'+ (type==='lent'?'Receive payment':'Make repayment')+'</h3><p data-total></p><label>Amount · LKR<input type="number" name="amount" min="0.01" step="0.01" required></label><button type="button" data-full>Full outstanding</button><div data-allocation></div><p data-remaining></p><div class="sd-p2-confirm-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="is-primary">Confirm payment</button></div></form>';
+    const form=dialog.querySelector('form')!,input=form.querySelector<HTMLInputElement>('[name=amount]')!,submit=form.querySelector<HTMLButtonElement>('[type=submit]')!;
+    input.max=String(total/100);input.value=(total/100).toFixed(2);form.querySelector('[data-total]')!.textContent=items.length+' records · Outstanding '+fmt(total);
+    if(type==='borrowed'&&salaryEnabled(engine))form.querySelector('[data-allocation]')?.before(makeSource('Repay from'));
+    const refresh=()=>{const amount=Math.round(Number(input.value)*100);submit.disabled=!Number.isSafeInteger(amount)||amount<=0||amount>total;let left=submit.disabled?0:amount;const list=form.querySelector('[data-allocation]')!;list.replaceChildren();for(const item of items){const allocated=Math.min(left,balance(item));left-=allocated;const row=document.createElement('div');row.className='sd-payment-allocation';const label=document.createElement('span');label.textContent=item.personName+' · '+item.date.slice(5);const value=document.createElement('strong');value.textContent=fmt(allocated);row.append(label,value);list.append(row);}form.querySelector('[data-remaining]')!.textContent='Remaining '+fmt(total-(submit.disabled?0:amount));};
+    const close=()=>finishModalExit(dialog,()=>{dialog.close();dialog.remove();});
+    form.querySelector('[data-cancel]')?.addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+    form.querySelector('[data-full]')?.addEventListener('click',()=>{input.value=(total/100).toFixed(2);refresh();});input.addEventListener('input',refresh);
+    form.addEventListener('submit',e=>{e.preventDefault();if(submit.disabled||scope!==engine.workspace.getScope())return;submit.disabled=true;try{engine.lending.settleMany(items.map(x=>x.id),Number(input.value),workspaceDate()?new Date(workspaceDate()+'T12:00:00'):new Date(),salaryEnabled(engine)&&type==='borrowed'?readSource(form):undefined);selectionMode=false;selectedSourceIds.clear();close();sync();notify('Payment recorded');}catch(error){notify(error instanceof Error?error.message:'Payment failed',false);refresh();}});
+    document.body.append(dialog);refresh();try{dialog.showModal();}catch{dialog.remove();}
+  };
+  const managePerson=(person:SavedPerson,visibleIds:number[])=>{
+    const items=(engine.store.getState().workspace?.lendItems||[]).filter(x=>personKey({name:x.personName,phone:x.phone||''})===personKey(person));
+    const dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-contact-manage';dialog.setAttribute('aria-label','Manage person');
+    const title=document.createElement('h3');title.textContent='Manage '+person.name;dialog.append(title);
+    const close=()=>{dialog.close();dialog.remove();};
+    const add=(label:string,action:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{close();action();};dialog.append(b);};
+    add('Edit person',()=>createPerson(person));
+    for(const type of ['lent','borrowed'] as const){const pending=items.filter(x=>x.status==='pending'&&x.type===type);if(pending.length)add(type==='lent'?'Receive payment':'Make repayment',()=>batchPayment(pending.map(x=>x.id),type));}
+    add('Select records',()=>{selectionMode=true;selectedSourceIds.clear();visibleIds.forEach(x=>selectedSourceIds.add(x));renderBulkSelection();});
+    add('Cancel',()=>{});dialog.addEventListener('cancel',e=>{e.preventDefault();close();});document.body.append(dialog);try{dialog.showModal();}catch{dialog.remove();}
   };
   installContextualAddMenu({
     root,
@@ -291,6 +324,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
       visible.forEach(id => allSelected ? selectedSourceIds.delete(id) : selectedSourceIds.add(id));
       renderBulkSelection(); return;
     }
+    if(selectionAction==='receive'||selectionAction==='repay'){stop(event);const type=selectionAction==='receive'?'lent':'borrowed';batchPayment(selectedLendingItems().filter(x=>x.status==='pending'&&x.type===type).map(x=>x.id),type);return;}
     if (selectionAction === 'delete') {
       stop(event);
       const selected = selectedLendingItems();
@@ -479,6 +513,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
       }
       const actions=node('div','sd-contact-actions');
       for(const kind of ['Lent','Borrowed']){const b=document.createElement('button');b.type='button';b.textContent=kind==='Lent'?'+ Lend':'+ Borrow';b.dataset.kind=kind;b.addEventListener('click',()=>{const choose=root.querySelector<HTMLElement>('button[data-act="choose"]');if(!choose)return;choose.dataset.sdB2Bypass='true';choose.click();root.querySelector<HTMLElement>('[data-form="'+kind+'"]')?.click();const form=root.querySelector<HTMLFormElement>('#f6form');const name=form?.querySelector<HTMLInputElement>('[name=name]'),phone=form?.querySelector<HTMLInputElement>('[name=phone]');if(name)name.value=first.name;if(phone)phone.value=first.phone;});actions.append(b);}
+      const manage=document.createElement('button');manage.type='button';manage.className='sd-contact-more';manage.setAttribute('aria-label','Manage '+first.name);manage.textContent='⋯';manage.addEventListener('click',()=>managePerson({name:first.name,phone:first.phone},items.map(e=>Number(e.dataset.record))));actions.append(manage);
       body.append(actions);wrap.append(body);frag.append(wrap);
     }
     list.replaceChildren(frag);
