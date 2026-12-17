@@ -1,6 +1,6 @@
 import './shared-contextual-add.css';
 
-export type ContextualAddAction = 'cash-in' | 'expense' | 'bank-sms' | 'lend' | 'borrow';
+export type ContextualAddAction = 'cash-in' | 'expense' | 'bank-sms' | 'lend' | 'borrow' | 'person';
 
 type AddItem = { action: ContextualAddAction; label: string; tone: 'cash' | 'expense' | 'borrow' | 'reader'; icon: string };
 type AddOptions = {
@@ -15,6 +15,7 @@ const icons: Record<AddItem['icon'], string> = {
   out: '<path d="M6 18 18 6m-9 0h9v9"></path>',
   lend: '<path d="M5 12h13m-5-5 5 5-5 5M19 5v14"></path>',
   borrow: '<path d="M19 12H6m5-5-5 5 5 5M5 5v14"></path>',
+  person: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M19 8v6m-3-3h6"/>',
   sms: '<path d="M4 5h16v12H8l-4 3z"></path><path d="M7 9h10m-10 4h6"></path>',
 };
 
@@ -27,13 +28,14 @@ export const transactionAddItems: AddItem[] = [
 export const lendingAddItems: AddItem[] = [
   { action: 'lend', label: 'Lend money', tone: 'cash', icon: 'lend' },
   { action: 'borrow', label: 'Borrow money', tone: 'borrow', icon: 'borrow' },
+  { action: 'person', label: 'Create person', tone: 'reader', icon: 'person' },
 ];
 
 /** P2.2 transaction menu and existing lending chooser. This owns only
  * presentation and focus; each page supplies its already-approved workflow. */
 export function installContextualAddMenu(options: AddOptions): void {
   const { root, trigger, items, onAction } = options;
-  const signature = items === transactionAddItems;
+  const signature = true;
   let layer: HTMLElement | null = null;
   let opener: HTMLElement | null = null;
   let closing = false;
