@@ -85,6 +85,39 @@ export class LendingController {
     return next;
   }
 
+  /** Atomic batch repayment in the authenticated draft journal. Mixed directions
+   * are deliberately rejected; allocations use integer cents. */
+  settleMany(ids:string[], payment:number, now=new Date(), source?:SalarySource):LendItem[]{
+    if(!this.workspace.isStageDraft())throw Error('Batch repayment requires the authenticated workspace.');
+    const unique=new Set(ids),items=this.items(),selected=items.filter(x=>unique.has(x.id));
+    if(!selected.length||selected.length!==unique.size||selected.some(x=>x.status!=='pending')||new Set(selected.map(x=>x.type)).size!==1)throw Error('Select pending records of the same direction.');
+    const cents=(n:number)=>Math.round(n*100);
+    let left=cents(payment);const total=selected.reduce((n,x)=>n+cents(this.outstandingFor(x)),0);
+    if(!Number.isSafeInteger(left)||left<=0||left>total)throw Error('Enter a valid repayment amount.');
+    const before=this.transactions(),transactions=[...before],changed=new Map<string,LendItem>();
+    for(const current of selected.sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt-b.createdAt||a.id.localeCompare(b.id))){
+      const applied=Math.min(left,cents(this.outstandingFor(current)));if(!applied)continue;left-=applied;
+      const settledAmount=(cents(current.settledAmount||0)+applied)/100;
+      const txId='tx-lendset-'+current.id+'-'+String(settledAmount).replace('.','_');
+      if(transactions.some(t=>t.id===txId))throw Error('Repayment already recorded. Refresh and review.');
+      const tx:Transaction={id:txId,date:getLocalDateString(now),time:now.toTimeString().slice(0,5),type:current.type==='lent'?'cash_added':'cash_expense',category:'Other',amount:applied/100,paymentMethod:'Cash',notes:(current.type==='lent'?'Settlement received from ':'Settlement paid to ')+current.personName+' — '+current.thingsOrReason,createdAt:now.getTime(),...(current.principalTxId?{salaryPrincipalId:current.principalTxId}:{}),...(current.salarySource||source?{salarySource:current.type==='lent'?current.salarySource||'General':source||'General',salaryMovement:current.type==='lent'?'receive' as const:'repay' as const}:{})};
+      transactions.unshift(tx);
+      const status=settledAmount>=current.amount?'settled':'pending';
+      changed.set(current.id,{...current,status,settledAmount,settlementTxId:txId,settlementTxIds:[...new Set([...(current.settlementTxIds||(current.settlementTxId?[current.settlementTxId]:[])),txId])],settledAt:status==='settled'?now.toISOString():undefined});
+    }
+    validateSalaryChange(before,transactions);
+    this.workspace.persistStageRows(transactions,items.map(x=>changed.get(x.id)||x));this.workspace.markDraftChanged();
+    return [...changed.values()];
+  }
+
+  renamePerson(ids:string[],name:string,phone:string):void{
+    if(!this.workspace.isStageDraft())throw Error('Person editing requires the authenticated workspace.');
+    const clean=name.trim();if(!clean)throw Error('Name is required.');
+    const keys=new Set(ids),items=this.items();
+    if(items.filter(x=>keys.has(x.id)).length!==keys.size)throw Error('Records changed. Refresh and try again.');
+    this.workspace.persistStageRows(this.transactions(),items.map(x=>keys.has(x.id)?{...x,personName:clean,phone:phone.trim()||undefined}:x));this.workspace.markDraftChanged();
+  }
+
   private reopen(itemId: string): LendItem {
     const current = this.items().find((item) => item.id === itemId);
     if (!current) throw new Error('Lending record was not found.');
