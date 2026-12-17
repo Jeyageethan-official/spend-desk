@@ -72,11 +72,11 @@ let watchSequence=0;
 export type RemoteNotice='checking'|'current'|'changed'|'offline'|'unavailable';
 /** Events are invalidation hints only, never authoritative workspace payloads. */
 export function watchStageRemote(user:Owner,baseHash:string,notice:(state:RemoteNotice, snapshot?:{remote:CloudWorkspace|null;workspace:RuntimeWorkspace;hash:string})=>void){
-  const c=stageClient();let disposed=false,running=false,again=false;let timer:ReturnType<typeof setInterval>|undefined;
+  const c=stageClient();let disposed=false,running=false,again=false,subscribed=false,checked=false,lastChecked=0;let timer:ReturnType<typeof setInterval>|undefined;
   const report=(s:RemoteNotice,snapshot?:{remote:CloudWorkspace|null;workspace:RuntimeWorkspace;hash:string})=>{if(!disposed)notice(s,snapshot);};
   const check=async()=>{
     if(disposed)return;if(running){again=true;return;}if(!navigator.onLine){report('offline');return;}
-    running=true;report('checking');
+    running=true;if(!checked)report('checking');
     try{
       const first=await c.auth.getUser();if(first.error||first.data.user?.id!==user.id)throw Error('Account changed or unverified');
       const {data,error}=await c.from('user_workspaces').select('workspace').eq('user_id',user.id).maybeSingle();if(error)throw error;
@@ -84,18 +84,18 @@ export function watchStageRemote(user:Owner,baseHash:string,notice:(state:Remote
       const remote=(data?.workspace??null) as CloudWorkspace|null;const workspace=projectStageWorkspace(user,remote);
       const hash=await snapshotHash(remote);
       report(navigator.onLine?(hash===baseHash?'current':'changed'):'offline',navigator.onLine?{remote,workspace,hash}:undefined);
-    }catch{report(navigator.onLine?'unavailable':'offline');}finally{running=false;if(again&&!disposed){again=false;void check();}}
+    }catch{report(navigator.onLine?'unavailable':'offline');}finally{checked=true;lastChecked=Date.now();running=false;if(again&&!disposed){again=false;void check();}}
   };
   const channel=c.channel('stage-v204:'+user.id+':'+(++watchSequence))
     .on('postgres_changes',{event:'*',schema:'public',table:'user_workspaces',filter:'user_id=eq.'+user.id},()=>void check())
     .subscribe(status=>{
-      if(status==='SUBSCRIBED')void check();
+      subscribed=status==='SUBSCRIBED';if(subscribed)void check();
       // If the event stream drops, verify through the authenticated workspace read.
       if(!running&&(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'))void check();
     });
   const offline=()=>report('offline');const visible=()=>{if(document.visibilityState==='visible')void check();};
   window.addEventListener('online',check);window.addEventListener('offline',offline);document.addEventListener('visibilitychange',visible);
   // Reconcile missed events (including DELETE filter limitations) while visible.
-  timer=setInterval(visible,5000);void check();
+  timer=setInterval(()=>{if(Date.now()-lastChecked>=(subscribed?60000:10000))visible();},5000);void check();
   return ()=>{disposed=true;clearInterval(timer);window.removeEventListener('online',check);window.removeEventListener('offline',offline);document.removeEventListener('visibilitychange',visible);void c.removeChannel(channel);};
 }

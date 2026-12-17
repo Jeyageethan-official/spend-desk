@@ -50,7 +50,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify authentication routing and type safety
         run: |
-          node --import tsx --test tests/production-workspace-entry.test.ts tests/managed-sheets-access.test.ts tests/legacy-sheet-adoption.test.ts tests/qa-phase-2.test.ts tests/backup-schedule-regression.test.ts tests/qa-premium-sheets.test.ts tests/ledger-sync-delay.test.ts tests/manual-sheets-sync.test.ts
+          node --import tsx --test tests/production-workspace-entry.test.ts tests/managed-sheets-access.test.ts tests/legacy-sheet-adoption.test.ts tests/qa-phase-2.test.ts tests/backup-schedule-regression.test.ts tests/qa-premium-sheets.test.ts tests/ledger-sync-delay.test.ts tests/manual-sheets-sync.test.ts tests/remote-adoption.test.ts
           npm run lint
       - name: Build production workspace entry
         env:

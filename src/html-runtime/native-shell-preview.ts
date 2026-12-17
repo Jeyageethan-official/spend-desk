@@ -13,6 +13,7 @@ import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSig
 import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
 import { manualSheetsSync } from './stage-manual-sheets-sync';
+import { mayAdoptRemote } from './stage-remote-adoption';
 import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
 import { installNativeDataStates } from './native-data-states';
 import './dashboard-refinements.css';
@@ -650,7 +651,7 @@ async function start() {
       if(stageInvalidated)return;
       // Only adopt a verified remote snapshot if no local draft or write is outstanding.
       // A competing edit retains the journal and continues to require review.
-      const canAdopt=productionDelivery&&status==='changed'&&snapshot&&snapshot.remote&&stageRemoteBase&&workspaceSave&&journal&&!journal.hasDraft&&!journal.conflict&&!saveBusy&&!saveConflict&&!saveUncertain&&!signOutBusy&&navigator.onLine&&!document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])');
+      const canAdopt=productionDelivery&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&mayAdoptRemote({hasDraft:journal.hasDraft,conflict:journal.conflict||saveConflict,writing:saveBusy||saveUncertain||signOutBusy,online:navigator.onLine,editing:document.documentElement.classList.contains('sd-shell-modal-active')||!!document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')});
       if(canAdopt&&snapshot&&stageRemoteBase&&stageOwner){
         try{
           const nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,localStorage);
@@ -848,7 +849,7 @@ async function start() {
         bar.append(result);
       }
       addTool('Toggle Sheets auto-sync',async requested=>{
-        if(!productionDelivery)requireClean();
+        if(!productionDelivery)requireClean();else if(stageInvalidated||!navigator.onLine||signOutBusy)throw Error('Connection unavailable');
         const enabled=requested??!(await refreshDelivery()).sheets.auto;
         if(!productionDelivery)requireClean();
         const result=await sheetsInvoke('sheets_auto',{enabled});
