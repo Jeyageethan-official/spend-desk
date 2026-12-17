@@ -408,7 +408,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         const batch=await Promise.all(candidates.slice(i,i+4).map(async(file:any)=>{
           if(typeof file.id!=='string'||!/^[A-Za-z0-9_-]{15,256}$/.test(file.id)||typeof file.name!=='string'||typeof file.createdTime!=='string')return null;
           try{
-            const book=await googleJson('https://sheets.googleapis.com/v4/spreadsheets/'+file.id+'?fields='+encodeURIComponent('spreadsheetId,developerMetadata,sheets(properties(sheetId,title),developerMetadata)'),access);
+            const book=await googleJson('https://sheets.googleapis.com/v4/spreadsheets/'+file.id+'?fields='+encodeURIComponent('spreadsheetId,developerMetadata,sheets(properties(sheetId,title,hidden),developerMetadata)'),access);
             assertPremiumOwnership(book,file.id,await premiumIdentity(file.id));
             return {id:file.id,name:file.name,created:file.createdTime};
           }catch{return null;}

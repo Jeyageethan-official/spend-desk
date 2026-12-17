@@ -341,7 +341,7 @@ async function start() {
           }).catch(()=>undefined);
       }
     }
-    integrations.setVerifiedStatus({googleAccountEmail,sheetResourceId:productionDelivery&&state.sheets.url?new URL(state.sheets.url).pathname.split('/')[3]:undefined,sheetCanTrash:productionDelivery&&state.sheets.state==='ready'&&state.sheets.available,sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===verifiedHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
+    integrations.setVerifiedStatus({googleAccountEmail,googleConnectionRevision:revision,sheetResourceId:productionDelivery&&state.sheets.url?new URL(state.sheets.url).pathname.split('/')[3]:undefined,sheetCanTrash:productionDelivery&&state.sheets.state==='ready'&&state.sheets.available,sheetTitle:state.sheets.title,sheetAvailable:state.sheets.available,sheetHistory:state.sheets.history,backupVersions:state.drive.versions,reminders:state.telegram.reminders,reminderTime:state.telegram.time,reminderZone:state.telegram.zone,backupSuccess:state.telegram.backupSuccess,backupFailure:state.telegram.backupFailure,google:state.google==='connected',telegram:state.telegram.linked===true,sheetReady:state.sheets.configured===true,sheetAuto:state.sheets.auto===true,sheetSynced:typeof state.sheets.revision==='string'&&state.sheets.revision===verifiedHash,sheetConfirmedAt:state.sheets.confirmedAt??null,driveConfirmedAt:state.drive.confirmedAt??null,driveState:state.drive.state,sheetState:state.sheets.state,backup:state.drive.available===true&&state.drive.state==='ready',telegramAuto:state.telegram.auto===true,telegramAmounts:state.telegram.amounts===true,telegramLanguage:state.telegram.language==='தமிழ்'?'தமிழ்':'English'});
   };
   // Viewing an authenticated QA workspace must not imply a disconnected
   // provider merely because a different tab holds its exclusive draft lock.
@@ -1065,6 +1065,7 @@ async function start() {
       });
       if(showDiagnostics)bar.append(sheetLink);
       if(canUseSheets)void refreshDelivery().then(state=>{
+        if(productionDelivery&&state.google==='connected'&&window.__spendDeskIntegrationsC1?.snapshot().page==='selectSheet')void loadSheetCatalog();
         const url = new URL(location.href);
         const result = url.searchParams.get('google_sheets');
         if(!result||stageInvalidated)return;
