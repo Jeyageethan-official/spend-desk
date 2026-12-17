@@ -93,3 +93,6 @@ html body dialog.sd-contact-manage>h3{margin:0 0 6px!important}
 .sd-person-context-menu>button>svg{width:17px;height:17px;flex:none;color:#326b56}.sd-person-context-menu>button:hover,.sd-person-context-menu>button:focus-visible{background:#dce7df;outline:none}.sd-person-context-menu>button:last-child{border-top:1px solid #d4dfd7;border-radius:0 0 7px 7px}
 html.dark .sd-person-context-menu{background:#272c29;color:#e8eee9;border-color:#424b45;box-shadow:0 6px 22px #0005}html.dark .sd-person-context-menu>button>svg{color:#9ac4a9}html.dark .sd-person-context-menu>button:hover,html.dark .sd-person-context-menu>button:focus-visible{background:#38443c}html.dark .sd-person-context-menu>button:last-child{border-color:#424b45}
 @keyframes sd-person-menu-in{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){.sd-person-context-menu{animation:none}}
+
+/* Match the painted date control, retaining its existing position and palette. */
+#final6 .sd-person-date-actions>.sd-create-person-action{position:relative!important;top:var(--sd-person-date-offset,0px)!important;bottom:auto!important;margin-block:0!important;transform:none!important}
