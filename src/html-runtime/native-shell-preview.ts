@@ -287,7 +287,7 @@ async function start() {
       // Navigation does not grant write access; the stage action boundary below handles writes.
       roots.integrations.inert=false;roots.settings.inert=false;
       document.addEventListener('click',event=>{const t=event.target as Element;if(t.closest('#ns-route-host [data-pop="account"], #ns-route-host [data-pop="sync"]')){event.preventDefault();event.stopImmediatePropagation();}},true);
-    } else {engine.workspace.initializeReadOnly(loaded.user,loaded.workspace,loaded.remote);Object.values(roots).forEach(root=>root.inert=true);roots.settings.inert=false;roots.integrations.inert=false;}
+    } else {stageBaseHash=await snapshotHash(loaded.remote);engine.workspace.initializeReadOnly(loaded.user,loaded.workspace,loaded.remote);Object.values(roots).forEach(root=>root.inert=true);roots.settings.inert=false;roots.integrations.inert=false;}
     window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   } else if(new URLSearchParams(location.search).get('demo')==='1') {
     // Explicit demo always uses guest scope, even if the legacy app has a session.
@@ -691,13 +691,29 @@ async function start() {
       reviewedConflict=key;
       queueMicrotask(()=>{if(!stageInvalidated&&!discard.hidden&&!discard.disabled)discard.click();});
     };
+    // Only a genuinely open form in the visible route can defer a remote
+    // snapshot. The persistent shell also mounts hidden sheets for other routes.
+    const hasActiveEditor=()=>document.documentElement.classList.contains('sd-shell-modal-active')||
+      [...roots[active].querySelectorAll<HTMLElement>('[aria-modal="true"]:not([hidden])'),...document.querySelectorAll<HTMLElement>('body > dialog[open]')].some(node=>{
+        if(node.closest('#m15 .app:not(.open) .sheet'))return false;
+        const style=getComputedStyle(node);
+        return node.getClientRects().length>0&&style.display!=='none'&&style.visibility!=='hidden';
+      });
     const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,(status,snapshot)=>{
       if(stageInvalidated)return;
+      if(!draft){
+        if(status==='changed'&&snapshot&&stageOwner&&stageRemoteBase){
+          stageBaseHash=snapshot.hash;stageRemoteBase={...stageRemoteBase,remote:snapshot.remote,workspace:snapshot.workspace};
+          engine.workspace.initializeReadOnly(stageOwner,snapshot.workspace,snapshot.remote);
+          stageRemote='current';lastVerifiedAt=Date.now();renderStageNotice();startRemoteWatch();
+        }else{stageRemote=status;renderStageNotice();}
+        return;
+      }
       // Only adopt a verified remote snapshot if no local draft or write is outstanding.
       // A competing edit retains the journal and continues to require review.
       const local=engine.store.getState().workspace;
       const confirmedDraft=Boolean(status==='changed'&&snapshot?.remote&&local&&journal?.hasDraft&&saveUncertain&&!saveBusy&&!signOutBusy&&sameLedgerRows(local,snapshot.workspace));
-      const editing=document.documentElement.classList.contains('sd-shell-modal-active')||!!document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])');
+      const editing=hasActiveEditor();
       const canAdopt=workspaceAccess==='candidate'&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&(confirmedDraft?!editing:(!saveBusy&&!saveUncertain&&!signOutBusy&&navigator.onLine&&!editing));
       if(canAdopt&&snapshot&&stageRemoteBase&&stageOwner){
         try{
@@ -725,13 +741,12 @@ async function start() {
     let cleanRecoveryRequested=false;
     retryCleanRemote=()=>{
       if(!draft||stageInvalidated||(!remoteChanged&&!journal?.conflict)||saveBusy||saveUncertain||signOutBusy||!navigator.onLine){cleanRecoveryRequested=false;return;}
-      if(document.documentElement.classList.contains('sd-shell-modal-active')||document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')){cleanRecoveryRequested=false;return;}
+      if(hasActiveEditor()){cleanRecoveryRequested=false;return;}
       if(!cleanRecoveryRequested){cleanRecoveryRequested=true;startRemoteWatch();}
     };
-    if(draft){bar.append(cloudSave,exportButton,discard,recoveryExport,reload);engine.store.subscribe(renderStageNotice);
-      startRemoteWatch();
-      window.addEventListener('pagehide',()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();},{once:true});
-    }
+    if(draft){bar.append(cloudSave,exportButton,discard,recoveryExport,reload);engine.store.subscribe(renderStageNotice);}
+    startRemoteWatch();
+    window.addEventListener('pagehide',()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();},{once:true});
     const sheetsPreview=document.createElement('button');sheetsPreview.type='button';sheetsPreview.textContent='Sheets preview';
     sheetsPreview.addEventListener('click',()=>{
       if(stageInvalidated||!window.confirm('Download a local Sheets mapping preview containing financial records? No Google upload will occur.'))return;
