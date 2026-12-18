@@ -16,6 +16,7 @@ type SourceCategory = { id: string | number; name: string; type?: string; used?:
 type SourceSnapshot = { method?: VerifiedSignInMethod; dateFormat?: DateFormat; profileDraft?: {avatar:string|null;busy:boolean}; profile: { name: string; email: string; avatar: string | null }; appearance: 'System' | 'Light' | 'Dark'; currency: string; categories: SourceCategory[]; wallets?: SmartWallet[]; page: string; dialog?: string; filter?: string; selected?: string | number };
 type SettingsBridge = {
   root: HTMLElement;
+  showOverview:()=>void;
   snapshot: () => SourceSnapshot;
   setData: (data: Partial<SourceSnapshot>) => void;
   setDevice: (device: 'Desktop' | 'Tablet' | 'Mobile') => void;
