@@ -1599,9 +1599,11 @@ async function start() {
   let previousRender:ReturnType<typeof engine.store.getState>|undefined;
   const routeUpdates:Record<Route,()=>void>={dashboard:()=>dashboard.update(),records:()=>records.update(),analytics:()=>analytics.update(),lending:()=>lending.update(),settings:()=>settings.update(),integrations:()=>integrations.update()};
   const dirtyRoutes=new Set<Route>();
-  let projectionFrame=0;
-  refreshRouteProjection=route=>{if(dirtyRoutes.delete(route))routeUpdates[route]();};
+  let projectionFrame=0,projectionRetry=0;
+  refreshRouteProjection=route=>{if(!dirtyRoutes.has(route))return;if(roots[route].querySelector('[data-sd110-exit]')){if(!projectionRetry)projectionRetry=window.setTimeout(()=>{projectionRetry=0;scheduleProjection();},240);return;}dirtyRoutes.delete(route);routeUpdates[route]();};
   const scheduleProjection=()=>{if(!projectionFrame)projectionFrame=requestAnimationFrame(()=>{projectionFrame=0;if(stageInvalidated)return;refreshRouteProjection?.(active);syncHeaderMeta();});};
+  const onModalExitComplete=()=>{window.clearTimeout(projectionRetry);projectionRetry=0;scheduleProjection();};
+  document.addEventListener('sd-modal-exit-complete',onModalExitComplete);
   const updateAll = () => {
     const state=engine.store.getState(),previous=previousRender;
     previousRender=state;
@@ -1700,7 +1702,7 @@ async function start() {
     dockObserver.disconnect();
     window.removeEventListener('popstate', onPopState);
     registerPersistentShellNavigator(null);
-    unsubscribe();cancelAnimationFrame(projectionFrame);window.clearTimeout(routeMotionTimer);refreshRouteProjection=null;
+    unsubscribe();cancelAnimationFrame(projectionFrame);window.clearTimeout(projectionRetry);document.removeEventListener('sd-modal-exit-complete',onModalExitComplete);window.clearTimeout(routeMotionTimer);refreshRouteProjection=null;
     themeObserver.disconnect();
     modalObserver.disconnect();cancelAnimationFrame(modalFrame);document.removeEventListener('close',scheduleModalChrome,true);
     Object.values(roots).forEach(root => {
