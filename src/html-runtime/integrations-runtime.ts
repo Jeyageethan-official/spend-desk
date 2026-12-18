@@ -54,13 +54,15 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
   const abort = new AbortController();
 
   let verifiedStatus=disconnectedStatus;
+  let lastStatus='',lastTheme='',lastDevice='';
   const project = () => {
     const preference = readThemePreference();
     // Remote-service APIs are deliberately not called in local isolation.
-    if (options.stageMode) bridge.setVerifiedStatus(verifiedStatus);
-    else bridge.setStatus(localStatus());
-    bridge.setTheme(resolveTheme(preference) === 'dark' ? 'Dark' : 'Light');
-    bridge.setDevice(device());
+    const nextTheme=resolveTheme(preference)==='dark'?'Dark':'Light',nextDevice=device();
+    const status=JSON.stringify(options.stageMode?verifiedStatus:localStatus());
+    if(status!==lastStatus){lastStatus=status;if(options.stageMode)bridge.setVerifiedStatus(verifiedStatus);else bridge.setStatus(localStatus());}
+    if(nextTheme!==lastTheme){lastTheme=nextTheme;bridge.setTheme(nextTheme);}
+    if(nextDevice!==lastDevice){lastDevice=nextDevice;bridge.setDevice(nextDevice);}
   };
   const syncChrome = () => {
     if(options.stageMode)enhanceScheduleControls(root,()=>bridge.snapshot().scheduleDraft);
@@ -76,10 +78,11 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
   project(); syncChrome(); installSharedNativePrecision(root);
   const updateSchedulePreview=()=>{if(options.stageMode)enhanceScheduleControls(root,()=>bridge.snapshot().scheduleDraft);};
   root.addEventListener('change',updateSchedulePreview,{signal:abort.signal});root.addEventListener('input',updateSchedulePreview,{signal:abort.signal});
-  const observer = new MutationObserver(() => queueMicrotask(syncChrome)); observer.observe(root, { childList: true, subtree: true });
+  let chromeFrame=0;
+  const observer = new MutationObserver(() => {if(!chromeFrame)chromeFrame=requestAnimationFrame(()=>{chromeFrame=0;syncChrome();});}); observer.observe(root, { childList: true, subtree: true });
 
   let resizeTimer = 0;
-  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => { bridge.setDevice(device()); syncChrome(); }, 80); }, { signal: abort.signal });
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => { project(); syncChrome(); }, 80); }, { signal: abort.signal });
   root.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     const calendar = target.closest<HTMLElement>('[data-pop="calendar"]');
@@ -104,7 +107,7 @@ export async function mountIntegrationsRuntime(options: IntegrationsRuntimeOptio
   }, { capture: true, signal: abort.signal });
   document.addEventListener('click', event => { if (!root.contains(event.target as Node) && !(event.target as Element).closest('#native-shell')) closeSharedHeaderPopovers(root); }, { capture: true, signal: abort.signal });
   installContextualAddMenu({ root, trigger: () => root.querySelector<HTMLElement>('[data-pop="add"],[data-sd-integrations-add]'), items: transactionAddItems, onAction: action => { const next = action as 'cash-in' | 'expense' | 'bank-sms'; if (options.onContextualAdd) options.onContextualAdd(next); else openContextualTransactionAdd(next); } });
-  const dispose = () => { abort.abort(); observer.disconnect(); if (ownsEngine) void engine.dispose(); };
+  const dispose = () => { abort.abort(); observer.disconnect();cancelAnimationFrame(chromeFrame);clearTimeout(resizeTimer); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
   return { dispose, update: () => { project(); syncChrome(); }, setVerifiedStatus:status=>{const sameConnection=status.google&&status.googleConnectionRevision===verifiedStatus.googleConnectionRevision;verifiedStatus={...status,sessionBackup:verifiedStatus.sessionBackup,sheetCatalog:sameConnection?verifiedStatus.sheetCatalog:undefined,sheetCatalogLoading:sameConnection?verifiedStatus.sheetCatalogLoading:undefined,sheetCatalogLimited:sameConnection?verifiedStatus.sheetCatalogLimited:undefined,sheetCatalogError:sameConnection?verifiedStatus.sheetCatalogError:undefined};project();syncChrome();}, setGoogleAccountEmail:email=>{verifiedStatus={...verifiedStatus,googleAccountEmail:email};project();syncChrome();}, setSessionBackup:status=>{verifiedStatus={...verifiedStatus,sessionBackup:status};project();syncChrome();},setSheetCatalog:(files,loading,limited,error)=>{verifiedStatus={...verifiedStatus,sheetCatalog:files,sheetCatalogLoading:loading,sheetCatalogLimited:limited,sheetCatalogError:error};project();syncChrome();} };
