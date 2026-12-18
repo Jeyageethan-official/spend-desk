@@ -364,8 +364,8 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       if(!productionDelivery||!id||old.sheet_attached===false||! /^[A-Za-z0-9_-]{15,256}$/.test(id))return 'review';
       let claimed=false,phase='provider_check';
       try{
-        const connection=await googleConnection();if(connection?.status!=='connected')return 'review';
-        const access=await token(),endpoint='https://sheets.googleapis.com/v4/spreadsheets/'+id;
+        const access=await token();const connection=await googleConnection();if(connection?.status!=='connected')return 'review';
+        const endpoint='https://sheets.googleapis.com/v4/spreadsheets/'+id;
         const file=await googleJson('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,name,ownedByMe,trashed,mimeType',access);
         if(file.id!==id||file.ownedByMe!==true||file.trashed!==false||file.mimeType!=='application/vnd.google-apps.spreadsheet')return 'review';
         const book=await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access);
@@ -403,6 +403,8 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
           if(!Array.isArray(values.valueRanges)||values.valueRanges.length!==MIRROR_TABS.length||values.valueRanges.some((r:any)=>r.values?.some((row:any[])=>row.some(value=>value!==''&&value!==null))))throw Error('mirror_not_empty');
           phase='install';await googleJson(endpoint+':batchUpdate',access,'POST',{requests});
           phase='verify';if(assertPremiumOwnership(await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access),id,identity).version!==PREMIUM_TEMPLATE_VERSION)throw Error('premium_version_unconfirmed');
+          // A confirmed installation may be behind a concurrent cloud edit. The
+          // recorded revision remains the actual installed snapshot, never the latest guessed value.
         }
         await lockedGoogle(async c=>{
           await c.queryObject`update private.spenddesk_qa_delivery set state='ready',sheet_title=${typeof file.name==='string'?file.name:mirrorTitle},revision=${revision},confirmed_at=case when ${revision!==null} then now() else null end,updated_at=now() where user_id=${userId} and kind=${sheetsKind} and resource_id=${id} and state='busy'`;
