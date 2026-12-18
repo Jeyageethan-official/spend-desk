@@ -7,7 +7,7 @@ import { buildStageCandidate } from './stage-persistence';
 
 type Owner = Pick<User,'id'|'email'|'user_metadata'>;
 type Rows = Pick<RuntimeWorkspace,'transactions'|'lendItems'>;
-type Journal = { version:1; ownerId:string; baseHash:string; savedAt:number } & Rows;
+type Journal = { version:1; ownerId:string; baseHash:string; savedAt:number; baseRows?:Rows } & Rows;
 type StorageLike = Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 const canonical=(v:unknown):string=>Array.isArray(v)?'['+v.map(canonical).join(',')+']':v!==null&&typeof v==='object'?'{'+Object.entries(v).filter(([,x])=>x!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,x])=>JSON.stringify(k)+':'+canonical(x)).join(',')+'}':JSON.stringify(v)??'null';
 export async function snapshotHash(remote:CloudWorkspace|null):Promise<string>{
@@ -15,12 +15,38 @@ export async function snapshotHash(remote:CloudWorkspace|null):Promise<string>{
   return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
 }
 export const draftKey=(id:string)=>'spenddesk:v204:draft:'+id;
+const rowSignature=(rows:{id:string}[])=>canonical([...rows].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
+export const sameLedgerRows=(a:Rows,b:Rows)=>rowSignature(a.transactions)===rowSignature(b.transactions)&&rowSignature(a.lendItems)===rowSignature(b.lendItems);
+const ledgerRows=(w:Rows):Rows=>({transactions:w.transactions,lendItems:w.lendItems});
+/** Three-way merge by stable ID. A remote deletion is not a local edit, and
+ * conflicting changes to the same record are never guessed or overwritten. */
+export function mergeStageRows(base:Rows,local:Rows,remote:Rows):Rows|null{
+  const merge=<T extends {id:string}>(before:T[],draft:T[],cloud:T[]):T[]|null=>{
+    const b=new Map(before.map(x=>[x.id,x])),l=new Map(draft.map(x=>[x.id,x])),r=new Map(cloud.map(x=>[x.id,x]));
+    if(b.size!==before.length||l.size!==draft.length||r.size!==cloud.length)return null;
+    const ids=new Set([...r.keys(),...l.keys(),...b.keys()]);const out:T[]=[];
+    for(const id of ids){const original=b.get(id),left=l.get(id),right=r.get(id);
+      const localChanged=canonical(left)!==canonical(original),remoteChanged=canonical(right)!==canonical(original);
+      if(localChanged&&remoteChanged&&canonical(left)!==canonical(right))return null;
+      const value=localChanged?left:right;if(value)out.push(value);
+    }
+    return out;
+  };
+  const transactions=merge(base.transactions,local.transactions,remote.transactions),lendItems=merge(base.lendItems,local.lendItems,remote.lendItems);
+  return transactions&&lendItems?{transactions,lendItems}:null;
+}
+export const recoveryDraftPrefix=(id:string)=>draftKey(id)+':recovery:';
+export function latestRecoveryDraft(ownerId:string,storage:Storage):string|null{
+  const prefix=recoveryDraftPrefix(ownerId);const keys:string[]=[];
+  for(let i=0;i<storage.length;i++){const key=storage.key(i);if(key?.startsWith(prefix))keys.push(key);}
+  return keys.sort().at(-1)||null;
+}
 export class StageOfflineJournal {
   private raw:string|null;
   private record:Journal|null=null;
   private revision=0;
   readonly conflict:boolean;
-  constructor(private user:Owner,private base:CloudWorkspace|null,private baseHash:string,private storage:StorageLike){
+  constructor(private user:Owner,private base:CloudWorkspace|null,private baseHash:string,private storage:StorageLike,previous?:{hash:string;rows:Rows}){
     this.raw=storage.getItem(draftKey(user.id));
     if(this.raw!==null){
       const r=JSON.parse(this.raw) as Journal;
@@ -31,13 +57,27 @@ export class StageOfflineJournal {
       projectStageWorkspace(user,{...defaults,transactions:r.transactions,lendItems:r.lendItems,deletedTxIds:[],deletedLendIds:[]});
       if(new Set(r.transactions.map(t=>t.id)).size!==r.transactions.length||new Set(r.lendItems.map(l=>l.id)).size!==r.lendItems.length)throw Error('Duplicate IDs in local draft.');
     }
-    // A cloud save may have succeeded just before a reload. Only clear a
-    // stale journal when BOTH projected ledgers exactly match verified cloud.
-    // A genuinely different draft is never discarded or overwritten here.
+    // Reconcile equal ledgers regardless of array order. Otherwise replay only
+    // independent row changes against a known baseline; legacy drafts with
+    // no baseline stay intact for explicit recovery.
     if(this.record&&this.record.baseHash!==baseHash){
       const confirmed=projectStageWorkspace(user,base);
-      if(canonical(this.record.transactions)===canonical(confirmed.transactions)&&canonical(this.record.lendItems)===canonical(confirmed.lendItems)){
+      if(sameLedgerRows(this.record,confirmed)){
         this.check();this.storage.removeItem(draftKey(user.id));this.raw=null;this.record=null;
+      }else{
+        const baseline=this.record.baseRows??(previous?.hash===this.record.baseHash?previous.rows:undefined);
+        if(baseline&&Array.isArray(baseline.transactions)&&Array.isArray(baseline.lendItems)){
+          let merged:Rows|null=null;
+          try{
+            merged=mergeStageRows(baseline,this.record,confirmed);
+            if(merged)buildStageCandidate(user,base,{...confirmed,...merged},this.record.savedAt);
+          }catch{merged=null;}
+          if(merged){
+            this.check();
+            if(sameLedgerRows(merged,confirmed)){this.storage.removeItem(draftKey(user.id));this.raw=null;this.record=null;}
+            else{const next:Journal={...this.record,...merged,baseHash,baseRows:ledgerRows(confirmed)};const raw=JSON.stringify(next);this.storage.setItem(draftKey(user.id),raw);this.raw=raw;this.record=next;this.revision++;}
+          }
+        }
       }
     }
     this.conflict=!!this.record&&this.record.baseHash!==baseHash;
@@ -52,14 +92,15 @@ export class StageOfflineJournal {
     this.check();
     const candidate=buildStageCandidate(this.user,this.base,workspace,Date.now());
     const original=projectStageWorkspace(this.user,this.base);
-    if(canonical(workspace.transactions)===canonical(original.transactions)&&canonical(workspace.lendItems)===canonical(original.lendItems)){this.discard();return;}
+    if(sameLedgerRows(workspace,original)){this.discard();return;}
     // Keep only ledger rows, not the full cloud snapshot or integration credentials.
-    const record:Journal={version:1,ownerId:this.user.id,baseHash:this.baseHash,savedAt:Date.now(),transactions:workspace.transactions,lendItems:workspace.lendItems};
+    const record:Journal={version:1,ownerId:this.user.id,baseHash:this.baseHash,savedAt:Date.now(),baseRows:ledgerRows(original),transactions:workspace.transactions,lendItems:workspace.lendItems};
     // candidate validation above is intentional; do not store unrelated fields.
     void candidate;
     const raw=JSON.stringify(record);this.storage.setItem(draftKey(this.user.id),raw);this.raw=raw;this.record=JSON.parse(raw);this.revision++;
   }
   discard(){this.check();this.storage.removeItem(draftKey(this.user.id));this.raw=null;this.record=null;this.revision++;}
+  archive(){if(!this.record||!this.raw)throw Error('No local draft.');this.check();const key=recoveryDraftPrefix(this.user.id)+String(Date.now()).padStart(16,'0')+':'+crypto.randomUUID();this.storage.setItem(key,this.raw);if(this.storage.getItem(key)!==this.raw)throw Error('Unable to verify recovery copy.');this.discard();return key;}
   exportJson(){if(!this.record)throw Error('No local draft.');return JSON.stringify(this.record,null,2);}
 }
 /** Same-origin, same-account exclusive editor. No unsafe fallback if Web Locks is missing. */
