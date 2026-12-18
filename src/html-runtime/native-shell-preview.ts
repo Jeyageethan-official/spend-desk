@@ -420,7 +420,7 @@ async function start() {
   registerPersistentShellNavigator((page, addAction, integration) => {
     const fromSettings = active === 'settings' && page === 'integrations';
     setActive(page, true, fromSettings);
-    if(integration==='telegram'&&page==='integrations')window.__spendDeskIntegrationsC1?.showTelegram();
+    if(integration==='telegram'&&page==='integrations'){window.__spendDeskIntegrationsC1?.showTelegram();const url=new URL(location.href);url.searchParams.set('sub','telegram');history.replaceState({...history.state,sub:'telegram'},'',url);}
     if (addAction && (!stage || draft)) dashboard.openAddAction(addAction);
   });
 
@@ -828,16 +828,16 @@ async function start() {
       toolActions.set('Restore preview',restore);
       const sheetLink=document.createElement('a');sheetLink.hidden=true;sheetLink.target='_blank';sheetLink.rel='noopener noreferrer';sheetLink.textContent=managedSheets?'Open managed spreadsheet':'Open QA spreadsheet';sheetLink.style.cssText='grid-column:1/-1;padding:6px;color:var(--accent,var(--green));overflow-wrap:anywhere';
       const showSheetLink=(raw:unknown)=>{if(typeof raw!=='string')return;const url=new URL(raw),parts=url.pathname.split('/');if(url.origin==='https://docs.google.com'&&parts.length===5&&parts[1]==='spreadsheets'&&parts[2]==='d'&&/^[A-Za-z0-9_-]+$/.test(parts[3])&&parts[4]==='edit'){if(productionDelivery){url.search='';url.hash='gid=200';}sheetLink.href=url.href;sheetLink.hidden=false;}};
-      let statusRead:Promise<any>|null=null;
+      let statusSequence=0,passiveStatusBusy=false;
       const refreshDelivery=async()=>{
-        if(statusRead)return statusRead;
-        const work=(async()=>{const state=await sheetsInvoke('status');
+        const request=++statusSequence;const state=await sheetsInvoke('status');
+        if(request!==statusSequence||stageInvalidated)return state;
         deliveryNotice.textContent='Google: '+state.google+' · Sheets: '+(state.sheets.configured?'ready':'not set up')+' / '+state.sheets.state+' · Auto: '+(state.sheets.auto?'on':'off')+' · Telegram: '+(state.telegram.linked?'linked':'not linked')+' / '+state.telegram.state+' · Auto: '+(state.telegram.auto?'on':'off')+' · Drive: '+(state.drive.available?'backup available':'no backup')+' / '+state.drive.state;
         projectVerifiedIntegrations(state);
         if(state.google==='connected'&&state.sheets.url)showSheetLink(state.sheets.url);else sheetLink.hidden=true;
-        return state;})();statusRead=work;try{return await work;}finally{if(statusRead===work)statusRead=null;}
+        return state;
       };
-      if(canUseSheets){refreshIntegrationStatus=refreshDelivery;refreshRouteStatus=route=>{if(route==='integrations'||route==='settings'||route==='dashboard')void refreshDelivery().catch(()=>undefined);};}
+      if(canUseSheets){refreshIntegrationStatus=refreshDelivery;refreshRouteStatus=route=>{if(passiveStatusBusy||!['integrations','settings','dashboard'].includes(route))return;passiveStatusBusy=true;void refreshDelivery().catch(()=>undefined).finally(()=>{passiveStatusBusy=false;});};}
       const addTool=(label:string,work:(enabled?:boolean)=>Promise<string|void>,switchPreference=false)=>{
         const b=document.createElement('button');b.type='button';b.textContent=label;buttons.push(b);toolActions.set(label,b);if(showDiagnostics)bar.append(b);
         b.addEventListener('click',async()=>{
@@ -1342,7 +1342,7 @@ async function start() {
     suppressSubpageHistory = true;
     window.__spendDeskSettingsC1?.showOverview();
     subpageHistoryDepth.settings = 0;
-    lastSubpageTitle.settings = null;
+    lastSubpageTitle.settings = 'settings';
     queueMicrotask(() => { suppressSubpageHistory = false; });
   };
 
@@ -1350,16 +1350,17 @@ async function start() {
     const bridge=window.__spendDeskIntegrationsC1;if(!bridge)return;
     suppressSubpageHistory=true;
     if(destination==='sheets')bridge.showSheets();else bridge.showOverview();
-    subpageHistoryDepth.integrations=0;lastSubpageTitle.integrations=getRouteSubpageTitle('integrations');
+    subpageHistoryDepth.integrations=0;lastSubpageTitle.integrations=bridge.snapshot().page;
     queueMicrotask(()=>{suppressSubpageHistory=false;});
   };
 
   const syncSubpageObservation = (route: 'settings' | 'integrations') => {
-    const nextTitle = getRouteSubpageTitle(route);
+    const nextTitle=route==='settings'?window.__spendDeskSettingsC1?.snapshot().page??'settings':window.__spendDeskIntegrationsC1?.snapshot().page??'overview';
     const prevTitle = lastSubpageTitle[route];
     if (nextTitle !== prevTitle) {
       lastSubpageTitle[route] = nextTitle;
       if (!suppressSubpageHistory && route === active) {
+        resetInlineAction(roots[route]);
         if (nextTitle && roots[route].querySelector('.main > header .back')) {
           subpageHistoryDepth[route] += 1;
           const url = new URL(location.href);
@@ -1607,13 +1608,27 @@ async function start() {
   };
 
   const unsubscribe = engine.store.subscribe(updateAll);
-  const initialRoute=routeFromUrl();
-  setActive(initialRoute);
-  if(initialRoute==='integrations'){
-    const sub=new URL(location.href).searchParams.get('sub')||'';
-    if(/telegram/i.test(sub))window.__spendDeskIntegrationsC1?.showTelegram();
-    else if(/backup history/i.test(sub))window.__spendDeskIntegrationsC1?.showBackupHistory();
-    else if(!integrationsFromSettings)window.__spendDeskIntegrationsC1?.showSheets();
+  const restoreNativeLocation=(route:Route,sub:string|null)=>{
+    if(route!=='settings'&&route!=='integrations')return;
+    suppressSubpageHistory=true;resetInlineAction(roots[route]);
+    if(route==='settings'){
+      const key=sub&&/^[a-zA-Z]+$/.test(sub)?sub:'settings';
+      window.__spendDeskSettingsC1?.restorePage(key);
+      lastSubpageTitle.settings=window.__spendDeskSettingsC1?.snapshot().page??'settings';
+    }else{
+      const aliases:Record<string,string>={'Google Sheets':'sheets','Google Drive Backup':'drive','Spreadsheet settings':'sheetSettings','Select spreadsheet':'selectSheet','Sync history':'syncHistory','Backup history & restore':'history','Telegram alerts':'telegram','Integrations':integrationsFromSettings?'overview':'sheets'};
+      const key=sub?(aliases[sub]??sub):(integrationsFromSettings?'overview':'sheets');
+      window.__spendDeskIntegrationsC1?.restorePage(key);
+      lastSubpageTitle.integrations=window.__spendDeskIntegrationsC1?.snapshot().page??'overview';
+    }
+    queueMicrotask(()=>{suppressSubpageHistory=false;renderSubpageHeader();});
+  };
+  const initialRoute=routeFromUrl(),initialSub=new URL(location.href).searchParams.get('sub');
+  setActive(initialRoute);restoreNativeLocation(initialRoute,initialSub);
+  if(initialRoute==='integrations'||initialRoute==='settings'){
+    const key=lastSubpageTitle[initialRoute],url=new URL(location.href);
+    if(key)url.searchParams.set('sub',key);
+    history.replaceState({...history.state,route:initialRoute,sub:key},'',url);
   }
   const disposeDataStates=installNativeDataStates(engine,routeHost,stage);
   if(stageInvalidated)return;
@@ -1627,22 +1642,9 @@ async function start() {
     const state = event.state as { subDepth?: number; fromSettings?: boolean; scroll?: number } | null;
     const targetDepth = Number(state?.subDepth ?? 0);
     integrationsFromSettings = nextRoute === 'integrations' && Boolean(state?.fromSettings || new URL(location.href).searchParams.get('from') === 'settings');
-    if (nextRoute === active && (active === 'settings' || active === 'integrations')) {
-      const currentTitle = getRouteSubpageTitle(active);
-      if (currentTitle && targetDepth < subpageHistoryDepth[active]) {
-        subpageHistoryDepth[active] = Math.max(0, targetDepth);
-        suppressSubpageHistory = true;
-        roots[active].querySelector<HTMLElement>('.main > header .back')?.click();
-        queueMicrotask(() => {
-          suppressSubpageHistory = false;
-          lastSubpageTitle[active] = getRouteSubpageTitle(active);
-          renderSubpageHeader();
-        });
-        return;
-      }
-    }
-    setActive(nextRoute, false, integrationsFromSettings, Number(state?.scroll ?? 0));
-    if(nextRoute==='integrations'){const sub=new URL(location.href).searchParams.get('sub')||'';if(/telegram/i.test(sub))window.__spendDeskIntegrationsC1?.showTelegram();else if(/backup history/i.test(sub))window.__spendDeskIntegrationsC1?.showBackupHistory();else if(!integrationsFromSettings)window.__spendDeskIntegrationsC1?.showSheets();}
+    const sub=new URL(location.href).searchParams.get('sub');
+    setActive(nextRoute,false,integrationsFromSettings,Number(state?.scroll??0));
+    if(nextRoute==='settings'||nextRoute==='integrations'){subpageHistoryDepth[nextRoute]=targetDepth;restoreNativeLocation(nextRoute,sub);refreshRouteStatus?.(nextRoute);}
   };
   window.addEventListener('popstate', onPopState);
 
