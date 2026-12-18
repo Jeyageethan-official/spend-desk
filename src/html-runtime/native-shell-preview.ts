@@ -983,19 +983,26 @@ async function start() {
         }catch{if(!stageInvalidated&&request===catalogRequest&&connection===googleAccountRevision)integrations.setSheetCatalog([],false,false,true);}
       };
       let selectingSheet=false;
-      const selectCatalogSheet=async(id:string)=>{
+      const selectCatalogSheet=async(id:string,trigger:HTMLElement)=>{
         if(selectingSheet||qaToolsBusy||saveBusy||signOutBusy)return;
         selectingSheet=true;
+        const name=trigger.querySelector('h3')?.textContent?.trim()||'Spreadsheet';
+        const ui=inlineAction(roots.integrations,trigger,'Linking…',()=>window.__spendDeskIntegrationsC1?.snapshot().page??'');
+        const stillSelecting=()=>!stageInvalidated&&active==='integrations'&&window.__spendDeskIntegrationsC1?.snapshot().page==='selectSheet';
         try{
           requireClean();const state=await refreshDelivery();
           const expectedResource=state.sheets.url?new URL(state.sheets.url).pathname.split('/')[3]:null;
-          if(expectedResource===id&&state.sheets.configured){window.__spendDeskIntegrationsC1?.showSheets();return;}
-          requireClean();const result=await sheetsInvoke('sheets_select',{id,expectedResource});
-          if(result.selected!==true||result.id!==id)throw Error('Selection not confirmed');
-          await refreshDelivery();
-          window.__spendDeskIntegrationsC1?.showSheets();
-          try{await syncSheetsNow();feedback('Spreadsheet linked and synced.','success');}catch{feedback('Spreadsheet linked. Sync not confirmed.','warning');}
-        }catch{feedback('Spreadsheet selection not confirmed.','warning');}
+          if(expectedResource!==id||!state.sheets.configured){
+            requireClean();const result=await sheetsInvoke('sheets_select',{id,expectedResource});
+            if(result.selected!==true||result.id!==id)throw Error('Selection not confirmed');
+          }
+          const verified=await refreshDelivery();
+          if(stageInvalidated)return;
+          if(!verified.sheets.configured||!verified.sheets.url||new URL(verified.sheets.url).pathname.split('/')[3]!==id)throw Error('Selection not confirmed');
+          ui.cancel();if(stillSelecting())window.__spendDeskIntegrationsC1?.showSheets();
+          feedback(name+' linked successfully.','success');
+          try{await syncSheetsNow();}catch{if(!stageInvalidated)feedback(name+' linked. Sync not confirmed.','warning');}
+        }catch{if(!stageInvalidated){ui.finish('Link not confirmed. Tap to retry.','error');if(!stillSelecting())feedback('Spreadsheet selection not confirmed.','warning');}}
         finally{selectingSheet=false;}
       };
       addTool('Unlink managed spreadsheet',async()=>setSheetAttachment(false));
@@ -1220,7 +1227,7 @@ async function start() {
             createSheet:createSheetLabel, sync:'Sync Sheets now',
           };
           if(productionDelivery&&action==='go:selectSheet'){stop(event);window.__spendDeskIntegrationsC1?.showSheetSelection();void loadSheetCatalog();return;}
-          if(productionDelivery&&b.dataset.file){stop(event);void selectCatalogSheet(b.dataset.file);return;}
+          if(productionDelivery&&b.dataset.file){stop(event);void selectCatalogSheet(b.dataset.file,b);return;}
           if(b.dataset.file==='1'){stop(event);openTool('Link managed spreadsheet',b);return;}
           if(b.dataset.toggle==='auto'){stop(event);openTool('Toggle Sheets auto-sync',b);return;}
           if(action==='renameSheet'||action==='cancelDialog')return;
