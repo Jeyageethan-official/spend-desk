@@ -17,6 +17,7 @@ type SourceSnapshot = { method?: VerifiedSignInMethod; dateFormat?: DateFormat; 
 type SettingsBridge = {
   root: HTMLElement;
   showOverview:()=>void;
+  restorePage:(key:string)=>void;
   snapshot: () => SourceSnapshot;
   setData: (data: Partial<SourceSnapshot>) => void;
   setDevice: (device: 'Desktop' | 'Tablet' | 'Mobile') => void;
