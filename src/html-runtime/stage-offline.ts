@@ -46,6 +46,7 @@ export class StageOfflineJournal {
   private record:Journal|null=null;
   private revision=0;
   readonly conflict:boolean;
+  readonly legacyConflict:boolean;
   constructor(private user:Owner,private base:CloudWorkspace|null,private baseHash:string,private storage:StorageLike,previous?:{hash:string;rows:Rows}){
     this.raw=storage.getItem(draftKey(user.id));
     if(this.raw!==null){
@@ -81,6 +82,7 @@ export class StageOfflineJournal {
       }
     }
     this.conflict=!!this.record&&this.record.baseHash!==baseHash;
+    this.legacyConflict=this.conflict&&!this.record?.baseRows&&previous?.hash!==this.record?.baseHash;
     if(this.record&&!this.conflict)buildStageCandidate(user,base,this.restore(projectStageWorkspace(user,base)),this.record.savedAt);
   }
   get hasDraft(){return this.record!==null;}
@@ -101,6 +103,13 @@ export class StageOfflineJournal {
   }
   discard(){this.check();this.storage.removeItem(draftKey(this.user.id));this.raw=null;this.record=null;this.revision++;}
   archive(){if(!this.record||!this.raw)throw Error('No local draft.');this.check();const key=recoveryDraftPrefix(this.user.id)+String(Date.now()).padStart(16,'0')+':'+crypto.randomUUID();this.storage.setItem(key,this.raw);if(this.storage.getItem(key)!==this.raw)throw Error('Unable to verify recovery copy.');this.discard();return key;}
+  /** Old journals lack a verified ancestor. Preserve their exact bytes before
+   * reopening the verified cloud; never infer deletions from an unknown base. */
+  recoverLegacyConflict():StageOfflineJournal{
+    if(!this.legacyConflict)return this;
+    this.archive();
+    return new StageOfflineJournal(this.user,this.base,this.baseHash,this.storage);
+  }
   exportJson(){if(!this.record)throw Error('No local draft.');return JSON.stringify(this.record,null,2);}
 }
 /** Same-origin, same-account exclusive editor. No unsafe fallback if Web Locks is missing. */
