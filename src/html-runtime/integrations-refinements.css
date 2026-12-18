@@ -14,3 +14,7 @@
 
 /* Linked state is explicit; the row order is based on creation date. */
 #ns-integrations .sd-sheet-choice .grow{min-width:0}#ns-integrations .sd-sheet-choice h3{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ns-integrations .sd-sheet-linked{flex:none;font-size:11px;font-weight:600;padding:4px 9px;border-radius:6px;color:var(--green,#285C49);background:var(--soft,#D4E1D8);white-space:nowrap}
+
+/* Account disconnect is a separate destructive card, not attached to history. */
+#sdc1 .i6-service .sd-google-disconnect-group{margin-top:16px!important;display:block}
+#sdc1 .sd-google-disconnect-group>.group{margin:0!important}
