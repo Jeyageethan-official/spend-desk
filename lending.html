@@ -40,7 +40,7 @@ html,body{width:100%;height:100%;min-height:100dvh;margin:0!important;padding:0!
   <script type="module" crossorigin src="./assets/stage-confirmation-B0yjEW6c.js"></script>
   <script type="module" crossorigin src="./assets/final-native-polish-Cbct4Jcb.js"></script>
   <script type="module" crossorigin src="./assets/application-engine-BGsOjPT9.js"></script>
-  <script type="module" crossorigin src="./assets/lending-runtime-DVsFszBJ.js"></script>
+  <script type="module" crossorigin src="./assets/lending-runtime-DM3QWtRm.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/lending-runtime-DcSmo1oZ.css">
   <link rel="stylesheet" crossorigin href="./assets/shared-native-ui-B51FUQag.css">
   <link rel="stylesheet" crossorigin href="./assets/shared-contextual-add-B6PnYn94.css">
@@ -91,7 +91,7 @@ function openCalendar(){draftFrom=customFrom;draftTo=customTo;calYear=customFrom
 function closeCalendar(){r.querySelector('#f6layer').innerHTML=''}
 function openSheet(){r.querySelector('.main').inert=true;r.querySelector('#f6layer').innerHTML=`<div class="overlay" data-backdrop="1"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Lending record">${device==='Mobile'?'<div class="handle"></div>':''}<div id="f6body">${body()}</div></section>`}
 function switchView(v){modal=v;let b=r.querySelector('#f6body');if(!b){openSheet();return}b.innerHTML=body();b.classList.remove('cross');void b.offsetWidth;b.classList.add('cross');r.querySelector('.sheet').scrollTop=0}
-function closeSheet(){modal=null;drag=null;r.querySelector('#f6layer').innerHTML='';r.querySelector('.main').inert=false;refresh()}
+function closeSheet(refreshContent=true){modal=null;drag=null;r.querySelector('#f6layer').innerHTML='';r.querySelector('.main').inert=false;if(refreshContent)refresh()}
 function notify(s){clearTimeout(timer);r.querySelector('.toast')?.remove();let t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.textContent=s;r.querySelector('.app').append(t);timer=setTimeout(()=>t.remove(),2200)}
 r.addEventListener('click',e=>{let b=e.target.closest('button');if(!b){if(e.target.dataset.calbackdrop)closeCalendar();else if(e.target.dataset.backdrop)closeSheet();else if(menu&&!e.target.closest('.tools')){menu='';refresh()}return}if(b.type==='submit'&&b.closest('form'))return;let d=b.dataset,x=current(),focus=false;
 if(d.device){device=d.device;shell();return}if(d.theme){theme=d.theme;r.querySelector('.app').classList.toggle('dark',theme==='Dark');r.querySelectorAll('[data-theme]').forEach(a=>a.classList.toggle('on',a.dataset.theme===theme));return}
@@ -110,7 +110,7 @@ r.addEventListener('pointermove',e=>{if(drag===null)return;let s=r.querySelector
 r.addEventListener('pointerup',e=>{if(drag===null)return;let distance=e.clientY-drag;drag=null;if(distance>80){let s=r.querySelector('.sheet');s.style.transition='transform .22s ease';s.style.transform='translateY(100%)';setTimeout(()=>{if(r.querySelector('.sheet')===s)closeSheet()},220)}else{let s=r.querySelector('.sheet');if(s){s.style.transition='transform .22s ease';s.style.transform='translateY(0)'}}});
 r.addEventListener('pointercancel',()=>{drag=null;let s=r.querySelector('.sheet');if(s)s.style.transform='translateY(0)'});
 r.addEventListener('keydown',e=>{if(e.key==='Escape'){if(modal==='sms'||modal==='confirm')switchView('detail');else if(modal)closeSheet();else if(menu){menu='';refresh()}}});
-shell();window.__spendDeskLendingL7={root:r,getRows:()=>data.map(x=>({...x})),setData:(next,nextWallet)=>{data=next.map(x=>({...x}));wallet=nextWallet;if(selected!=null&&!data.some(item=>item.id===selected)){selected=null;modal=null;r.querySelector('#f6layer').innerHTML='';r.querySelector('.main').inert=false}refresh()},getDateRange:()=>({start:customFrom,end:customTo}),setDateRange:next=>{customFrom=next.start;customTo=next.end;from=next.start;to=next.end;period='Custom date range';refresh()},getSelected:()=>selected,closeSheet:()=>closeSheet(),toast:notify,setDevice:next=>{device=next;shell()},setTheme:next=>{theme=next;shell()}};
+shell();window.__spendDeskLendingL7={root:r,getRows:()=>data.map(x=>({...x})),setData:(next,nextWallet)=>{data=next.map(x=>({...x}));wallet=nextWallet;if(selected!=null&&!data.some(item=>item.id===selected)){selected=null;modal=null;r.querySelector('#f6layer').innerHTML='';r.querySelector('.main').inert=false}refresh()},getDateRange:()=>({start:customFrom,end:customTo}),setDateRange:next=>{customFrom=next.start;customTo=next.end;from=next.start;to=next.end;period='Custom date range';refresh()},getSelected:()=>selected,closeSheet:(defer=false)=>closeSheet(!defer),toast:notify,setDevice:next=>{device=next;shell()},setTheme:next=>{theme=next;shell()}};
 })();
 </script>
 </body>
