@@ -1,4 +1,5 @@
 import { workspaceDate } from './selected-workspace-date';
+import { confirmStageAction } from './stage-confirmation';
 import { enabled as salaryEnabled, makeSource, readSource } from './salary-ui';
 import { canUndoLocally, deleteLendingWithUndo } from './undo-delete';
 import { hasChangedFields } from './final-native-polish';
@@ -234,17 +235,42 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const peopleKey=()=> 'spenddesk:persons:'+engine.workspace.getScope();
   const savedPeople=():SavedPerson[]=>{try{const value=JSON.parse(localStorage.getItem(peopleKey())||'[]');return Array.isArray(value)?value.filter(p=>typeof p?.name==='string'&&typeof p?.phone==='string'):[];}catch{return [];}};
   const personKey=(p:SavedPerson)=>p.name.trim().toLocaleLowerCase()+'|'+p.phone.trim();
-  const allPeople=()=>[...new Map([...savedPeople(),...bridge.getRows().map(r=>({name:r.name,phone:r.phone}))].filter(p=>p.name.trim()).map(p=>[personKey(p),p])).values()];
+  const personRecords=(person:SavedPerson)=>(engine.store.getState().workspace?.lendItems||[]).filter(x=>personKey({name:x.personName,phone:x.phone||''})===personKey(person));
+  const allPeople=()=>[...new Map([...savedPeople(),...(engine.store.getState().workspace?.lendItems||[]).map(r=>({name:r.personName,phone:r.phone||''}))].filter(p=>p.name.trim()).map(p=>[personKey(p),p])).values()];
+  const deleteSavedPerson=async(person:SavedPerson,after:()=>void)=>{
+    const scope=engine.workspace.getScope();
+    if(personRecords(person).length){notify('This person has linked records. Financial history is protected.',false);return;}
+    if(!await confirmStageAction({title:'Delete person?',message:'Remove this saved person? Your financial records will not be deleted.',confirmLabel:'Delete person',destructive:true}))return;
+    if(scope!==engine.workspace.getScope())return;
+    try{engine.workspace.assertWritable();if(personRecords(person).length)throw Error('This person has linked records. Financial history is protected.');
+      localStorage.setItem(peopleKey(),JSON.stringify(savedPeople().filter(p=>personKey(p)!==personKey(person))));after();notify('Person deleted');
+    }catch(e){notify(e instanceof Error?e.message:'Unable to delete person',false);}
+  };
+  const showSavedPeople=()=>{
+    if(document.querySelector('.sd-saved-people[open]'))return;
+    const scope=engine.workspace.getScope(),dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-saved-people';dialog.setAttribute('aria-label','Saved people');
+    const title=document.createElement('h3');title.textContent='Saved people';const list=document.createElement('div');list.className='sd-saved-people-list';
+    const done=document.createElement('button');done.type='button';done.textContent='Done';done.className='is-primary';
+    const close=()=>{dialog.close();dialog.remove();};
+    const render=()=>{list.replaceChildren();for(const person of savedPeople()){
+      const row=document.createElement('div');row.className='sd-saved-person-row';const name=document.createElement('span');name.textContent=person.name+(person.phone?' · '+person.phone:'');
+      const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.onclick=()=>{if(scope!==engine.workspace.getScope())return;close();createPerson(person);};
+      const remove=document.createElement('button');remove.type='button';remove.textContent='Delete';remove.className='sd-saved-person-delete';remove.disabled=personRecords(person).length>0;remove.title=remove.disabled?'Linked financial records are protected':'Delete saved person';remove.onclick=()=>{if(scope===engine.workspace.getScope())void deleteSavedPerson(person,render);};
+      row.append(name,edit,remove);list.append(row);
+    }if(!list.childElementCount){const empty=document.createElement('p');empty.textContent='No saved people';list.append(empty);}};
+    done.onclick=close;dialog.addEventListener('cancel',e=>{e.preventDefault();close();});dialog.append(title,list,done);render();document.body.append(dialog);dialog.showModal();
+  };
   const createPerson=(existing?:SavedPerson)=>{
     if(engine.workspace.isStageWorkspace()&&!engine.workspace.isStageDraft())return;
     if(document.querySelector('.sd-create-person[open]'))return;
     const scope=engine.workspace.getScope();
     const dialog=document.createElement('dialog');dialog.className='sd-p2-confirm sd-create-person sd-sheet-name';dialog.setAttribute('aria-labelledby','sd-create-person-title');
     dialog.innerHTML='<form><h3 id="sd-create-person-title">Create person</h3><label>Name<input name="personName" required maxlength="100" autocomplete="name"></label><label>Phone (optional)<input name="personPhone" type="tel" maxlength="40" autocomplete="tel"></label><div class="sd-p2-confirm-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="is-primary">Save person</button></div></form>';
+    if(!existing){const manage=document.createElement('button');manage.type='button';manage.className='sd-manage-saved-people';manage.textContent='Manage saved people';manage.onclick=()=>{dialog.close();dialog.remove();showSavedPeople();};dialog.querySelector('.sd-p2-confirm-actions')?.before(manage);}
     if(existing){dialog.querySelector('h3')!.textContent='Edit person';dialog.querySelector<HTMLInputElement>('[name=personName]')!.value=existing.name;dialog.querySelector<HTMLInputElement>('[name=personPhone]')!.value=existing.phone;dialog.querySelector<HTMLButtonElement>('[type=submit]')!.textContent='Save changes';}
     document.body.append(dialog);const close=()=>{finishModalExit(dialog,()=>{dialog.close();dialog.remove();});};
     dialog.querySelector('[data-cancel]')?.addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
-    dialog.querySelector('form')!.addEventListener('submit',e=>{e.preventDefault();if(scope!==engine.workspace.getScope()){close();return;}const f=new FormData(dialog.querySelector('form')!);const person={name:String(f.get('personName')||'').trim(),phone:String(f.get('personPhone')||'').trim()};if(!person.name)return;if(allPeople().some(p=>personKey(p)===personKey(person)&&(!existing||personKey(existing)!==personKey(p)))){notify('Person already exists',false);return;}try{if(existing){const ids=(engine.store.getState().workspace?.lendItems||[]).filter(x=>personKey({name:x.personName,phone:x.phone||''})===personKey(existing)).map(x=>x.id);if(ids.length)engine.lending.renamePerson(ids,person.name,person.phone);}localStorage.setItem(peopleKey(),JSON.stringify([...savedPeople().filter(p=>!existing||personKey(p)!==personKey(existing)),person]));close();sync();notify(existing?'Person updated':'Person saved');}catch(error){notify(error instanceof Error?error.message:'Unable to save person',false);}});
+    dialog.querySelector('form')!.addEventListener('submit',e=>{e.preventDefault();if(scope!==engine.workspace.getScope()){close();return;}const f=new FormData(dialog.querySelector('form')!);const person={name:String(f.get('personName')||'').trim(),phone:String(f.get('personPhone')||'').trim()};if(!person.name)return;if(allPeople().some(p=>personKey(p)===personKey(person)&&(!existing||personKey(existing)!==personKey(p)))){notify('Person already exists',false);return;}try{engine.workspace.assertWritable();if(existing){const ids=(engine.store.getState().workspace?.lendItems||[]).filter(x=>personKey({name:x.personName,phone:x.phone||''})===personKey(existing)).map(x=>x.id);if(ids.length)engine.lending.renamePerson(ids,person.name,person.phone);}localStorage.setItem(peopleKey(),JSON.stringify([...savedPeople().filter(p=>!existing||personKey(p)!==personKey(existing)),person]));close();sync();notify(existing?'Person updated':'Person saved');}catch(error){notify(error instanceof Error?error.message:'Unable to save person',false);}});
     try{dialog.showModal();}catch{dialog.remove();}
   };
   const batchPayment=(ids:string[],type:LendItem['type'])=>{
@@ -276,7 +302,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     const add=(label:string,icon:string,action:()=>void)=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');b.tabIndex=-1;const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');svg.innerHTML=icons[icon];const labelNode=document.createElement('span');labelNode.textContent=label;b.append(svg,labelNode);b.onclick=()=>{closePersonMenu(true);action();};menu.append(b);};
     add('Edit person','edit',()=>createPerson(person));
     for(const type of ['lent','borrowed'] as const){const pending=items.filter(x=>x.status==='pending'&&x.type===type);if(pending.length)add(type==='lent'?'Receive payment':'Make repayment',type==='lent'?'receive':'repay',()=>batchPayment(pending.map(x=>x.id),type));}
-    add('Select records','select',()=>{selectionMode=true;selectedSourceIds.clear();visibleIds.forEach(x=>selectedSourceIds.add(x));renderBulkSelection();});
+    if(visibleIds.length)add('Select records','select',()=>{selectionMode=true;selectedSourceIds.clear();visibleIds.forEach(x=>selectedSourceIds.add(x));renderBulkSelection();});
     document.body.append(menu);personMenu=menu;personMenuAnchor=anchor;personMenuAbort=new AbortController();const signal=personMenuAbort.signal;
     anchor.setAttribute('aria-expanded','true');
     const rect=anchor.getBoundingClientRect(),width=menu.offsetWidth,height=menu.offsetHeight;
@@ -488,6 +514,20 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   // post-render observer as a visible shell correction.
   // Unified contact ledger: keep original record IDs and source actions intact.
   const openContacts=new Set<string>();
+  const contactAnimations=new WeakMap<HTMLDetailsElement,Animation>();
+  const toggleContact=(wrap:HTMLDetailsElement,opening:boolean)=>{
+    const reveal=wrap.querySelector<HTMLElement>(':scope > .sd-contact-reveal');if(!reveal)return;
+    const from=wrap.open?reveal.getBoundingClientRect().height:0;
+    contactAnimations.get(wrap)?.cancel();contactAnimations.delete(wrap);
+    if(opening)wrap.open=true;
+    wrap.dataset.contactOpening=String(opening);
+    if(!opening&&personMenuAnchor&&wrap.contains(personMenuAnchor))closePersonMenu();
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches||typeof reveal.animate!=='function'){wrap.open=opening;delete wrap.dataset.contactOpening;return;}
+    const to=opening?reveal.scrollHeight:0;
+    const animation=reveal.animate([{height:from+'px',opacity:from?1:0},{height:to+'px',opacity:opening?1:0}],{duration:180,easing:'cubic-bezier(.22,1,.36,1)',fill:'both'});
+    contactAnimations.set(wrap,animation);
+    animation.finished.then(()=>{if(contactAnimations.get(wrap)!==animation)return;wrap.open=opening;delete wrap.dataset.contactOpening;contactAnimations.delete(wrap);animation.cancel();},()=>{});
+  };
   const decorateGroups=()=>{
     const list=root.querySelector<HTMLElement>('#f6list');if(!list)return;
     const entries=[...list.querySelectorAll<HTMLButtonElement>('.entry[data-record]')];if(!entries.length)return;
@@ -503,8 +543,14 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     for(const [k,items] of groups){
       const first=data.get(Number(items[0].dataset.record))!;
       const wrap=document.createElement('details');wrap.className='sd-person-group sd-unified-contact';wrap.dataset.person=k;wrap.open=selectionMode||openContacts.has(k);
-      wrap.addEventListener('toggle',()=>{if(!wrap.isConnected||selectionMode)return;if(!wrap.open&&personMenuAnchor&&wrap.contains(personMenuAnchor))closePersonMenu();if(wrap.open){openContacts.clear();openContacts.add(k);list.querySelectorAll<HTMLDetailsElement>('details.sd-unified-contact[open]').forEach(other=>{if(other!==wrap)other.open=false;});}else openContacts.delete(k);});
+
       const summary=document.createElement('summary');
+      summary.addEventListener('click',event=>{
+        if(selectionMode)return;event.preventDefault();
+        const opening=wrap.dataset.contactOpening==='false'||(!wrap.open&&wrap.dataset.contactOpening!=='true');
+        if(opening){openContacts.clear();openContacts.add(k);list.querySelectorAll<HTMLDetailsElement>('details.sd-unified-contact[open]').forEach(other=>{if(other!==wrap&&other.dataset.contactOpening!=='false')toggleContact(other,false);});}else openContacts.delete(k);
+        toggleContact(wrap,opening);
+      });
       const avatar=node('span','sd-contact-avatar',(first.name.trim()[0]||'?').toUpperCase());
       const copy=node('span','sd-person-copy');copy.append(node('b','',first.name||'Unnamed'),node('small','',items.length+' records'));
       const totals=node('span','sd-contact-totals');
@@ -525,7 +571,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
       const actions=node('div','sd-contact-actions');
       for(const kind of ['Lent','Borrowed']){const b=document.createElement('button');b.type='button';b.textContent=kind==='Lent'?'+ Lend':'+ Borrow';b.dataset.kind=kind;b.addEventListener('click',()=>{const choose=root.querySelector<HTMLElement>('button[data-act="choose"]');if(!choose)return;choose.dataset.sdB2Bypass='true';choose.click();root.querySelector<HTMLElement>('[data-form="'+kind+'"]')?.click();const form=root.querySelector<HTMLFormElement>('#f6form');const name=form?.querySelector<HTMLInputElement>('[name=name]'),phone=form?.querySelector<HTMLInputElement>('[name=phone]');if(name)name.value=first.name;if(phone)phone.value=first.phone;});actions.append(b);}
       const manage=document.createElement('button');manage.type='button';manage.className='sd-contact-more';manage.setAttribute('aria-label','Manage '+first.name);manage.textContent='⋯';manage.setAttribute('aria-haspopup','menu');manage.setAttribute('aria-expanded','false');manage.addEventListener('click',e=>{e.stopPropagation();managePerson({name:first.name,phone:first.phone},items.map(e=>Number(e.dataset.record)),manage);});actions.append(manage);
-      body.append(actions);wrap.append(body);frag.append(wrap);
+      body.append(actions);const reveal=node('div','sd-contact-reveal');reveal.append(body);wrap.append(reveal);frag.append(wrap);
     }
     closePersonMenu();list.replaceChildren(frag);
   };
