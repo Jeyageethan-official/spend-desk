@@ -64,6 +64,7 @@ let active: Route = 'dashboard';
 let lastNonSettingsRoute: Route = 'dashboard';
 let syncShellSubpage: (() => void) | null = null;
 let resetSettingsSubpages: (() => void) | null = null;
+let resetIntegrationSubpages: ((destination: 'overview'|'sheets') => void) | null = null;
 let syncShellModalChrome: (() => void) | null = null;
 let resetRouteTransient: ((route: Route) => void) | null = null;
 let closeStageSyncPopover: (() => void) | null = null;
@@ -170,9 +171,8 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
     if (active !== 'settings' && !(active === 'integrations' && integrationsFromSettings)) {
       lastNonSettingsRoute = active;
     }
-    if (active === 'settings' && !(next === 'integrations' && fromSettings)) {
-      resetSettingsSubpages?.();
-    }
+    if (active === 'settings' && !(next === 'integrations' && fromSettings)) resetSettingsSubpages?.();
+    if (active === 'integrations') resetIntegrationSubpages?.('overview');
   }
   if (next === 'integrations') {
     if (push) integrationsFromSettings = fromSettings;
@@ -184,6 +184,8 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
     root.classList.toggle('ns-from-settings', route === 'integrations' && next === 'integrations' && integrationsFromSettings);
   });
   active = next;
+  if(push&&next==='settings'&&!fromSettings)resetSettingsSubpages?.();
+  if(push&&next==='integrations')resetIntegrationSubpages?.(fromSettings?'overview':'sheets');
   syncShellModalChrome?.();
   const activePage = navLabelByRoute[next];
   document.querySelectorAll<HTMLElement>('#native-shell [data-page]').forEach(node => {
@@ -402,7 +404,7 @@ async function start() {
   registerPersistentShellNavigator((page, addAction, integration) => {
     const fromSettings = active === 'settings' && page === 'integrations';
     setActive(page, true, fromSettings);
-    if(integration==='telegram'&&page==='integrations'){queueMicrotask(()=>{const root=roots.integrations;const back=root.querySelector<HTMLElement>('.main > header .back');if(back)back.click();const entry=[...root.querySelectorAll<HTMLElement>('button.entry,[data-act]')].find(el=>/^Telegram(?:\s|$)/i.test((el.textContent||'').trim()));entry?.click();});}
+    if(integration==='telegram'&&page==='integrations')window.__spendDeskIntegrationsC1?.showTelegram();
     if (addAction && (!stage || draft)) dashboard.openAddAction(addAction);
   });
 
@@ -970,7 +972,7 @@ async function start() {
       if(productionDelivery)addTool('Delete spreadsheet',async()=>{
         requireClean();const state=await refreshDelivery();if(!state.sheets.url)throw Error('No spreadsheet selected');
         const expectedResource=new URL(state.sheets.url).pathname.split('/')[3];
-        if(!await confirmStageAction({title:'Delete spreadsheet?',message:'Move this spreadsheet to Google Drive Trash. Your SpendDesk records stay safe.',confirmLabel:'Move to trash',destructive:true}))return;
+        if(!await confirmStageAction({title:'Move to trash?',message:'This spreadsheet will move to Google Drive Trash. Your SpendDesk records stay safe.',confirmLabel:'Move to trash',destructive:true}))return;
         requireClean();const result=await sheetsInvoke('sheets_trash',{expectedResource,confirm:true});
         if(result.trashed!==true)throw Error('Trash not confirmed');await refreshDelivery();return 'Spreadsheet moved to trash.';
       });
@@ -1061,6 +1063,7 @@ async function start() {
         const result=await deliveryInvoke('drive_trash',{version,confirm:true});
         if(result.trashed!==true||result.version!==version)throw Error('Trash not confirmed');
         await refreshDelivery();
+        window.__spendDeskIntegrationsC1?.showBackupHistory();
         return 'Backup moved to trash.';
       });
       addTool('Restore Drive backup',async()=>{requireClean();const hash=stageBaseHash!;const version=window.__spendDeskIntegrationsC1?.snapshot().selectedVersion;const d=await deliveryInvoke('drive_download',version?{version}:{});if(typeof d.backup!=='string')throw Error('Backup unavailable');return await restoreProtected(d.backup,hash);});
@@ -1315,6 +1318,14 @@ async function start() {
     subpageHistoryDepth.settings = 0;
     lastSubpageTitle.settings = null;
     queueMicrotask(() => { suppressSubpageHistory = false; });
+  };
+
+  resetIntegrationSubpages = destination => {
+    const bridge=window.__spendDeskIntegrationsC1;if(!bridge)return;
+    suppressSubpageHistory=true;
+    if(destination==='sheets')bridge.showSheets();else bridge.showOverview();
+    subpageHistoryDepth.integrations=0;lastSubpageTitle.integrations=getRouteSubpageTitle('integrations');
+    queueMicrotask(()=>{suppressSubpageHistory=false;});
   };
 
   const syncSubpageObservation = (route: 'settings' | 'integrations') => {
