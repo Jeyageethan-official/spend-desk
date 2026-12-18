@@ -20,7 +20,8 @@ test('backup and reminder messages contain no ledger balances, names, or amounts
   for(const tamil of [false,true]){
     for(const kind of ['backup_success','backup_failure','reminder'] as const){
       const result=phase2Message(kind,tamil,2);
-      assert.match(result,/SpendDesk QA/);
+      assert.match(result,/^<b>SpendDesk \| [^<]+<\/b>\n\n/);
+      assert.doesNotMatch(result,/SpendDesk QA/);
       assert.doesNotMatch(result,/LKR|USD|Rs\.?|https?:/);
       assert.equal(result.includes('2'),kind==='reminder');
     }
