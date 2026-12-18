@@ -506,7 +506,10 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   let resizeTimer: number | undefined;
   window.addEventListener('resize', () => { window.clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => { setViewport(); setTheme(); }, 100); }, { signal: abort.signal });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (readThemePreference() === 'system') setTheme('system'); }, { signal: abort.signal });
-  const unsubscribe = engine.store.subscribe(state => { if (state.workspace) sync(); });
+  let lastWorkspace=engine.store.getState().workspace,lastSettings=engine.store.getState().settings;
+  const unsubscribe = options.persistentShell ? (()=>{}) : engine.store.subscribe(state => {
+    if(state.workspace&&(state.workspace!==lastWorkspace||state.settings!==lastSettings)){lastWorkspace=state.workspace;lastSettings=state.settings;sync();}
+  });
   // The approved L7 source re-renders its shell after its own device/theme
   // controls change. Restore the single shared Dashboard header only for a
   // newly-created source header; the renderer itself is left untouched.
