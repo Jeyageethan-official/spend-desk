@@ -45,7 +45,7 @@ export function bankingMessages(prefs:TelegramPreferences,before:TelegramSnapsho
  const balance=amount(label('Cash Balance','கையிருப்பு'),totals.cash);
  const salaryBalance=amount(label('Remaining Salary','மீதமுள்ள சம்பளம்'),totals.salary);
  const date=(v:unknown)=>{const s=str(v),m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return '';const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return months[+m[2]-1]?m[3]+' '+months[+m[2]-1]+' '+m[1]:'';};
- const stamp=(r:TelegramRow)=>[date(r.date),str(r.time)].filter(Boolean).join(', ');
+ const stamp=(r:TelegramRow)=>[date(r.date),typeof r.time==='string'&&/^([01]?\d|2[0-3]):[0-5]\d$/.test(r.time)?r.time:''].filter(Boolean).join(', ');
  const out:string[]=[];
  if(!before)return [title('Records Updated','பதிவுகள் புதுப்பிக்கப்பட்டன',[label('Cloud records saved.','மேகப் பதிவுகள் சேமிக்கப்பட்டன.')],balance)];
  const oldTx=new Map(before.transactions.map(r=>[r.id,r])),newTx=new Map(after.transactions.map(r=>[r.id,r]));
@@ -68,12 +68,12 @@ export function bankingMessages(prefs:TelegramPreferences,before:TelegramSnapsho
    const movement=r.salaryMovement==='transfer'?['Salary Transfer','சம்பளப் பரிமாற்றம்']:r.salaryMovement==='withdraw'?['Cash Withdrawal','பணம் எடுத்தல்']:['Card Payment','அட்டை செலுத்தல்'];
    out.push(title(movement[0],movement[1],[amount(label('Amount','தொகை'),r.amount),esc(stamp(r))],balance));
   }else if(salary(r)){
-   out.push(title('Salary Received','சம்பளம் பெறப்பட்டது',[amount(label('Amount','தொகை'),r.amount),line(label('Period','காலம்'),date(r.date).slice(3)),esc(stamp(r))],salaryBalance));
+   out.push(title('Salary Received','சம்பளம் பெறப்பட்டது',[amount(label('Amount','தொகை'),r.amount),line(label('Period','காலம்'),typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)?new Date(r.date+'T12:00:00Z').toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}):''),esc(stamp(r))],salaryBalance));
   }else{
    out.push(title(r.type==='cash_added'?'Cash In':'Expense',txType(r),[amount(label('Amount','தொகை'),r.amount),show&&r.type==='cash_added'?line(label('Description','விவரம்'),r.notes):'',show&&r.type!=='cash_added'?esc([str(r.category),str(r.paymentMethod)].filter(Boolean).join(' · ')):'',esc(stamp(r))],balance));
   }
  }
- for(const r of before.lendItems)if(!newL.has(r.id))out.push(title(r.type==='lent'?'Lending Record Deleted':'Borrowing Record Deleted',label('','பணப் பதிவு நீக்கப்பட்டது'),[show?line(label('Person','நபர்'),r.personName):'',amount(label('Amount','தொகை'),r.amount),esc(date(r.date))]));
+ for(const r of before.lendItems)if(!newL.has(r.id))out.push(title(r.type==='lent'?'Lending Record Deleted':'Borrowing Record Deleted','பணப் பதிவு நீக்கப்பட்டது',[show?line(label('Person','நபர்'),r.personName):'',amount(label('Amount','தொகை'),r.amount),esc(date(r.date))]));
  for(const r of after.lendItems){
   const old=oldL.get(r.id),lent=r.type==='lent',person=show?line(lent?label('Recipient','பெறுநர்'):label('Lender','கடன் வழங்குநர்'),r.personName):'',outstanding=amount(label('Outstanding','மீதித் தொகை'),validAmount(r.amount)?Math.max(0,r.amount-paid(r)):null);
   if(!old){out.push(title(lent?'Money Lent':'Money Borrowed',lent?'பணம் வழங்கப்பட்டது':'பணம் பெறப்பட்டது',[person,amount(label('Amount','தொகை'),r.amount),line(label('Due','கடைசி தேதி'),date(r.dueDate))],outstanding));continue;}
