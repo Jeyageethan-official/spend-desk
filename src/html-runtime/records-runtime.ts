@@ -76,6 +76,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
   const ownsEngine = !options.engine;
   if (ownsEngine) await engine.initialize();
   const abort = new AbortController();
+  const closeCommittedRecord=()=>{const sheet=root.querySelector<HTMLElement>('.app.open > .sheet');const close=()=>{bridge.closeTransient(Boolean(options.persistentShell));if(!options.persistentShell)sync();};if(sheet)finishModalExit(sheet,close);else close();};
   const closeMotionRoot = root as HTMLElement & { __sdRecordsCloseMotion?: typeof finishModalExit };
   if (options.persistentShell) closeMotionRoot.__sdRecordsCloseMotion = (sheet, complete) => {
     if(root.querySelector('.sd-native-confirm'))return;
@@ -223,7 +224,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
         identity: ids.length === 1 ? (() => {const item = engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]); return item ? `${item.notes.trim() || item.category} · Rs ${item.amount.toLocaleString('en-LK')}` : undefined;})() : undefined,
         message: canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.', confirmLabel: 'Delete', destructive: true,
         onConfirm: () => {
-          try { deleteTransactionsWithUndo(engine,root,ids); bridge.closeTransient(Boolean(options.persistentShell)); if(!options.persistentShell)sync();  }
+          try { deleteTransactionsWithUndo(engine,root,ids); closeCommittedRecord();  }
           catch (error) { notify(error instanceof Error ? error.message : 'Delete failed', false); }
         },
       });
@@ -234,7 +235,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
       const sourceIds = bridge.getDetail() !== null ? [bridge.getDetail()!] : bridge.getSelected();
       const ids = sourceIds.map(id => engineIdBySourceId.get(id)).filter((id): id is string => Boolean(id));
       try {if (ids.length) deleteTransactionsWithUndo(engine,root,ids);
-      bridge.closeTransient(Boolean(options.persistentShell)); if(!options.persistentShell)sync();}catch(e){notify(e instanceof Error?e.message:'Delete failed',false);} 
+      closeCommittedRecord();}catch(e){notify(e instanceof Error?e.message:'Delete failed',false);} 
       return;
     }
     if(data.edit!==undefined){const sid=bridge.getDetail(),r=salaryRows(engine).find(t=>sid!==null&&t.id===engineIdBySourceId.get(sid));if(r?.salaryMovement&&r.salaryMovement!=='external'){stop(event);notify('Manage this movement from its original action.',false);return;}}
@@ -258,7 +259,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
         receiptImage: current.receiptImage, receiptMetadata: current.receiptMetadata,
         ...(salaryPreview(engine)?{salarySource:current.type==='cash_added'?(readSource(root)==='Salary'?'Salary' as const:undefined):salaryEnabled(engine)?readSource(root):undefined,salaryCashAmount:current.type==='cash_added'?readSalarySplit(root):undefined,salaryMovement:current.salaryMovement==='external'&&payment==='Cash'?'external' as const:undefined}:{}),
       });
-      bridge.closeTransient(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); notify(engine.workspace.isStageWorkspace()?'Changes saved on device':'Transaction updated');}catch(e){notify((e as Error).message,false);}
+      closeCommittedRecord(); notify(engine.workspace.isStageWorkspace()?'Changes saved on device':'Transaction updated');}catch(e){notify((e as Error).message,false);}
       return;
     }
     if (data.reset !== undefined) {
