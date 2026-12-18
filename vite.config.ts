@@ -72,7 +72,7 @@ const withUnifiedShellRuntime = (html: string, runtime: string) => withNativeThe
  * closure-backed state to the modular adapter; the second loads that adapter
  * after every approved script has installed its interaction handlers.
  */
-const dashboardBridge = `window.__spendDeskDashboardV5={root:r,getRecords:()=>records.map(x=>[...x]),replaceRecords:next=>{records=next.map(x=>[...x]);render(true)},getBudget:()=>budget,setBudget:next=>{budget=next;render()},getFilters:()=>({payment,kind,range:range?[...range]:null}),setFilters:next=>{if('payment'in next)payment=next.payment;if('kind'in next)kind=next.kind;if('range'in next)range=next.range;render()},setRuntimeMeta:next=>{today=next.today||today;dashboardMonthLabel=next.monthLabel||dashboardMonthLabel;dashboardDaysLeft=next.daysLeft||dashboardDaysLeft;render(true)},setDevice:next=>{device=next;collapsed=false;render(true)},openDialog:next=>{dialog=next;render()},closeDialog:()=>{dialog='';render()}};`;
+const dashboardBridge = `window.__spendDeskDashboardV5={root:r,getRecords:()=>records.map(x=>[...x]),replaceRecords:next=>{records=next.map(x=>[...x]);render()},setProjection:(next,value,meta)=>{records=next.map(x=>[...x]);budget=value;today=meta.today||today;dashboardMonthLabel=meta.monthLabel||dashboardMonthLabel;dashboardDaysLeft=meta.daysLeft||dashboardDaysLeft;render()},getBudget:()=>budget,setBudget:next=>{budget=next;render()},getFilters:()=>({payment,kind,range:range?[...range]:null}),setFilters:next=>{if('payment'in next)payment=next.payment;if('kind'in next)kind=next.kind;if('range'in next)range=next.range;render()},setRuntimeMeta:next=>{today=next.today||today;dashboardMonthLabel=next.monthLabel||dashboardMonthLabel;dashboardDaysLeft=next.daysLeft||dashboardDaysLeft;render(true)},setDevice:next=>{device=next;collapsed=false;render(true)},openDialog:next=>{dialog=next;pop='';const app=r.querySelector('.app');if(!app){render();return}drawPop();app.querySelector(':scope > .overlay')?.remove();if(dialog)app.insertAdjacentHTML('beforeend',form())},closeDialog:()=>{dialog='';pop='';const app=r.querySelector('.app');if(!app)return;app.querySelector(':scope > .overlay')?.remove();drawPop()}};`;
 
 const nativeDashboardRuntime = {
   name: 'spenddesk-native-dashboard-runtime',
@@ -88,6 +88,9 @@ const nativeDashboardRuntime = {
       .replace('<div class="tiny">${x[1]} · ${fmt(x[3])}</div>', '<div class="tiny">${x[1]}${x[7]?" · "+esc(x[7]):""}${sort===\'Highest\'||sort===\'Lowest\'?" · "+fmt(x[3]):""}</div>')
       .replace("<b style=\"font-size:12px;color:${x[2]>0?'var(--accent)':'var(--ink)'}\">", "<b class=\"sd-semantic-amount\" data-tone=\"${x[8]?'neutral':x[2]>0?'income':x[1]==='Card'?'digital':'expense'}\" style=\"font-size:12px\">")
       .replace('r.innerHTML=`<div class="controls">', 'const runtimeHtml=`<div class="controls">')
+    .replace("if(d.dialog)dialog=d.dialog;if(d.act==='closedialog')dialog='';", "if(d.dialog){window.__spendDeskDashboardV5.openDialog(d.dialog);return}if(d.act==='closedialog'){window.__spendDeskDashboardV5.closeDialog();return}")
+    .replace("c.addEventListener('scroll',()=>{if(pop){pop='';drawPop()}});", "if(!c.dataset.sdScrollBound){c.dataset.sdScrollBound='true';c.addEventListener('scroll',()=>{if(pop){pop='';drawPop()}},{passive:true})}")
+    .replace("setTimeout(()=>sheet.remove(),280);", "sheet.inert=true;setTimeout(()=>sheet.remove(),100);")
       .replace(';const c=r.querySelector(\'.content\');', ';if(window.__sdCommit)window.__sdCommit(r,runtimeHtml);else r.innerHTML=runtimeHtml;const c=r.querySelector(\'.content\');')
       .replaceAll("r.querySelector('#sd5list').innerHTML=list()", "window.__sdList?window.__sdList(list()):r.querySelector('#sd5list').innerHTML=list()")
       .replace('if(l)l.innerHTML=list()', 'if(l){if(window.__sdList)window.__sdList(list());else l.innerHTML=list()}')
@@ -152,6 +155,9 @@ function transformDashboardSource(html: string): string {
     .replaceAll('<div class="row between tiny"><span>November 2026</span><span>4 days left</span></div>', '<div class="row between tiny"><span>${dashboardMonthLabel}</span><span>${dashboardDaysLeft}</span></div>')
     .replace('<div class="transaction">${ic(x[4])}', '<div class="transaction" data-engine-id="${esc(x[5]||\'\')}" data-engine-time="${esc(x[6]||\'\')}" data-engine-date="${esc(x[3])}" data-date-grouped="${sort!==\'Highest\'&&sort!==\'Lowest\'}">${ic(x[4])}')
     .replace('r.innerHTML=`<div class="controls">', 'const runtimeHtml=`<div class="controls">')
+    .replace("if(d.dialog)dialog=d.dialog;if(d.act==='closedialog')dialog='';", "if(d.dialog){window.__spendDeskDashboardV5.openDialog(d.dialog);return}if(d.act==='closedialog'){window.__spendDeskDashboardV5.closeDialog();return}")
+    .replace("c.addEventListener('scroll',()=>{if(pop){pop='';drawPop()}});", "if(!c.dataset.sdScrollBound){c.dataset.sdScrollBound='true';c.addEventListener('scroll',()=>{if(pop){pop='';drawPop()}},{passive:true})}")
+    .replace("setTimeout(()=>sheet.remove(),280);", "sheet.inert=true;setTimeout(()=>sheet.remove(),100);")
     .replace(';const c=r.querySelector(\'.content\');', ';if(window.__sdCommit)window.__sdCommit(r,runtimeHtml);else r.innerHTML=runtimeHtml;const c=r.querySelector(\'.content\');')
     .replaceAll("r.querySelector('#sd5list').innerHTML=list()", "window.__sdList?window.__sdList(list()):r.querySelector('#sd5list').innerHTML=list()")
     .replace('if(l)l.innerHTML=list()', 'if(l){if(window.__sdList)window.__sdList(list());else l.innerHTML=list()}')
