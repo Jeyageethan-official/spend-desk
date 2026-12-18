@@ -1,47 +1,31 @@
-import { animate, motion } from './motion';
-
-/** Retain the approved Records card and keyed rows across source render calls. */
-export function patchRecords(list: HTMLElement, html: string) {
-  const template = document.createElement('template'); template.innerHTML = html;
-  const desired = [...template.content.children] as HTMLElement[];
-  // Demo rows predate the native engine identity bridge. Remove them once so
-  // only keyed engine rows participate in later in-place updates.
-  list.querySelectorAll<HTMLElement>(':scope > .transaction:not([data-engine-id]),:scope > .transaction[data-engine-id=""]').forEach(node => node.remove());
-  const old = new Map([...list.querySelectorAll<HTMLElement>(':scope > .transaction')].map(n => [n.dataset.engineId, n]));
-  const positions = new Map([...old.values()].map(n => [n, n.getBoundingClientRect().top]));
-  const panel = list.closest<HTMLElement>('.records-enhanced');
-  panel?.classList.add('sd5-list-transitioning');
-  for (const node of [...list.children]) if (!node.classList.contains('transaction')) node.remove();
-  for (const next of desired) {
-    const existing = old.get(next.dataset.engineId);
-    if (existing && next.dataset.engineId) {
-      old.delete(next.dataset.engineId);
-      const changed = existing.querySelector('.grow')?.innerHTML !== next.querySelector('.grow')?.innerHTML || existing.querySelector(':scope > b')?.textContent !== next.querySelector(':scope > b')?.textContent;
-      if (changed) {
-        existing.innerHTML = next.innerHTML;
-        // Filtering should feel like a calm content refresh.  Do not shift a
-        // row vertically here: a quick filter change made that movement read
-        // as the list "falling" before its final order settled.
-        void animate(existing, [{ opacity: .7 }, { opacity: 1 }], 160, motion.open);
-      }
-      existing.dataset.engineTime = next.dataset.engineTime;existing.dataset.engineDate=next.dataset.engineDate;existing.dataset.dateGrouped=next.dataset.dateGrouped;
-      list.append(existing);
-      const delta = (positions.get(existing) || 0) - existing.getBoundingClientRect().top;
-      if (delta) void animate(existing, [{ opacity: .82 }, { opacity: 1 }], 140, motion.open);
-    } else {
-      list.append(next);
-      if (next.classList.contains('transaction')) void animate(next, [{ opacity: 0 }, { opacity: 1 }], 160, motion.open);
+/** Batch record reconciliation: never measure or animate each ledger row.
+ * Keep keyed nodes and their handlers, and commit the list once. */
+const listMarkup=new WeakMap<HTMLElement,string>();
+export function patchRecords(list:HTMLElement,html:string){
+  if(listMarkup.get(list)===html)return;
+  const template=document.createElement('template');template.innerHTML=html;
+  const old=new Map([...list.querySelectorAll<HTMLElement>(':scope > .transaction[data-engine-id]')].filter(n=>n.dataset.engineId).map(n=>[n.dataset.engineId,n]));
+  const fragment=document.createDocumentFragment();
+  const labels=new Map<string,string>();let date='';
+  for(const next of [...template.content.children] as HTMLElement[]){
+    const id=next.dataset.engineId;
+    if(next.classList.contains('transaction')&&!id)continue;
+    const existing=id?old.get(id):undefined;
+    const node=existing??next;
+    if(existing){
+      if(existing.querySelector('.grow')?.innerHTML!==next.querySelector('.grow')?.innerHTML||existing.querySelector(':scope > b')?.outerHTML!==next.querySelector(':scope > b')?.outerHTML||existing.querySelector(':scope > svg')?.outerHTML!==next.querySelector(':scope > svg')?.outerHTML)existing.innerHTML=next.innerHTML;
+      for(const key of ['engineTime','engineDate','dateGrouped'] as const){const value=next.dataset[key];if(value===undefined)delete existing.dataset[key];else if(existing.dataset[key]!==value)existing.dataset[key]=value;}
     }
+    const day=node.dataset.engineDate;
+    if(node.dataset.dateGrouped==='true'&&day&&day!==date){
+      const head=document.createElement('div');head.className='sd-record-date';
+      let label=labels.get(day);if(!label){label=new Date(day+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});labels.set(day,label);}
+      head.textContent=label;fragment.append(head);date=day;
+    }
+    fragment.append(node);
   }
-  for (const node of old.values()) {
-    node.inert = true;
-    node.classList.remove('sd5-selected');
-    delete node.dataset.engineId;
-    void animate(node, [{ opacity: 1, height: `${node.offsetHeight}px`, overflow: 'hidden' }, { opacity: 0, height: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' }], 180, motion.close).then(() => node.remove());
-  }
-  let date='';for(const node of [...list.querySelectorAll<HTMLElement>(':scope > .transaction[data-engine-id]')]){const d=node.dataset.engineDate;if(node.dataset.dateGrouped==='true'&&d&&d!==date){const head=document.createElement('div');head.className='sd-record-date';head.textContent=new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});node.before(head);date=d;}}
-  if(panel?.classList.contains('sd5-selecting')) queueMicrotask(()=> (window as unknown as {__spendDeskDashboardV5?:{refreshRecordSelection?():void}}).__spendDeskDashboardV5?.refreshRecordSelection?.());
-  window.setTimeout(() => panel?.classList.remove('sd5-list-transitioning'), 240);
+  list.replaceChildren(fragment);listMarkup.set(list,html);
+  if(list.closest('.sd5-selecting'))queueMicrotask(()=>(window as unknown as {__spendDeskDashboardV5?:{refreshRecordSelection?():void}}).__spendDeskDashboardV5?.refreshRecordSelection?.());
 }
 
 export function commitDashboard(root: HTMLElement, html: string) {
