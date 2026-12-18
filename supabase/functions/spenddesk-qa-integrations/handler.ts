@@ -461,7 +461,12 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
           await lockedGoogle(async c=>{await c.queryObject`update private.spenddesk_qa_delivery set sheet_title=${createTitle},sheet_attached=true,state='ready',resource_id=${id},revision=${revision},confirmed_at=case when ${revision!==null} then now() else null end,updated_at=now() where user_id=${userId} and kind=${sheetsKind} and state='busy'`;});
         }else await finish('sheets','ready',id,revision,revision!==null);
         return reply({configured:true,url:'https://docs.google.com/spreadsheets/d/'+id+'/edit'});
-      }catch(error){const reason=error instanceof Error&&/^[a-z_]{1,65}$/.test(error.message)?error.message:'unconfirmed';console.warn('managed_sheet_creation_failed',{reason,resourceCreated:resource!==null});await finish('sheets','review',replacing?(locked.resource_id??resource):resource,replacing?locked.revision:null);return reply({error:'sheet_creation_unconfirmed'},409);}
+      }catch(error){const reason=error instanceof Error&&/^[a-z_]{1,65}$/.test(error.message)?error.message:'unconfirmed';console.warn('managed_sheet_creation_failed',{reason,resourceCreated:resource!==null});if(resource){
+          // The provider returned an exact new file ID. Preserve it for recovery
+          // and never retry creation of a second file for this failed install.
+          await lockedGoogle(async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state='review',resource_id=${resource},sheet_title=${createTitle},sheet_attached=true,revision=null,confirmed_at=null,updated_at=now() where user_id=${userId} and kind=${sheetsKind} and state='busy'`;});
+        }else await finish('sheets','review',locked.resource_id,locked.revision);
+        return reply({error:'sheet_creation_unconfirmed'},409);}
     }
     // List only accessible, owned SpendDesk workbooks. Listing never changes the active link.
     if(body.action==='sheets_list'){
