@@ -3,7 +3,7 @@ import type { CloudWorkspace } from '../lib/cloudWorkspace';
 import type { RuntimeWorkspace } from './contracts';
 import type { User } from '@supabase/supabase-js';
 import { projectStageWorkspace, stageClient } from './auth-stage';
-import { buildStageCandidate } from './stage-persistence';
+import { buildStageCandidate, sameSnapshot } from './stage-persistence';
 
 type Owner = Pick<User,'id'|'email'|'user_metadata'>;
 type Rows = Pick<RuntimeWorkspace,'transactions'|'lendItems'>;
@@ -15,8 +15,12 @@ export async function snapshotHash(remote:CloudWorkspace|null):Promise<string>{
   return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
 }
 export const draftKey=(id:string)=>'spenddesk:v204:draft:'+id;
-const rowSignature=(rows:{id:string}[])=>canonical([...rows].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0));
-export const sameLedgerRows=(a:Rows,b:Rows)=>rowSignature(a.transactions)===rowSignature(b.transactions)&&rowSignature(a.lendItems)===rowSignature(b.lendItems);
+const equalRows=<T extends {id:string}>(a:T[],b:T[]):boolean=>{
+  if(a===b)return true;if(a.length!==b.length)return false;
+  const map=new Map(b.map(row=>[row.id,row]));
+  return map.size===b.length&&new Set(a.map(row=>row.id)).size===a.length&&a.every(row=>map.has(row.id)&&sameSnapshot(row,map.get(row.id)));
+};
+export const sameLedgerRows=(a:Rows,b:Rows)=>equalRows(a.transactions,b.transactions)&&equalRows(a.lendItems,b.lendItems);
 const ledgerRows=(w:Rows):Rows=>({transactions:w.transactions,lendItems:w.lendItems});
 /** Three-way merge by stable ID. A remote deletion is not a local edit, and
  * conflicting changes to the same record are never guessed or overwritten. */
@@ -92,13 +96,12 @@ export class StageOfflineJournal {
   save(workspace:RuntimeWorkspace){
     if(this.conflict)throw Error('Cloud changed. Export or discard the retained draft before editing.');
     this.check();
-    const candidate=buildStageCandidate(this.user,this.base,workspace,Date.now());
+    buildStageCandidate(this.user,this.base,workspace,Date.now(),false);
     const original=projectStageWorkspace(this.user,this.base);
     if(sameLedgerRows(workspace,original)){this.discard();return;}
     // Keep only ledger rows, not the full cloud snapshot or integration credentials.
     const record:Journal={version:1,ownerId:this.user.id,baseHash:this.baseHash,savedAt:Date.now(),baseRows:ledgerRows(original),transactions:workspace.transactions,lendItems:workspace.lendItems};
-    // candidate validation above is intentional; do not store unrelated fields.
-    void candidate;
+    // Full candidate validation above is retained; only the unnecessary copy is skipped.
     const raw=JSON.stringify(record);this.storage.setItem(draftKey(this.user.id),raw);this.raw=raw;this.record=JSON.parse(raw);this.revision++;
   }
   discard(){this.check();this.storage.removeItem(draftKey(this.user.id));this.raw=null;this.record=null;this.revision++;}
