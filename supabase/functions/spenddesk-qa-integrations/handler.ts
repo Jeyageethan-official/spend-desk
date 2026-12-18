@@ -11,12 +11,12 @@ import { planFullPremiumRefresh } from './premium-full-refresh.ts';
 import { validateStageLedger } from './validation.ts';
 import { applyCategoryChange } from './category-settings.ts';
 import { validDateFormat, validProfileAvatar } from './profile-settings.ts';
-import { validTelegramPreference, telegramSummary } from './telegram-preferences.ts';
+import { validTelegramPreference, bankingMessages, type TelegramSnapshot } from './telegram-preferences.ts';
 import type { Transaction, LendItem } from './finance.ts';
 
 const qaOrigins=new Set(['https://spenddesk-staging-git-development-jeyageethan.vercel.app','https://spenddesk-staging.vercel.app','https://spenddesk-staging-l4akdy9f3-jeyageethan.vercel.app','https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app','https://spenddesk-staging-jeyageethan.vercel.app','http://localhost:3000']);
 type Kind='sheets'|'drive'|'telegram';
-type State={kind:Kind;resource_id:string|null;revision:string|null;state:'ready'|'busy'|'review';auto_enabled:boolean;confirmed_at?:Date|string|null;telegram_amounts?:boolean;telegram_language?:'English'|'தமிழ்';sheet_title?:string;sheet_attached?:boolean;reminder_enabled?:boolean;reminder_time?:string;reminder_zone?:string;backup_success?:boolean;backup_failure?:boolean};
+type State={kind:Kind;resource_id:string|null;revision:string|null;state:'ready'|'busy'|'review';auto_enabled:boolean;confirmed_at?:Date|string|null;telegram_amounts?:boolean;telegram_language?:'English'|'தமிழ்';sheet_title?:string;sheet_attached?:boolean;reminder_enabled?:boolean;reminder_time?:string;reminder_zone?:string;backup_success?:boolean;backup_failure?:boolean;telegram_baseline?:TelegramSnapshot|null};
 type BackupVersion={id:string;resource_id:string;ciphertext_hash:string|null;byte_count:number|null;automatic:boolean|null;created_at:string};
 type Rows={transactions:Transaction[];lendItems:LendItem[]};
 type Obj=Record<string,any>;
@@ -168,9 +168,9 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
     }
     const get=async(kind:Kind)=>withSecureDatabase(config,async c=>(await c.queryObject<State>`select kind,resource_id,revision,state,auto_enabled,confirmed_at,telegram_amounts,telegram_language,sheet_title,sheet_attached,reminder_enabled,reminder_time,reminder_zone,backup_success,backup_failure from private.spenddesk_qa_delivery where user_id=${userId} and kind=${storageKind(kind)}`).rows[0]);
     const lockedGoogle=async<T>(work:(c:Parameters<Parameters<typeof withSecureDatabase>[1]>[0])=>Promise<T>)=>withSecureDatabase(config,async c=>{await c.queryObject`begin`;try{await c.queryObject`select pg_advisory_xact_lock(hashtext(${userId}),hashtext('spenddesk-qa-google-delivery'))`;const result=await work(c);await c.queryObject`commit`;return result;}catch(e){await c.queryObject`rollback`;throw e;}});
-    const claim=async(kind:Kind)=>lockedGoogle(async c=>{if(kind!=='telegram'){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${userId} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${userId},${storageKind(kind)},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled,telegram_amounts,telegram_language,sheet_attached`).rows[0];});
+    const claim=async(kind:Kind)=>lockedGoogle(async c=>{if(kind!=='telegram'){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${userId} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,state) values(${userId},${storageKind(kind)},'busy') on conflict(user_id,kind) do update set state='busy',updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled,telegram_amounts,telegram_language,sheet_attached,telegram_baseline`).rows[0];});
     const finish=async(kind:Kind,state:'ready'|'review',resource:string|null,revision:string|null,confirmed=false)=>withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state=${state},resource_id=${resource},revision=${revision},confirmed_at=case when ${confirmed} then now() else confirmed_at end,updated_at=now() where user_id=${userId} and kind=${storageKind(kind)} and state='busy'`;});
-    const setAuto=async(kind:Kind,enabled:boolean,revision:string|null)=>lockedGoogle(async c=>{if(kind==='sheets'&&enabled){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${userId} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,auto_enabled,revision) values(${userId},${storageKind(kind)},${enabled},${revision}) on conflict(user_id,kind) do update set auto_enabled=excluded.auto_enabled,revision=case when excluded.kind='telegram' and excluded.auto_enabled then excluded.revision else private.spenddesk_qa_delivery.revision end,updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0];});
+    const setAuto=async(kind:Kind,enabled:boolean,revision:string|null,current:any)=>lockedGoogle(async c=>{if(kind==='sheets'&&enabled){const active=(await c.queryObject<{connected:boolean}>`select exists(select 1 from private.google_sheets_connections where user_id=${userId} and status='connected') as connected`).rows[0];if(!active?.connected)return undefined;}return (await c.queryObject<State>`insert into private.spenddesk_qa_delivery(user_id,kind,auto_enabled,revision,telegram_baseline) values(${userId},${storageKind(kind)},${enabled},${revision},case when ${kind==='telegram'&&enabled} then private.spenddesk_telegram_snapshot(${JSON.stringify(current)}::jsonb) else null end) on conflict(user_id,kind) do update set auto_enabled=excluded.auto_enabled,revision=case when excluded.kind='telegram' and excluded.auto_enabled then excluded.revision else private.spenddesk_qa_delivery.revision end,telegram_baseline=case when excluded.kind='telegram' then excluded.telegram_baseline else private.spenddesk_qa_delivery.telegram_baseline end,updated_at=now() where private.spenddesk_qa_delivery.state='ready' returning kind,resource_id,revision,state,auto_enabled`).rows[0];});
     const token=async()=>{const t=await sheetCredential();if('error'in t)throw Error('google_reconnect_required');return t.token;};
     const link=async()=>{const r=await fetch(base+'/rest/v1/telegram_links?select=chat_id,alerts_enabled&user_id=eq.'+userId,{headers:ah,redirect:'error'});if(!r.ok)throw Error('telegram_unavailable');const j=await r.json();return j[0]??null;};
     const history = () => withSecureDatabase(config, async c => (await c.queryObject<BackupVersion>`
@@ -189,7 +189,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       try {
         const current=await link(), latest=await get('telegram');
         if(current?.alerts_enabled===true&&String(current.chat_id)===String(destination.chat_id)&&latest&&(kind==='reminder'?latest.reminder_enabled:latest[kind])){
-          const response=await fetch('https://api.telegram.org/bot'+bot+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:String(current.chat_id),text:phase2Message(kind,latest.telegram_language==='தமிழ்',count)}),redirect:'error',signal:AbortSignal.timeout(15000)});
+          const response=await fetch('https://api.telegram.org/bot'+bot+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:String(current.chat_id),text:phase2Message(kind,latest.telegram_language==='தமிழ்',count),parse_mode:'HTML'}),redirect:'error',signal:AbortSignal.timeout(15000)});
           confirmed=response.ok&&(await response.json()).ok===true;
         }
       } catch { /* Provider delivery may be uncertain. Never blindly resend. */ }
@@ -594,7 +594,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       const old=await get(kind);
       if(body.enabled&&kind==='sheets'&&(!old?.resource_id||old.sheet_attached===false))return reply({error:'create_test_sheet_first'},409);
       if(body.enabled&&kind==='telegram'){const l=await link();if(!l||l.alerts_enabled!==true)return reply({error:'link_and_enable_telegram_first'},409);}
-      const current=await read();const saved=await setAuto(kind,body.enabled,current===null?null:await hash(current));
+      const current=await read();const saved=await setAuto(kind,body.enabled,current===null?null:await hash(current),current);
       return saved?reply({enabled:saved.auto_enabled}):reply({error:'delivery_needs_review'},409);
     }
     const syncSheet=async(current:any,revision:string,automatic:boolean,repairPremium=false)=>{
@@ -656,10 +656,23 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         const currentLink=await link();if(!currentLink||currentLink.alerts_enabled!==true||String(currentLink.chat_id)!==String(l.chat_id)){await finish('telegram','ready',null,locked.revision);return 'not_linked';}
         const view=buildSheetsPreview(rows(current));if(view.warnings.length){await finish('telegram','ready',null,locked.revision);return 'ledger_review';}
         const summary=Object.fromEntries(view.tabs[2].rows.slice(1));const currency=typeof current.currency==='string'?current.currency:'LKR';
-        const msg=telegramSummary({amounts:locked.telegram_amounts===true,language:locked.telegram_language==='தமிழ்'?'தமிழ்':'English'},{transactions:rows(current).transactions.length,loans:rows(current).lendItems.length},{currency,cash:summary['Cash wallet'],salary:summary['Total remaining salary']});
-        const res=await fetch('https://api.telegram.org/bot'+bot+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:String(l.chat_id),text:msg}),redirect:'error',signal:AbortSignal.timeout(20000)});
-        const j=await res.json();if(!res.ok||j.ok!==true)throw Error('telegram_send_unconfirmed');
-        await finish('telegram','ready',null,revision,true);return 'sent';
+        const snapshot=await withSecureDatabase(config,async c=>(await c.queryObject<{snapshot:TelegramSnapshot}>`select private.spenddesk_telegram_snapshot(${JSON.stringify(current)}::jsonb) as snapshot`).rows[0].snapshot);
+        const prefs={amounts:locked.telegram_amounts===true,language:locked.telegram_language==='தமிழ்'?'தமிழ்' as const:'English' as const};
+        const messages=bankingMessages(prefs,locked.telegram_baseline??null,snapshot,{currency,cash:summary['Cash wallet'],salary:summary['Total remaining salary']});
+        // Send one bounded message for a confirmed save, preserving per-record
+        // headings for ordinary changes; avoid flooding on a large restore.
+        let msg=messages.join('\n\n');
+        if(msg.length>3400)msg=prefs.language==='தமிழ்'?'<b>SpendDesk | பதிவுகள் புதுப்பிக்கப்பட்டன</b>\n\n'+messages.length+' பதிவுகள் புதுப்பிக்கப்பட்டன. விவரங்களைச் செயலியில் பார்க்கவும்.':'<b>SpendDesk | Records Updated</b>\n\n'+messages.length+' changes recorded. Open SpendDesk for details.';
+        if(messages.length){
+          const latest=await get('telegram'),destination=await link();
+          if(!latest?.auto_enabled||latest.telegram_amounts!==locked.telegram_amounts||latest.telegram_language!==locked.telegram_language||!destination?.alerts_enabled||String(destination.chat_id)!==String(l.chat_id)){
+            await finish('telegram','ready',null,locked.revision);return 'skipped';
+          }
+          const res=await fetch('https://api.telegram.org/bot'+bot+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:String(l.chat_id),text:msg,parse_mode:'HTML'}),redirect:'error',signal:AbortSignal.timeout(20000)});
+          const j=await res.json();if(!res.ok||j.ok!==true)throw Error('telegram_send_unconfirmed');
+        }
+        await withSecureDatabase(config,async c=>{await c.queryObject`update private.spenddesk_qa_delivery set state='ready',revision=${revision},telegram_baseline=${JSON.stringify(snapshot)}::jsonb,confirmed_at=case when ${messages.length>0} then now() else confirmed_at end,updated_at=now() where user_id=${userId} and kind='telegram' and state='busy'`;});
+        return messages.length?'sent':'unchanged';
       }catch{await finish('telegram','review',null,revision);return 'review';}
     };
     if(body.action==='sheets_sync'||body.action==='sheets_retry'||body.action==='after_save'||body.action==='sheets_premium_refresh'){
