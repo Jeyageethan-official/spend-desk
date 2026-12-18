@@ -27,7 +27,7 @@ export function planPremiumInstallation(w:Workspace,sheets:Sheet[],today:string,
  const helper={...CALC_TAB,hidden:true,gridProperties:{rowCount:1000,columnCount:PRESENTATION_HELPER_COLUMNS}};
  const refresh=planCalculationRefresh(w,helper,today);
  const preview=buildSheetsPreview(w);if(preview.warnings.length)throw Error('ledger_review');
- const plans=[dashboardInitialRequests(w,'All time',today,syncedAt),transactionsInitialRequests(w,syncedAt),salaryInitialRequests(w,today.slice(0,7),Number(today.slice(0,4)),today,syncedAt),lendingInitialRequests(w,today,syncedAt)];
+ const plans=[dashboardInitialRequests(w,'Today',today,syncedAt),transactionsInitialRequests(w,syncedAt),salaryInitialRequests(w,today.slice(0,7),Number(today.slice(0,4)),today,syncedAt),lendingInitialRequests(w,today,syncedAt)];
  const requests:unknown[]=[];
  let cells=0;
  for(const s of sheets){const g=s.properties.gridProperties;if(!g||!Number.isSafeInteger(g.rowCount)||!Number.isSafeInteger(g.columnCount)||g.rowCount<=0||g.columnCount<=0)throw Error('invalid_existing_grid');cells+=g.rowCount*g.columnCount;}
