@@ -21,6 +21,7 @@ type Filters = { payment: 'All'|'Cash'|'Card'; kind: 'All'|'Income'|'Expense'; r
 type Row = [string,'Cash'|'Card',number,string,string,string?,string?,string?,boolean?];
 interface Bridge {
   root: HTMLElement; getRecords(): Row[]; replaceRecords(rows: Row[]): void;
+  setProjection(rows:Row[],budget:number,meta:{today:string;monthLabel:string;daysLeft:string}):void;
   getBudget(): number; setBudget(value: number): void; getFilters(): Filters; setFilters(filters: Partial<Filters>): void;
   setRuntimeMeta(meta: { today: string; monthLabel: string; daysLeft: string }): void;
   setDevice(device: string): void; openDialog(name: string): void; closeDialog(): void;
@@ -167,10 +168,8 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     root.querySelectorAll<HTMLElement>('#sd5list > .transaction[data-engine-id=""]').forEach(row => row.remove());
   }
   function sync(){const state=engine.store.getState();if(!state.workspace)return;
-    bridge.setRuntimeMeta(projectionMeta(projectionDate()));
     const ledger=salaryLedger(state.workspace.transactions);
-    bridge.replaceRecords((salaryEnabled(engine)?bySource(state.workspace.transactions,salaryFilter):state.workspace.transactions).map(t=>[(t.notes.trim()||t.category),t.paymentMethod==='Card'?'Card':'Cash',t.type==='cash_added'?t.amount:-t.amount,t.date,iconFor(t),t.id,t.time,salaryEnabled(engine)?fundingLabel(t,ledger):'',isInternalMovement(t)]));
-    bridge.setBudget(state.workspace.budget.monthlyBudget);$('.app')?.classList.toggle('dark',resolveTheme(readThemePreference())==='dark');bridge.enhanceRecords();removeSourceDemoRows();projectFinancials();enhance();
+    bridge.setProjection((salaryEnabled(engine)?bySource(state.workspace.transactions,salaryFilter):state.workspace.transactions).map(t=>[(t.notes.trim()||t.category),t.paymentMethod==='Card'?'Card':'Cash',t.type==='cash_added'?t.amount:-t.amount,t.date,iconFor(t),t.id,t.time,salaryEnabled(engine)?fundingLabel(t,ledger):'',isInternalMovement(t)]),state.workspace.budget.monthlyBudget,projectionMeta(projectionDate()));$('.app')?.classList.toggle('dark',resolveTheme(readThemePreference())==='dark');bridge.enhanceRecords();removeSourceDemoRows();projectFinancials();enhance();
   }
 
   async function chips(){const panel=$('.records-enhanced');if(!panel)return;
@@ -242,14 +241,15 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     date.hidden=true;date.id='sd5date';date.insertAdjacentHTML('afterend',`<button type="button" class="sd5-date-trigger" data-form-date aria-label="Choose transaction date"><span>${prettyDate(date.value)}</span>${bridge.icon('Calendar')}</button>`);renderReceipt();amountState();
   }
   function activeModal(){return $('.sd5-photo-card')||$('.sd5-calendar-layer .calendar')||$('.sd5-delete-dialog')||$('.c1x-sheet')||$('.sd5-record-sheet')||$('.overlay .dialog');}
-  function enhance(){decorateShell();bridge.enhanceRecords();decorateDashboardBulk();enhanceForm();void chips();const modal=activeModal();
+  function enhance(){decorateShell();bridge.enhanceRecords();decorateDashboardBulk();void chips();enhanceModal();}
+  function enhanceModal(){enhanceForm();const modal=activeModal();
     if(modal&&modal!==lastModal){modal.setAttribute('role',modal.classList.contains('sd5-delete-dialog')?'alertdialog':'dialog');modal.setAttribute('aria-modal','true');if(!modal.hasAttribute('aria-label'))modal.setAttribute('aria-label',modal.querySelector('h2,h3,b')?.textContent||'Dashboard dialog');modal.querySelector<HTMLElement>(focusable)?.focus({preventScroll:true});}
     if(!modal&&lastModal)trigger?.focus({preventScroll:true});lastModal=modal;const content=$('.content');if(content)content.inert=Boolean(modal);
   }
-  async function closeForm(){
+  async function closeForm(immediate=false){
     const layer=$('.overlay');
-    const commit=()=>{bridge.closeDialog();resetReceipt();editing=null;closing=false;enhance();};
-    if(root.closest('[data-sd-route-reset]')){commit();return;}
+    const commit=()=>{bridge.closeDialog();resetReceipt();editing=null;closing=false;enhanceModal();};
+    if(immediate||root.closest('[data-sd-route-reset]')){commit();return;}
     if(closing)return;closing=true;
     const form=$('.c1x-sheet')||$('.overlay .dialog');const desktop=root.querySelector('.app')?.classList.contains('desktop');
     if(form){form.dataset.sd110Exit='true';await animate(form,[{opacity:1,transform:'none'},{opacity:0,transform:desktop?'translateY(4px) scale(.99)':'translateY(24px)'}],150,motion.close);}
@@ -362,7 +362,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       const rows=overlay ? [overlay._recordRow] : [...root.querySelectorAll<HTMLElement>('.records-enhanced .sd5-selected')];
       const ids=[...new Set(rows.flatMap(row=>row?.dataset.engineId?[row.dataset.engineId]:[]))];if(!ids.length)return;
       openSharedConfirmation(root,{title:ids.length===1?'Delete transaction?':`Delete ${ids.length} transactions?`,identity:ids.length===1?(()=>{const t=engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]);return t?`${t.notes.trim()||t.category} · Rs ${t.amount.toLocaleString('en-LK')}`:undefined;})():undefined,message:canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.',confirmLabel:'Delete',destructive:true,onConfirm:()=>{
-        try{deleteTransactionsWithUndo(engine,root,ids);overlay?.querySelector<HTMLElement>('.sd5-sheet-close')?.click();root.querySelector<HTMLElement>('[data-sd5-exit-selection]')?.click();sync();}
+        try{deleteTransactionsWithUndo(engine,root,ids);overlay?.querySelector<HTMLElement>('.sd5-sheet-close')?.click();overlay?.remove();root.querySelector<HTMLElement>('[data-sd5-exit-selection]')?.click();enhanceModal();if(!options.persistentShell)sync();}
         catch(error){notify(error instanceof Error?error.message:'Delete failed',false);}
       }});return;
     }
@@ -371,14 +371,15 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       const amount=$<HTMLInputElement>('#sd5amount');if(!amount)return;if(!Number.isFinite(Number(amount.value))||Number(amount.value)<=0){fieldError('#sd5amount','Enter an amount greater than zero.');return;}if(photoLoading){fieldError('#sd5receipt','Wait for the receipt to finish loading.');return;}const date=$<HTMLInputElement>('#sd5date')!;if(!/^\d{4}-\d{2}-\d{2}$/.test(date.value)){fieldError('#sd5date','Choose a transaction date.');return;}
       submitting=true;b.setAttribute('disabled','');try{const income=type()==='Cash In',pay=$<HTMLSelectElement>('#sd5payment')!.value;
         const draft={date:date.value,time:editing?engine.store.getState().workspace!.transactions.find(t=>t.id===editing)!.time:new Date().toTimeString().slice(0,5),type:income?'cash_added' as const:pay==='Card'?'card_expense' as const:'cash_expense' as const,paymentMethod:income?'Cash' as const:pay==='Card'?'Card' as const:'Cash' as const,amount:Number(amount.value),category:income?($('.sd-income-categories .c1x-cat.selected')?.dataset.category||(editing?salaryRows(engine).find(t=>t.id===editing)?.category:undefined)||'Cash Added'):$('.c1x-cat.selected')?.dataset.category||'Other',notes:$<HTMLInputElement>('#sd5desc')!.value.trim(),receiptImage:receipt||undefined,receiptMetadata:receiptMeta,...(salaryPreview(engine)?{salarySource:income?(readSource($('.c1x-sheet')!)==='Salary'?'Salary' as const:undefined):salaryEnabled(engine)?readSource($('.c1x-sheet')!):undefined,salaryCashAmount:income?readSalarySplit($('.c1x-sheet')!):undefined,salaryMovement:!income&&pay==='Cash'&&editing&&salaryRows(engine).find(t=>t.id===editing)?.salaryMovement==='external'?'external' as const:undefined}:{})};
-        const wasEditing=Boolean(editing);if(editing)engine.transactions.update(editing,draft);else engine.transactions.create(draft);await closeForm();sync();notify(engine.workspace.isStageWorkspace()?(wasEditing?'Changes saved on device':'Transaction added on device'):(wasEditing?'Changes saved':'Transaction saved'));
+        const wasEditing=Boolean(editing);if(editing)engine.transactions.update(editing,draft);else engine.transactions.create(draft);await closeForm(true);if(!options.persistentShell)sync();notify(engine.workspace.isStageWorkspace()?(wasEditing?'Changes saved on device':'Transaction added on device'):(wasEditing?'Changes saved':'Transaction saved'));
       }catch(e){formError((e as Error).message);}finally{submitting=false;b.removeAttribute('disabled');}return;}
     if(b?.dataset.dialog==='Sign out'){stop(event);openSharedSignOutConfirmation(root,()=>navigateToAuthentication());return;}
     if(b?.dataset.dialog){if(b.closest('.c1x-seg')){stop(event);const amount=$<HTMLInputElement>('#sd5amount')!.value,notes=$<HTMLInputElement>('#sd5desc')!.value,date=$<HTMLInputElement>('#sd5date')!.value;bridge.openDialog(b.dataset.dialog);enhanceForm();$<HTMLInputElement>('#sd5amount')!.value=amount;$<HTMLInputElement>('#sd5desc')!.value=notes;$<HTMLInputElement>('#sd5date')!.value=date;$('[data-form-date] span')!.textContent=prettyDate(date);amountState();return;}trigger=b;editing=null;resetReceipt();}
     if(b?.dataset.pop==='telegram'){stop(event);openTelegramPopover(b);return;}
     if(b?.dataset.pop==='sync'){stop(event);notify('Local workspace · external sync disabled',false);return;}
     const row=target.closest<HTMLElement>('.transaction');if(row){trigger=row;setTimeout(()=>{const record=engine.store.getState().workspace?.transactions.find(t=>t.id===row.dataset.engineId),cells=root.querySelectorAll<HTMLElement>('.sd5-sheet-details b');if(record&&cells.length===4){cells[0].textContent=record.category;cells[1].textContent=record.paymentMethod;cells[2].textContent=prettyDate(record.date);cells[3].textContent=record.time||'—';const details=root.querySelector('.sd5-sheet-details');if(details&&salaryEnabled(engine)){const f=salaryLedger(salaryRows(engine)).funding.get(record.id);const line=document.createElement('div');line.className='sd-origin-detail';line.textContent='Source: '+sourceOf(record)+(f?.salary&&sourceOf(record)==='General'?' · Salary funds: LKR '+f.salary.toLocaleString('en-LK')+(f.general?' · Other General: LKR '+f.general.toLocaleString('en-LK'):''):'')+(f?.outside&&record.salaryMovement!=='external'?' · Out of Wallet: LKR '+f.outside.toLocaleString('en-LK'):'');root.querySelector('.sd-origin-detail')?.remove();details.after(line);}}enhance();},0);}
-    setTimeout(()=>{enhance();projectFinancials();},0);
+    if(b?.dataset.dialog){setTimeout(enhanceModal,0);return;}
+    if(b&&(b.dataset.period||b.dataset.sort||b.dataset.device||b.dataset.theme||b.dataset.act==='theme'||b.dataset.act==='collapse'))setTimeout(()=>{enhance();projectFinancials();},0);
   }) as EventListener,true);
   listen('input',((event:Event)=>{if((event.target as HTMLElement).id==='sd5amount')amountState();}) as EventListener);
   listen('change',((event:Event)=>{const input=event.target as HTMLInputElement;if(input.id!=='sd5receipt')return;const file=input.files?.[0];if(!file)return;if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)||file.size>3*1024*1024){fieldError('#sd5receipt','Choose a JPG, PNG, WebP or GIF image under 3 MB.');return;}const revision=++photoRevision,scope=engine.workspace.getScope();photoLoading=true;renderReceipt();const reader=new FileReader();const fail=()=>{if(revision!==photoRevision)return;photoLoading=false;renderReceipt();fieldError('#sd5receipt','This image could not be previewed. Choose another image.');};reader.onerror=fail;reader.onload=()=>{const image=new Image();image.onerror=fail;image.onload=()=>{if(revision!==photoRevision||scope!==engine.workspace.getScope()||!$('.c1x-sheet'))return;receipt=String(reader.result);receiptMeta={name:file.name,type:file.type,size:file.size};photoLoading=false;renderReceipt();};image.src=String(reader.result);};reader.readAsDataURL(file);}) as EventListener);
@@ -394,14 +395,14 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
   listen('click',((event:MouseEvent)=>{const b=(event.target as HTMLElement).closest<HTMLElement>('[data-theme],[data-act="theme"]');if(!b)return;const preference=b.dataset.theme==='light'?'light':b.dataset.theme==='dark'?'dark':resolveTheme(readThemePreference())==='dark'?'light':'dark';setTheme(preference);}) as EventListener);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(readThemePreference()==='system')setTheme('system');},{signal:abort.signal});
   let resize:ReturnType<typeof setTimeout>;window.addEventListener('resize',()=>{clearTimeout(resize);resize=setTimeout(()=>{setViewport();sync();setTheme(readThemePreference());},100);},{signal:abort.signal});
-  const observer=new MutationObserver(()=>{decorateCompletedNavigation(root);if(activeModal()!==lastModal)enhance();const h=$('.records-enhanced');if(h)sourceFilter(h,engine,salaryFilter,v=>{if(salaryFilter!==v){salaryFilter=v;sync();}});});observer.observe(root,{childList:true,subtree:true});
+  let decorateFrame=0;
+  const observer=new MutationObserver(()=>{if(options.persistentShell&&!root.closest('.ns-route.is-active'))return;if(activeModal()!==lastModal)enhanceModal();if(!decorateFrame)decorateFrame=requestAnimationFrame(()=>{decorateFrame=0;decorateCompletedNavigation(root);const h=$('.records-enhanced');if(h)sourceFilter(h,engine,salaryFilter,v=>{if(salaryFilter!==v){salaryFilter=v;sync();}});});});observer.observe(root,{childList:true,subtree:true});
   let lastTelegram=engine.store.getState().integrations.telegram;
   const unsubscribe=engine.store.subscribe(state=>{if(state.identity.storageScope!==observedScope){observedScope=state.identity.storageScope;resetReceipt();editing=null;bridge.closeDialog();numbers.dispose();sync();}if(lastTelegram!==state.integrations.telegram){lastTelegram=state.integrations.telegram;projectTelegramStatus();}});
   const openApprovedTransactionAction = (action: 'cash-in'|'expense'|'bank-sms') => {
     trigger = null; editing = null; resetReceipt();
     bridge.openDialog(action === 'cash-in' ? 'Cash In' : action === 'expense' ? 'Expense' : 'Bank SMS Reader');
-    if (action !== 'bank-sms') enhanceForm();
-    enhance();
+    enhanceModal();
   };
   installContextualAddMenu({
     root,
@@ -432,7 +433,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     if (import.meta.env.PROD) void navigator.serviceWorker.register('./dashboard-sw.js');
     else void navigator.serviceWorker.getRegistrations?.().then(registrations => Promise.all(registrations.map(registration => registration.unregister())));
   }
-  const dispose=()=>{abort.abort();observer.disconnect();unsubscribe();numbers.dispose();photoRevision++;if(ownsEngine)void engine.dispose();};
+  const dispose=()=>{abort.abort();observer.disconnect();cancelAnimationFrame(decorateFrame);unsubscribe();numbers.dispose();photoRevision++;if(ownsEngine)void engine.dispose();};
   if(!options.persistentShell)window.addEventListener('pagehide',dispose,{once:true});root.dataset.runtimeReady='true';root.dataset.runtimeRenderer='native-html';
   return {dispose,update:sync,setWorkspaceDate:(date)=>{bridge.setFilters({range:[date,date]});sync();},openAddAction:openApprovedTransactionAction};
 }
