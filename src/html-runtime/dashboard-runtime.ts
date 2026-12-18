@@ -13,6 +13,7 @@ import { SpendDeskApplicationEngine } from './application-engine';
 import { completedPageFor, decorateCompletedNavigation, navigateCompletedPreview, navigateToAuthentication } from './cumulative-preview';
 import { commitDashboard, patchRecords } from './dashboard-dom';
 import { FinancialMotion, animate, motion } from './motion';
+import { finishModalExit } from './interaction-motion';
 import { installContextualAddMenu, transactionAddItems } from './shared-contextual-add';
 import { openRecordsCalendar, openSharedAccountMenu, openSharedConfirmation, openSharedSignOutConfirmation, showSharedToast } from './shared-native-ui';
 import { renderDashboardHeader, renderDashboardSidebar } from './shared-dashboard-header';
@@ -362,7 +363,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       const rows=overlay ? [overlay._recordRow] : [...root.querySelectorAll<HTMLElement>('.records-enhanced .sd5-selected')];
       const ids=[...new Set(rows.flatMap(row=>row?.dataset.engineId?[row.dataset.engineId]:[]))];if(!ids.length)return;
       openSharedConfirmation(root,{title:ids.length===1?'Delete transaction?':`Delete ${ids.length} transactions?`,identity:ids.length===1?(()=>{const t=engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]);return t?`${t.notes.trim()||t.category} · Rs ${t.amount.toLocaleString('en-LK')}`:undefined;})():undefined,message:canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.',confirmLabel:'Delete',destructive:true,onConfirm:()=>{
-        try{deleteTransactionsWithUndo(engine,root,ids);overlay?.querySelector<HTMLElement>('.sd5-sheet-close')?.click();overlay?.remove();root.querySelector<HTMLElement>('[data-sd5-exit-selection]')?.click();enhanceModal();if(!options.persistentShell)sync();}
+        try{deleteTransactionsWithUndo(engine,root,ids);const close=()=>{overlay?.querySelector<HTMLElement>('.sd5-sheet-close')?.click();overlay?.remove();root.querySelector<HTMLElement>('[data-sd5-exit-selection]')?.click();enhanceModal();if(!options.persistentShell)sync();};if(overlay)finishModalExit(overlay as HTMLElement,close);else close();}
         catch(error){notify(error instanceof Error?error.message:'Delete failed',false);}
       }});return;
     }
