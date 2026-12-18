@@ -510,14 +510,7 @@ html:not(.sd-shell-native-toplayer) #ns-route-host .ns-route.is-active [data-ns-
   display:none;
 }
 .ns-route.is-active{display:block!important}
-.ns-route.is-active #sd5 .content,
-.ns-route.is-active #m15 .workspace,
-.ns-route.is-active #a8 .workspace,
-.ns-route.is-active #final6 .content,
-.ns-route.is-active #sdc1 .main>main,
-.ns-route.is-active #sc1 .main>main{
-  animation:ns-enter 220ms cubic-bezier(.22,1,.36,1) backwards!important;
-}
+
 .ns-route #sd5,
 .ns-route #m15,
 .ns-route #a8,
@@ -1262,8 +1255,8 @@ html.dark,html.sd-theme-prepaint-dark,.app.dark,.native-shell-root.dark{--sd-h5-
 #ns-route-host #sdc1 .layer .dialog:has(#c1name) input{box-sizing:border-box;width:100%;min-width:0}
 
 /* Shared route motion: preserve the fixed navigation and respect reduced motion. */
-@keyframes sd-route-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
-html #ns-route-host .ns-route.is-active :is(#sd5 .content,#m15 .workspace,#a8 .workspace,#final6 .content,#sdc1 .main>main,#sc1 .main>main){animation:sd-route-enter 240ms cubic-bezier(.22,1,.36,1) both!important}
+@keyframes sd-route-enter{from{opacity:.8}to{opacity:1}}
+html #ns-route-host .ns-route.is-active.sd-route-entering :is(#sd5 .content,#m15 .workspace,#a8 .workspace,#final6 .content,#sdc1 .main>main,#sc1 .main>main){animation:sd-route-enter 130ms ease-out both!important}
 @media(prefers-reduced-motion:reduce){html #ns-route-host .ns-route.is-active :is(#sd5 .content,#m15 .workspace,#a8 .workspace,#final6 .content,#sdc1 .main>main,#sc1 .main>main){animation:none!important}}
 
 /* Fast transaction sheet motion; keep one static, lighter backdrop. */
