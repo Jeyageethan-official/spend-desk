@@ -27,7 +27,7 @@ const sendTelegramMessage = async (
     await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text }),
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML' }),
     });
   } catch {
     /* best-effort reply */
@@ -79,7 +79,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      'Open Spend Desk → Settings → Automatic Alerts and tap “Connect Telegram”, then press Start here to link this chat.'
+      '<b>SpendDesk | Connect Telegram</b>\n\nOpen SpendDesk, select Connect Telegram in Settings, then press Start here.'
     );
     return new Response('ok');
   }
@@ -96,7 +96,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '⌛ This linking request was already used. Tap “Connect Telegram” in Spend Desk to generate a fresh one.'
+      '<b>SpendDesk | Link Already Used</b>\n\nSelect Connect Telegram in SpendDesk to create a new request.'
     );
     return new Response('ok');
   }
@@ -104,7 +104,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '⌛ This linking request is invalid or has expired. Tap “Connect Telegram” in Spend Desk and try again.'
+      '<b>SpendDesk | Link Expired</b>\n\nCreate a new connection request in SpendDesk.'
     );
     return new Response('ok');
   }
@@ -119,7 +119,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '⚠️ This Telegram chat is already connected to another Spend Desk account. Disconnect it there first, then try again.'
+      '<b>SpendDesk | Connection Unavailable</b>\n\nThis chat is linked to another account. Disconnect it there before retrying.'
     );
     return new Response('ok');
   }
@@ -135,7 +135,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '⌛ This linking request was already used. Tap “Connect Telegram” in Spend Desk to generate a fresh one.'
+      '<b>SpendDesk | Link Already Used</b>\n\nSelect Connect Telegram in SpendDesk to create a new request.'
     );
     return new Response('ok');
   }
@@ -156,7 +156,7 @@ Deno.serve(async (request) => {
     await sendTelegramMessage(
       botToken,
       chatId,
-      '⚠️ Something went wrong linking your account. Please try again from Spend Desk.'
+      '<b>SpendDesk | Connection Failed</b>\n\nOpen SpendDesk to retry.'
     );
     return new Response('ok');
   }
@@ -164,7 +164,7 @@ Deno.serve(async (request) => {
   await sendTelegramMessage(
     botToken,
     chatId,
-    '✅ Connected! Spend Desk will now send your transaction alerts to this chat.'
+    '<b>SpendDesk | Telegram Connected</b>\n\nYour SpendDesk alerts will be delivered to this chat.'
   );
   return new Response('ok');
 });
