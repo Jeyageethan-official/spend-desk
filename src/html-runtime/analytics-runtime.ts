@@ -311,7 +311,10 @@ export async function mountAnalyticsRuntime(options: AnalyticsRuntimeOptions = {
     const route = completedPageFor(event.target as Element); if (!route) return;
     event.preventDefault(); event.stopImmediatePropagation(); navigateCompletedPreview(route);
   }, { capture: true, signal: abort.signal });
-  const unsubscribe = engine.store.subscribe(state => { if (state.workspace) sync(); });
+  let lastWorkspace=engine.store.getState().workspace,lastSettings=engine.store.getState().settings;
+  const unsubscribe = options.persistentShell ? (()=>{}) : engine.store.subscribe(state => {
+    if(state.workspace&&(state.workspace!==lastWorkspace||state.settings!==lastSettings)){lastWorkspace=state.workspace;lastSettings=state.settings;sync();}
+  });
   let resizeTimer: number | undefined;
   window.addEventListener('resize', () => { window.clearTimeout(resizeTimer); resizeTimer = window.setTimeout(setViewport, 100); }, { signal: abort.signal });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (readThemePreference() === 'system') setTheme('system'); }, { signal: abort.signal });
