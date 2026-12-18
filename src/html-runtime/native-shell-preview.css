@@ -1286,7 +1286,7 @@ html #ns-route-host .ns-route.is-active :is(.sd-native-confirm-card,.sd5-record-
   animation:sd-action-modal-enter 180ms cubic-bezier(.22,1,.36,1) both!important
 }
 @media(min-width:900px){
- html #ns-route-host .ns-route.is-active :is(#m15,#final6) .sheet:not([data-sd110-exit]){animation:sd-action-modal-enter 180ms cubic-bezier(.22,1,.36,1) both!important}
+ html #ns-route-host .ns-route.is-active :is(#m15 .app.open > .sheet,#final6 #f6layer .sheet):not([data-sd110-exit]){animation:sd-action-modal-enter 180ms cubic-bezier(.22,1,.36,1) both!important}
 }
 :is(#native-shell,#ns-route-host) :is(button,[role="button"],summary):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):not(.switch){
  transition:scale 135ms cubic-bezier(.22,1,.36,1),background-color 140ms ease,color 140ms ease,border-color 140ms ease!important
@@ -1295,7 +1295,6 @@ html #ns-route-host .ns-route.is-active :is(.sd-native-confirm-card,.sd5-record-
 #ns-integrations .sd-sheet-choice .sd-inline-action-status{margin:3px 0 0!important;padding:0!important;border:0!important;background:transparent!important;font-size:11px;line-height:1.3}
 #ns-integrations .sd-sheet-choice[data-sd-inline-busy="true"]{opacity:1!important}
 #ns-integrations .sd-sheet-choice[data-sd-inline-busy="true"]>span:last-child{visibility:hidden}
-#ns-route-host #sdc1 main:not(.page):not(.backpage){animation:none}
 @media(prefers-reduced-motion:reduce){
  html #ns-route-host .ns-route.is-active :is(.sd-native-confirm-card,.sd5-record-sheet,.c1x-sheet,.overlay>.dialog,.sd5-delete-dialog,#m15 .sheet,#final6 .sheet){animation:none!important}
  :is(#native-shell,#ns-route-host) :is(button,[role="button"],summary){transition:none!important;scale:1!important}
