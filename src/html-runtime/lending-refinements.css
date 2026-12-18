@@ -96,3 +96,12 @@ html.dark .sd-person-context-menu{background:#272c29;color:#e8eee9;border-color:
 
 /* Match the painted date control, retaining its existing position and palette. */
 #final6 .sd-person-date-actions>.sd-create-person-action{position:relative!important;top:var(--sd-person-date-offset,0px)!important;bottom:auto!important;margin-block:0!important;transform:none!important}
+
+/* Accordion uses a single measured reveal; no animated page or scroll jump. */
+#final6 .sd-contact-reveal{display:flow-root;overflow:hidden;min-width:0}
+#final6 .sd-unified-contact[data-contact-opening=false] .sd-contact-chevron{transform:rotate(45deg)}
+html body dialog.sd-saved-people[open]{position:fixed!important;inset:0!important;margin:auto!important;display:flex!important;flex-direction:column!important;gap:12px!important;width:min(420px,calc(100vw - 32px))!important;height:fit-content!important;max-height:calc(100dvh - 40px)!important;min-height:0!important;overflow:auto!important;padding:18px!important;box-sizing:border-box!important}
+.sd-saved-people h3{margin:0}.sd-saved-people-list{overflow:auto;max-height:48dvh}.sd-saved-person-row{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--sd-line,#ccd8d0)}.sd-saved-person-row>span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+html body .sd-saved-person-row>button{width:auto!important;min-width:0!important;height:34px!important;min-height:34px!important;max-height:34px!important;padding:0 9px!important;flex:none!important;font-size:12px!important}.sd-saved-person-delete{color:var(--sd-negative,#ad5555)!important}.sd-saved-person-delete:disabled{opacity:.45!important}
+html body .sd-manage-saved-people{height:36px!important;min-height:36px!important;background:transparent!important;color:var(--sd-accent,#326b56)!important;border:0!important;text-align:left!important;padding:0!important;font-size:12px!important}
+html body .sd-saved-people>button{flex:none!important;min-height:40px!important;height:40px!important}
