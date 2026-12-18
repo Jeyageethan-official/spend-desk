@@ -231,7 +231,7 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
       carry.innerHTML='<span class="sd5-carry-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M21 10h-6a2 2 0 0 0 0 4h6"/></svg></span><strong data-carry-amount></strong><span class="sd5-carry-label">Yesterday’s balance</span><button type="button" data-continue-balance>Continue</button>';
       const action=carry.querySelector<HTMLButtonElement>('button')!,value=carry.querySelector<HTMLElement>('[data-carry-amount]')!,scope=engine.workspace.getScope();let saving=false;
       const refreshCarry=()=>{const offer=engine.transactions.offerCarryForward(date.value);carry.hidden=!offer||type()!=='Cash In'||scope!==engine.workspace.getScope();value.textContent=offer?money(offer.amount,true):'';action.disabled=saving||carry.hidden;};
-      action.onclick=()=>{if(saving||scope!==engine.workspace.getScope()||type()!=='Cash In'||!engine.transactions.offerCarryForward(date.value))return;saving=true;action.disabled=true;try{if(engine.transactions.acceptCarryForward(date.value)){carry.hidden=true;void closeForm();sync();notify('Yesterday balance continued');}else{saving=false;refreshCarry();}}catch(e){saving=false;refreshCarry();notify((e as Error).message,false);}};
+      action.onclick=()=>{if(saving||scope!==engine.workspace.getScope()||type()!=='Cash In'||!engine.transactions.offerCarryForward(date.value))return;saving=true;action.disabled=true;try{if(engine.transactions.acceptCarryForward(date.value)){carry.hidden=true;void closeForm().then(()=>{if(!options.persistentShell)sync();notify('Yesterday balance continued');});}else{saving=false;refreshCarry();}}catch(e){saving=false;refreshCarry();notify((e as Error).message,false);}};
       date.addEventListener('change',refreshCarry);
       const notesField=notes.closest('.c1x-field')||notes.previousElementSibling||notes;
       const divider=notesField.previousElementSibling;
@@ -252,8 +252,16 @@ export async function mountDashboardRuntime(options: DashboardRuntimeOptions = {
     const commit=()=>{bridge.closeDialog();resetReceipt();editing=null;closing=false;enhanceModal();};
     if(immediate||root.closest('[data-sd-route-reset]')){commit();return;}
     if(closing)return;closing=true;
-    const form=$('.c1x-sheet')||$('.overlay .dialog');const desktop=root.querySelector('.app')?.classList.contains('desktop');
-    if(form){form.inert=true;form.dataset.sd110Exit='true';await animate(form,[{opacity:1,transform:'none'},{opacity:0,transform:desktop?'translateY(4px) scale(.99)':'translateY(24px)'}],150,motion.close);}
+    const form=$('.c1x-sheet')||$('.overlay .dialog');const desktop=innerWidth>=900;
+    if(form){
+      // Match the entry motion with independent translate/scale properties:
+      // the source's important positioning transform must remain untouched.
+      form.inert=true;form.dataset.sd110Exit='true';
+      const duration=desktop?190:220;
+      if(layer){layer.dataset.sd110BackdropExit='true';layer.style.setProperty('--sd110-exit-duration',duration+'ms');}
+      const frames:Keyframe[]=desktop?[{opacity:1,translate:'0 0',scale:1},{opacity:0,translate:'0 12px',scale:.965}]:[{opacity:1,translate:'0 0',scale:1},{opacity:0,translate:'0 36px',scale:1}];
+      await animate(form,frames,duration,'cubic-bezier(.4,0,.6,1)');
+    }
     if(layer&&layer!==$('.overlay')){closing=false;return;}
     commit();root.dispatchEvent(new Event('sd-modal-exit-complete',{bubbles:true}));
   }
