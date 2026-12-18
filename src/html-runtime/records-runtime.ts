@@ -110,11 +110,11 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
     const valid = new Set(transactions.map(transaction => transaction.id));
     idByEngineId = new Map([...idByEngineId].filter(([id]) => valid.has(id)));
     engineIdBySourceId = new Map();
-    const ledger=salaryLedger(transactions);
-    const rows = (salaryEnabled(engine)?bySource(transactions,salaryFilter):transactions).map(transaction => {
+    const salaryOn=salaryEnabled(engine),ledger=salaryOn?salaryLedger(transactions):null;
+    const rows = (salaryOn?bySource(transactions,salaryFilter):transactions).map(transaction => {
       const id = sourceIdFor(transaction); engineIdBySourceId.set(id, transaction.id);
       const signed = transaction.type === 'cash_added' ? transaction.amount : -transaction.amount;
-      return [id, transaction.notes.trim() || transaction.category, transaction.paymentMethod === 'Card' ? 'Card' : 'Cash', signed, transaction.date, toSourceTime(transaction.time), transaction.category, iconFor(transaction), isInternalMovement(transaction), salaryEnabled(engine)?fundingLabel(transaction,ledger):undefined] as SourceRow;
+      return [id, transaction.notes.trim() || transaction.category, transaction.paymentMethod === 'Card' ? 'Card' : 'Cash', signed, transaction.date, toSourceTime(transaction.time), transaction.category, iconFor(transaction), isInternalMovement(transaction), ledger?fundingLabel(transaction,ledger):undefined] as SourceRow;
     });
     const stage = engine.workspace.isStageWorkspace();
     const signature = JSON.stringify([stage ? getLocalDateString() : null, rows]);
