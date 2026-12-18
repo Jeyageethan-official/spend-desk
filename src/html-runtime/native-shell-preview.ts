@@ -154,8 +154,10 @@ function syncBottomSignatureNav() {
   prevBottomIdx = activeIdx;
 }
 
+let routeMotionTimer=0;
 function setActive(next: Route, push = false, fromSettings = false, restoreScroll?: number) {
-  if (next !== active) {
+  const routeChanged=next!==active;
+  if (routeChanged) {
     const outgoingScroll = currentRouteScroll(active);
     // Store the current route position before replacing its history entry.
     // This avoids document-level restoration and the resulting shell jump.
@@ -187,6 +189,12 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
   if(push&&next==='settings'&&!fromSettings)resetSettingsSubpages?.();
   if(push&&next==='integrations')resetIntegrationSubpages?.(fromSettings?'overview':'sheets');
   refreshRouteProjection?.(next);
+  if(routeChanged){
+    window.clearTimeout(routeMotionTimer);
+    Object.values(roots).forEach(root=>root.classList.remove('sd-route-entering'));
+    roots[next].classList.add('sd-route-entering');
+    routeMotionTimer=window.setTimeout(()=>roots[next].classList.remove('sd-route-entering'),150);
+  }
   syncShellModalChrome?.();
   const activePage = navLabelByRoute[next];
   document.querySelectorAll<HTMLElement>('#native-shell [data-page]').forEach(node => {
