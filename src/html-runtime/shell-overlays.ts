@@ -33,6 +33,7 @@ export function createShellOverlaySynchronizer(shell: HTMLElement, activeRoot: (
   return function synchronize(): void {
     const root = activeRoot();
     const doc = root.ownerDocument.documentElement;
+    const setClass=(name:string,on:boolean)=>{if(doc.classList.contains(name)!==on)doc.classList.toggle(name,on);};
     // A browser can close a manual popover when its source DOM is moved or
     // replaced. Clear our stale attribute before testing source visibility:
     // the UA stylesheet hides closed popovers even if the source is open.
@@ -97,7 +98,7 @@ export function createShellOverlaySynchronizer(shell: HTMLElement, activeRoot: (
         }
       }
       if (!nodes.length) fallbackStack = [];
-      doc.classList.toggle('sd-shell-native-toplayer', nodes.length > 0 && sameStack(nodes, promoted) && nodes.every(node => node.matches(':popover-open')));
+      setClass('sd-shell-native-toplayer', nodes.length > 0 && sameStack(nodes, promoted) && nodes.every(node => node.matches(':popover-open')));
     }
     const nextBackground = new Set<HTMLElement>();
     if (layers.length) {
@@ -117,8 +118,8 @@ export function createShellOverlaySynchronizer(shell: HTMLElement, activeRoot: (
     });
     marked = nextMarked;
     background = nextBackground;
-    doc.classList.toggle('sd-shell-overlay-active', layers.length > 0 || dropdown);
-    doc.classList.toggle('sd-shell-modal-active', layers.length > 0);
+    setClass('sd-shell-overlay-active', layers.length > 0 || dropdown);
+    setClass('sd-shell-modal-active', layers.length > 0);
     // Inert blocks keyboard focus as well as clicks, without hiding or moving
     // persistent components. The source backdrop remains the dismissal target.
     if (shell.inert !== (layers.length > 0)) shell.inert = layers.length > 0;
