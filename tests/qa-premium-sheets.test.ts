@@ -6,7 +6,7 @@ import {planFullPremiumRefresh} from '../supabase/functions/spenddesk-qa-integra
 import {assertPremiumOwnership} from '../supabase/functions/spenddesk-qa-integrations/premium-ownership.ts';
 import {salaryMonthProjection} from '../supabase/functions/spenddesk-qa-integrations/premium-salary.ts';
 import {lendingProjection} from '../supabase/functions/spenddesk-qa-integrations/premium-lending.ts';
-import {literalCell} from '../supabase/functions/spenddesk-qa-integrations/premium-format.ts';
+import {literalCell,PREMIUM_REQUEST_MAX_BYTES} from '../supabase/functions/spenddesk-qa-integrations/premium-format.ts';
 import type {Transaction,LendItem} from '../supabase/functions/spenddesk-qa-integrations/finance.ts';
 const today='2026-12-15',stamp=today+'T00:00:00Z',resource='fixture-spreadsheet-id',identity='a'.repeat(32);
 const tx:Transaction={id:'income',date:'2026-12-01',type:'cash_added',category:'Income / Top-up',amount:85000,paymentMethod:'Cash',notes:'',createdAt:1,salarySource:'Salary',salaryCashAmount:85000};
@@ -182,4 +182,14 @@ test('v9 progress correction uses normalized native bars without deleting report
  assert.ok(formulas.some((x:string)=>x.includes('MAX(0,MIN(1,IFERROR(')&&x.includes('"charttype","bar"')));
  assert.ok(formulas.every((x:string)=>!x.includes(',-100)')));
  assert.ok(requests.every(r=>!r.deleteSheet));
+});
+
+test('Premium atomic installation accommodates a realistic 271-transaction ledger',()=>{
+ const transactions:Transaction[]=Array.from({length:271},(_,i)=>({id:'fixture-'+i,date:new Date(Date.UTC(2026,9,20+i%55)).toISOString().slice(0,10),time:'10:00',createdAt:i,type:i%5===0?'cash_added':'cash_expense',amount:100,paymentMethod:'Cash',notes:'Test transaction',category:['Food','Bills','Transport','Other','Cash Added'][i%5]}));
+ const lendItems:LendItem[]=Array.from({length:25},(_,i)=>({id:'loan-'+i,personName:'Fixture '+i,date:'2026-11-01',createdAt:i,type:i%2?'lent':'borrowed',status:'pending',amount:1000,thingsOrReason:'Fixture',phone:''}));
+ const plan=planOwnedPremiumInstallation({transactions,lendItems},book(),resource,identity,today,stamp);
+ const size=new TextEncoder().encode(JSON.stringify({requests:plan.requests})).length;
+ assert.ok(size>900000,'fixture must exceed the old production cap');
+ assert.ok(size<=PREMIUM_REQUEST_MAX_BYTES,'installation remains within bounded provider payload');
+ assert.equal((plan.requests as any[]).filter(r=>r.addSheet).length,5);
 });
