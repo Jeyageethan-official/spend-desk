@@ -31,7 +31,7 @@ type LendingBridge = {
   getDateRange(): { start: string; end: string };
   setDateRange(range: { start: string; end: string }): void;
   getSelected(): number | null;
-  closeSheet(): void;
+  closeSheet(defer?:boolean): void;
   toast(message: string): void;
   setDevice(device: 'Desktop' | 'Tablet' | 'Mobile'): void;
   setTheme(theme: 'Light' | 'Dark'): void;
@@ -130,7 +130,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const stop = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
   const requestSheetClose = (sheet: HTMLElement) => {
     if (root.querySelector('.sd-native-confirm')) return;
-    const close = () => finishModalExit(sheet,()=>{if(sheet.isConnected&&root.closest('.ns-route.is-active'))bridge.closeSheet();});
+    const close = () => finishModalExit(sheet,()=>{if(sheet.isConnected&&root.closest('.ns-route.is-active'))bridge.closeSheet(true);});
     const form=sheet.querySelector<HTMLElement>('#f6form');
     if(form && !root.closest('[data-sd-route-reset]') && hasChangedFields(form)) {
       openSharedConfirmation(root,{title:'Discard changes?',message:'Your unsaved record will be lost.',confirmLabel:'Discard',destructive:true,onConfirm:close});
@@ -289,7 +289,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     const close=()=>finishModalExit(dialog,()=>{dialog.close();dialog.remove();});
     form.querySelector('[data-cancel]')?.addEventListener('click',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
     form.querySelector('[data-full]')?.addEventListener('click',()=>{input.value=(total/100).toFixed(2);refresh();});input.addEventListener('input',refresh);
-    form.addEventListener('submit',e=>{e.preventDefault();if(submit.disabled||scope!==engine.workspace.getScope())return;submit.disabled=true;try{engine.lending.settleMany(items.map(x=>x.id),Number(input.value),workspaceDate()?new Date(workspaceDate()+'T12:00:00'):new Date(),salaryEnabled(engine)&&type==='borrowed'?readSource(form):undefined);selectionMode=false;selectedSourceIds.clear();close();sync();notify('Payment recorded');}catch(error){notify(error instanceof Error?error.message:'Payment failed',false);refresh();}});
+    form.addEventListener('submit',e=>{e.preventDefault();if(submit.disabled||scope!==engine.workspace.getScope())return;submit.disabled=true;try{engine.lending.settleMany(items.map(x=>x.id),Number(input.value),workspaceDate()?new Date(workspaceDate()+'T12:00:00'):new Date(),salaryEnabled(engine)&&type==='borrowed'?readSource(form):undefined);selectionMode=false;selectedSourceIds.clear();close();if(!options.persistentShell)sync();notify('Payment recorded');}catch(error){notify(error instanceof Error?error.message:'Payment failed',false);refresh();}});
     document.body.append(dialog);refresh();try{dialog.showModal();}catch{dialog.remove();}
   };
   let personMenu:HTMLElement|null=null,personMenuAnchor:HTMLButtonElement|null=null,personMenuAbort:AbortController|null=null;
@@ -374,7 +374,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         onConfirm: () => {
           try {
             deleteLendingWithUndo(engine,root,selected.map(item=>item.id));
-            selectionMode = false; selectedSourceIds.clear(); sync();
+            selectionMode = false; selectedSourceIds.clear(); if(!options.persistentShell)sync();
             
           } catch (error) { sync(); notify(error instanceof Error ? error.message : 'Delete failed', false); }
         },
@@ -408,7 +408,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         onConfirm: () => {
           try {
             const next = settling?engine.lending.settle(id,repayment,workspaceDate()?new Date(workspaceDate()+'T12:00:00'):new Date(),repaySource):engine.lending.toggleSettlement(id);
-            bridge.closeSheet(); sync(); notify(next.status === 'settled' ? 'Settlement confirmed' : settling?'Repayment saved':'Record re-opened');
+            bridge.closeSheet(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); notify(next.status === 'settled' ? 'Settlement confirmed' : settling?'Repayment saved':'Record re-opened');
           } catch (error) { notify(error instanceof Error ? error.message : 'Settlement could not be completed.', false); }
         },
       });
@@ -426,7 +426,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         confirmLabel: 'Delete',
         destructive: true,
         onConfirm: () => {
-          try { deleteLendingWithUndo(engine,root,[id]); bridge.closeSheet(); sync(); }
+          try { deleteLendingWithUndo(engine,root,[id]); bridge.closeSheet(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); }
           catch (error) { notify(error instanceof Error ? error.message : 'Delete failed', false); }
         },
       });
@@ -438,7 +438,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
       if (!id) { notify('Lending record was not found.', false); return; }
       try {
         const item = engine.lending.toggleSettlement(id);
-        bridge.closeSheet(); sync(); notify(item.status === 'settled' ? 'Settlement confirmed' : 'Record re-opened');
+        bridge.closeSheet(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); notify(item.status === 'settled' ? 'Settlement confirmed' : 'Record re-opened');
       } catch (error) { notify(error instanceof Error ? error.message : 'Settlement could not be completed.', false); }
       return;
     }
@@ -488,7 +488,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         phone: String(fields.get('phone') || '').trim() || undefined,
         ...(salaryEnabled(engine)?{salarySource:type==='borrowed'?'General' as const:readSource(form)}:{}),
       });
-      bridge.closeSheet(); sync(); notify(engine.workspace.isStageWorkspace()?'Record saved on device':'Record saved');
+      bridge.closeSheet(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); notify(engine.workspace.isStageWorkspace()?'Record saved on device':'Record saved');
     } catch (error) { notify(error instanceof Error ? error.message : 'Record could not be saved.', false); }
   }, { capture: true, signal: abort.signal });
 
@@ -616,7 +616,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const dispose = () => { closePersonMenu();window.clearTimeout(selectionPressTimer); abort.abort(); cancelAnimationFrame(personDateFrame); personDateResize.disconnect(); personDateTheme.disconnect(); cancelAnimationFrame(navigationFrame); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
-  return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{closePersonMenu();window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;selectionMode=false;selectedSourceIds.clear();bridge.closeSheet();closeHeaderPopover();renderBulkSelection();} };
+  return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{closePersonMenu();window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;const wasSelecting=selectionMode;selectionMode=false;selectedSourceIds.clear();if(root.querySelector('#f6layer .sheet'))bridge.closeSheet(true);closeHeaderPopover();if(wasSelecting)renderBulkSelection();} };
 }
 
 if (!document.documentElement.dataset.nativeShellPreview) void mountLendingRuntime().catch(error => {
