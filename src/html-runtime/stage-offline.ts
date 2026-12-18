@@ -156,8 +156,8 @@ export function watchStageRemote(user:Owner,baseHash:string,notice:(state:Remote
       if(!running&&(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'))void check();
     });
   const offline=()=>report('offline');const visible=()=>{if(document.visibilityState==='visible')void check();};
-  window.addEventListener('online',check);window.addEventListener('offline',offline);document.addEventListener('visibilitychange',visible);
+  window.addEventListener('online',check);window.addEventListener('offline',offline);window.addEventListener('focus',visible);document.addEventListener('visibilitychange',visible);
   // Reconcile missed events (including DELETE filter limitations) while visible.
-  timer=setInterval(()=>{if(Date.now()-lastChecked>=(subscribed?60000:10000))visible();},5000);void check();
-  return ()=>{disposed=true;clearInterval(timer);window.removeEventListener('online',check);window.removeEventListener('offline',offline);document.removeEventListener('visibilitychange',visible);void c.removeChannel(channel);};
+  timer=setInterval(()=>{if(Date.now()-lastChecked>=(subscribed?15000:3000))visible();},3000);void check();
+  return ()=>{disposed=true;clearInterval(timer);window.removeEventListener('online',check);window.removeEventListener('offline',offline);window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible);void c.removeChannel(channel);};
 }
