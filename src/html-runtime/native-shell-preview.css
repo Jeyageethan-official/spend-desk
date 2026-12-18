@@ -1277,3 +1277,12 @@ html:not(.sd-shell-native-toplayer) #ns-route-host .ns-route.is-active [data-ns-
 html #ns-route-host .ns-route #sd5 .sd5-carry-highlight{display:flex;align-items:center;gap:8px;padding:8px 10px;margin:10px 0;background:var(--sd-accent-soft,#D4E1D8);color:var(--sd-accent,#285C49);border-radius:8px;min-width:0;box-sizing:border-box}
 html #ns-route-host .ns-route #sd5 .sd5-carry-highlight[hidden]{display:none!important}
 #sd5 .sd5-carry-icon{display:grid;place-items:center;flex:0 0 17px}#sd5 .sd5-carry-highlight strong{font-size:13px;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums}#sd5 .sd5-carry-label{flex:1;min-width:0;font-size:11px;line-height:1.25;color:inherit}#sd5 .sd5-carry-highlight button{flex:none;white-space:nowrap;background:var(--sd-accent,#326B56);color:var(--sd-accent-ink,#fff);border:0;border-radius:6px;font:600 12px/1.2 inherit;padding:8px 12px;cursor:pointer}#sd5 .sd5-carry-highlight button:disabled{opacity:.55}
+
+/* Lightweight modal backdrop: retain the approved dim tint without repeatedly
+   rasterizing the full financial ledger during a sheet transition. */
+html.sd-shell-modal-active:not(.sd-shell-native-toplayer) #native-shell :is(.sd-dashboard-header,.sd-dashboard-sidebar,.sd-dashboard-bottom,.ns-bottom-fade,.sd-native-header-pop),
+html:not(.sd-shell-native-toplayer) #ns-route-host .ns-route.is-active [data-ns-modal-background]{filter:none!important}
+html:not(.sd-shell-native-toplayer) #ns-route-host .ns-route.is-active [data-ns-modal-backdrop],
+html.sd-shell-native-toplayer #ns-route-host [data-ns-toplayer="backdrop"]::backdrop,
+html body dialog.sd-p2-confirm::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.sd-shell-native-toplayer [data-ns-toplayer="backdrop"]::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
