@@ -1365,8 +1365,8 @@ async function start() {
   let lastDark: boolean | null = null;
   const syncTheme = () => {
     const isDark = document.documentElement.classList.contains('dark');
-    shell.classList.toggle('dark', isDark);
-    Object.values(roots).forEach(root => root.querySelector('.app')?.classList.toggle('dark', isDark));
+    if(shell.classList.contains('dark')!==isDark)shell.classList.toggle('dark',isDark);
+    Object.values(roots).forEach(root=>{const app=root.querySelector('.app');if(app&&app.classList.contains('dark')!==isDark)app.classList.toggle('dark',isDark);});
     if (lastDark !== isDark) {
       lastDark = isDark;
       const win = window as Window & {
@@ -1404,7 +1404,7 @@ async function start() {
   };
 
   syncTheme();
-  const themeObserver = new MutationObserver(syncTheme);
+  const themeObserver = new MutationObserver(()=>{if(lastDark!==document.documentElement.classList.contains('dark'))syncTheme();});
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
   // Route overlays stay in their original DOM so delegated runtime handlers,
@@ -1414,7 +1414,16 @@ async function start() {
   syncShellModalChrome = syncModalChrome;
   let modalFrame=0;
   const scheduleModalChrome=()=>{if(!modalFrame)modalFrame=requestAnimationFrame(()=>{modalFrame=0;syncModalChrome();retryCleanRemote?.();});};
-  const modalObserver = new MutationObserver(changes=>{const root=roots[active];if(changes.some(change=>root.contains(change.target)))scheduleModalChrome();});
+  const overlayNodes='.overlay,.veil,.modal,.sheet,.caloverlay,.caldialog,.sd-b2-add-layer,.sd5-sheet-overlay,.sd5-photo-overlay,.sd5-calendar-layer,.sd5-delete-confirm,.sd-records-calendar-layer,.sd-native-confirm';
+  const modalObserver = new MutationObserver(changes=>{
+    const root=roots[active];
+    if(changes.some(change=>{
+      if(!root.contains(change.target)||!(change.target instanceof Element))return false;
+      if(change.type==='attributes')return change.target.matches(overlayNodes+',.app,.layer,.main');
+      return [...change.addedNodes,...change.removedNodes].some(node=>node instanceof Element&&(node.matches(overlayNodes)||!!node.querySelector(overlayNodes)));
+    }))scheduleModalChrome();
+  });
+  document.addEventListener('close',scheduleModalChrome,true);
   Object.values(roots).forEach(root => {
     modalObserver.observe(root, {
       childList: true, subtree: true, attributes: true,
@@ -1436,13 +1445,18 @@ async function start() {
   window.addEventListener('online',updateConnectivity);window.addEventListener('offline',updateConnectivity);
   const disposeRecordPolish=installRecordInteractionPolish(routeHost);
   const disposeExitMotion = Object.values(roots).map(installSourceExitMotion);
-  const legacyNotices = new MutationObserver(()=>{
-    const route=roots[active];
-    route.querySelectorAll<HTMLElement>('.toast:not(.sd-native-toast),.sd5-notification:not(.sd-native-toast)').forEach(node=>{
-      const message=node.querySelector('.copy b')?.textContent?.trim()||node.textContent?.trim();
-      if(!message)return;node.remove();
-      showSignatureToast(route,message,true,signatureKind(message,true));
-    });
+  const legacyNoticeSelector='.toast:not(.sd-native-toast),.sd5-notification:not(.sd-native-toast)';
+  const legacyNotices = new MutationObserver(changes=>{
+    const route=roots[active],found=new Set<HTMLElement>();
+    for(const change of changes){if(!route.contains(change.target))continue;
+      if(change.target instanceof HTMLElement){const parent=change.target.closest<HTMLElement>(legacyNoticeSelector);if(parent)found.add(parent);}
+      for(const node of change.addedNodes){if(!(node instanceof HTMLElement))continue;
+        if(node.matches(legacyNoticeSelector))found.add(node);node.querySelectorAll<HTMLElement>(legacyNoticeSelector).forEach(n=>found.add(n));
+      }
+    }
+    for(const node of found){if(!route.contains(node))continue;const message=node.querySelector('.copy b')?.textContent?.trim()||node.textContent?.trim();
+      if(!message)continue;node.remove();showSignatureToast(route,message,true,signatureKind(message,true));
+    }
   });
   Object.values(roots).forEach(root=>legacyNotices.observe(root,{subtree:true,childList:true}));
 
@@ -1643,7 +1657,7 @@ async function start() {
     registerPersistentShellNavigator(null);
     unsubscribe();cancelAnimationFrame(projectionFrame);refreshRouteProjection=null;
     themeObserver.disconnect();
-    modalObserver.disconnect();cancelAnimationFrame(modalFrame);
+    modalObserver.disconnect();cancelAnimationFrame(modalFrame);document.removeEventListener('close',scheduleModalChrome,true);
     Object.values(roots).forEach(root => {
       root.removeEventListener('transitionend', scheduleModalChrome, true);
       root.removeEventListener('transitioncancel', scheduleModalChrome, true);
