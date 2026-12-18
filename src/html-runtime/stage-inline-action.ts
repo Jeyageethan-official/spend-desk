@@ -41,6 +41,7 @@ export function inlineAction(root:HTMLElement,trigger:HTMLElement,initial:string
     if(!message){note.remove();return;}
     if(note.dataset.tone!==tone)note.dataset.tone=tone;
     if(note.textContent!==message)note.textContent=message;
+    if(id?.attribute==='data-file'){const label=button.querySelector('.grow');if(label&&note.parentElement!==label){label.append(note);return;}if(label)return;}
     const anchor=button.closest<HTMLElement>('.entry')??button;
     if(anchor.nextElementSibling!==note)anchor.insertAdjacentElement('afterend',note);
   };
