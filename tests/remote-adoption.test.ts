@@ -42,5 +42,31 @@ test('legacy conflict is retained exactly; recovery never deletes it without a v
   mem.set(draftKey(owner.id),raw);
   const journal=new StageOfflineJournal(owner,cloud,await snapshotHash(cloud),storage);
   assert.equal(journal.conflict,true);assert.equal(mem.get(draftKey(owner.id)),raw);
-  const key=journal.archive();assert.ok(key.startsWith(recoveryDraftPrefix(owner.id)));assert.equal(mem.get(key),raw);assert.equal(mem.has(draftKey(owner.id)),false);
+  assert.equal(journal.legacyConflict,true);
+  const recovered=journal.recoverLegacyConflict();
+  assert.equal(recovered.conflict,false);assert.equal(recovered.hasDraft,false);
+  const key=[...mem.keys()].find(k=>k.startsWith(recoveryDraftPrefix(owner.id)));
+  assert.ok(key);assert.equal(mem.get(key),raw);assert.equal(mem.has(draftKey(owner.id)),false);
+  assert.equal(recovered.restore(projectStageWorkspace(owner,cloud)).transactions[0].amount,1000);
+});
+
+test('automatic recovery never archives a competing edit with a known baseline',async()=>{
+  const initial=projectStageWorkspace(owner,null),cloud=buildStageCandidate(owner,null,{...initial,...rows(a)},1);
+  const mem=new Map<string,string>(),storage={getItem:(k:string)=>mem.get(k)??null,setItem:(k:string,v:string)=>{mem.set(k,v)},removeItem:(k:string)=>{mem.delete(k)}};
+  const journal=new StageOfflineJournal(owner,cloud,await snapshotHash(cloud),storage);
+  journal.save({...initial,...rows({...a,amount:1200})});
+  const competing=buildStageCandidate(owner,cloud,{...initial,...rows({...a,amount:1300})},2);
+  const conflict=new StageOfflineJournal(owner,competing,await snapshotHash(competing),storage);
+  const retained=mem.get(draftKey(owner.id));
+  assert.equal(conflict.conflict,true);assert.equal(conflict.legacyConflict,false);
+  assert.equal(conflict.recoverLegacyConflict(),conflict);assert.equal(mem.get(draftKey(owner.id)),retained);
+});
+test('failed automatic recovery keeps the original legacy draft',async()=>{
+  const initial=projectStageWorkspace(owner,null),cloud=buildStageCandidate(owner,null,{...initial,...rows(a)},1);
+  const raw=JSON.stringify({version:1,ownerId:owner.id,baseHash:'0'.repeat(64),savedAt:1,...rows({...a,amount:1200})});
+  const mem=new Map([[draftKey(owner.id),raw]]);
+  const storage={getItem:(k:string)=>mem.get(k)??null,setItem:()=>{throw Error('Storage full');},removeItem:(k:string)=>{mem.delete(k)}};
+  const conflict=new StageOfflineJournal(owner,cloud,await snapshotHash(cloud),storage);
+  assert.throws(()=>conflict.recoverLegacyConflict(),/Storage full/);
+  assert.equal(mem.get(draftKey(owner.id)),raw);
 });
