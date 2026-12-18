@@ -11,17 +11,27 @@ const canonical = (v:unknown):string => {
   if(v!==null&&typeof v==='object')return '{'+Object.entries(v).filter(([,x])=>x!==undefined).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>JSON.stringify(k)+':'+canonical(x)).join(',')+'}';
   return JSON.stringify(v) ?? 'null';
 };
-export const sameSnapshot = (a:unknown,b:unknown) => canonical(a)===canonical(b);
+/** Compare JSON values without serializing large identical fields (receipts). */
+export function sameSnapshot(a:unknown,b:unknown):boolean{
+  if(a===b)return true;
+  if(Array.isArray(a)||Array.isArray(b))return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameSnapshot(v,b[i]));
+  if(a!==null&&b!==null&&typeof a==='object'&&typeof b==='object'){
+    const left=Object.entries(a).filter(([,v])=>v!==undefined),right=Object.entries(b).filter(([,v])=>v!==undefined);
+    const other=b as Record<string,unknown>;
+    return left.length===right.length&&left.every(([k,v])=>Object.prototype.hasOwnProperty.call(other,k)&&other[k]!==undefined&&sameSnapshot(v,other[k]));
+  }
+  return canonical(a)===canonical(b);
+}
 const deleted = (prior:string[]|undefined, before:{id:string}[], after:{id:string}[]) => {
   const active=new Set(after.map(x=>x.id));return [...new Set([...(prior||[]),...before.filter(x=>!active.has(x.id)).map(x=>x.id)])].filter(id=>!active.has(id));
 };
-export function buildStageCandidate(user:Owner, base:CloudWorkspace|null, draft:RuntimeWorkspace, now:number):CloudWorkspace {
+export function buildStageCandidate(user:Owner, base:CloudWorkspace|null, draft:RuntimeWorkspace, now:number, copy=true):CloudWorkspace {
   const before=projectStageWorkspace(user,base);
   validateStageLedger(before,draft);
   const unchangedRaw=<T extends {id:string}>(old:T[],projected:T[],current:T[])=>{const raw=new Map(old.map(x=>[x.id,x]));const views=new Map(projected.map(x=>[x.id,x]));return current.map(x=>views.has(x.id)&&sameSnapshot(views.get(x.id),x)?raw.get(x.id)||x:x);};
   // Preserve all unrelated integration configuration, unknown fields, and historical data.
   const next:CloudWorkspace = {...(base||{version:1,updatedAt:0,alertPhone:'',telegramAlertConfig:{enabled:false,chatId:''},activeSheet:null,profile:draft.profile,currency:'LKR',dailyRefresh:true,categories:draft.categories,budgetConfig:draft.budget,transactions:[],lendItems:[]}),owner:user.email!.trim().toLowerCase(),updatedAt:now,transactions:unchangedRaw(base?.transactions||[],before.transactions,draft.transactions),lendItems:unchangedRaw(base?.lendItems||[],before.lendItems,draft.lendItems),deletedTxIds:deleted(base?.deletedTxIds,before.transactions,draft.transactions),deletedLendIds:deleted(base?.deletedLendIds,before.lendItems,draft.lendItems)};
-  projectStageWorkspace(user,next);return jsonCopy(next);
+  projectStageWorkspace(user,next);return copy?jsonCopy(next):next;
 }
 export type CommitResult = 'saved'|'already_saved'|'conflict';
 export interface StageTransport { currentOwner():Promise<string|null>; compareAndSave(owner:string,base:CloudWorkspace|null,next:CloudWorkspace):Promise<CommitResult>; }
