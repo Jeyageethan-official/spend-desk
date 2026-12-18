@@ -534,9 +534,9 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
   const decorateGroups=()=>{
     const list=root.querySelector<HTMLElement>('#f6list');if(!list)return;
     const entries=[...list.querySelectorAll<HTMLButtonElement>('.entry[data-record]')];if(!entries.length)return;
+    if(entries.every(e=>e.closest('.sd-unified-contact'))&&list.dataset.groupSelection===String(selectionMode))return;
     const data=new Map(bridge.getRows().map(x=>[x.id,x]));
     const records=new Map((engine.store.getState().workspace?.lendItems||[]).map(x=>[x.id,x]));
-    if(entries.every(e=>e.closest('.sd-unified-contact'))&&list.dataset.groupSelection===String(selectionMode))return;
     list.dataset.groupSelection=String(selectionMode);
     const groups=new Map<string,HTMLButtonElement[]>();
     for(const entry of entries){const row=data.get(Number(entry.dataset.record));if(!row)continue;const k=(row.name.trim().toLocaleLowerCase()||'record-'+row.id)+'|'+row.phone.trim();const items=groups.get(k)||[];items.push(entry);groups.set(k,items);}
@@ -604,15 +604,16 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     const b=document.createElement('button');b.type='button';b.dataset.createPerson='true';b.className='sd-create-person-action';b.setAttribute('aria-label','Create person');b.title='Create person';b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M19 8v6m-3-3h6"/></svg>';
     date.before(b);date.parentElement?.classList.add('sd-person-date-actions');personDate=date;personAction=b;matchPersonDate();personDateResize.observe(date);
   };
-  const navigationObserver = new MutationObserver(() => {
+  let navigationFrame=0;
+  const navigationObserver = new MutationObserver(() => {if(navigationFrame)return;navigationFrame=requestAnimationFrame(()=>{navigationFrame=0;
     decorateGroups();decorateNames();decoratePersonAction();
     decorateCompletedNavigation(root);
     installLendingDeletionAction();
     const panel = root.querySelector<HTMLElement>('.panel:has(.toolbar)');
     if (panel && options.persistentShell && (selectionMode ? !panel.querySelector('.sd-lending-selection-head') || Boolean(panel.querySelector('.entry:not(.sd-lending-selection-row)')) : Boolean(panel.querySelector('[data-sd-lend-selection="start"]')))) renderBulkSelection();
-  });
+  });});
   navigationObserver.observe(root, { childList: true, subtree: true });decorateGroups();decorateNames();decoratePersonAction();
-  const dispose = () => { closePersonMenu();window.clearTimeout(selectionPressTimer); abort.abort(); cancelAnimationFrame(personDateFrame); personDateResize.disconnect(); personDateTheme.disconnect(); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
+  const dispose = () => { closePersonMenu();window.clearTimeout(selectionPressTimer); abort.abort(); cancelAnimationFrame(personDateFrame); personDateResize.disconnect(); personDateTheme.disconnect(); cancelAnimationFrame(navigationFrame); navigationObserver.disconnect(); unsubscribe(); if (ownsEngine) void engine.dispose(); };
   if (!options.persistentShell) window.addEventListener('pagehide', dispose, { once: true });
   root.dataset.runtimeReady = 'true'; root.dataset.runtimeRenderer = 'native-html';
   return { dispose, update: sync, setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();}, resetTransient:()=>{closePersonMenu();window.clearTimeout(selectionPressTimer);suppressSelectionClick=false;selectionMode=false;selectedSourceIds.clear();bridge.closeSheet();closeHeaderPopover();renderBulkSelection();} };
