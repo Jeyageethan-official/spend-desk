@@ -1,56 +1,19 @@
-import { animate, motion } from './motion';
-
-/**
- * The approved M15 document normally replaces its complete tree for every
- * filter/search operation.  This preserves its source markup while retaining
- * stable record nodes, matching the Dashboard Records card transition.
- */
-export function patchM15Rows(list: HTMLElement, html: string) {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  const desired = [...template.content.children] as HTMLElement[];
-  const old = new Map(
-    [...list.querySelectorAll<HTMLElement>(':scope > .record[data-record]')]
-      .map(row => [row.dataset.record, row]),
-  );
-  const positions = new Map([...old.values()].map(row => [row, row.getBoundingClientRect().top]));
-
-  // Date headings are source-owned and inexpensive. The keyed transaction
-  // rows below are deliberately retained so their fade/settle is identical
-  // to Dashboard's patchRecords behaviour.
-  for (const child of [...list.children]) {
-    if (!child.classList.contains('record')) child.remove();
+/** Commit a keyed list in one DOM batch, with no per-row forced layouts. */
+const listMarkup=new WeakMap<HTMLElement,string>();
+export function patchM15Rows(list:HTMLElement,html:string){
+  if(listMarkup.get(list)===html)return;
+  const template=document.createElement('template');template.innerHTML=html;
+  const old=new Map([...list.querySelectorAll<HTMLElement>(':scope > .record[data-record]')].map(row=>[row.dataset.record,row]));
+  const fragment=document.createDocumentFragment();
+  for(const next of [...template.content.children] as HTMLElement[]){
+    const existing=next.classList.contains('record')&&next.dataset.record?old.get(next.dataset.record):undefined;
+    if(existing){
+      if(existing.className!==next.className)existing.className=next.className;
+      if(existing.innerHTML!==next.innerHTML)existing.innerHTML=next.innerHTML;
+      fragment.append(existing);
+    }else fragment.append(next);
   }
-  for (const next of desired) {
-    if (!next.classList.contains('record') || !next.dataset.record) {
-      list.append(next);
-      continue;
-    }
-    const existing = old.get(next.dataset.record);
-    if (!existing) {
-      list.append(next);
-      void animate(next, [{ opacity: 0 }, { opacity: 1 }], 160, motion.open);
-      continue;
-    }
-    old.delete(next.dataset.record);
-    const changed = existing.innerHTML !== next.innerHTML || existing.className !== next.className;
-    if (changed) {
-      existing.className = next.className;
-      existing.innerHTML = next.innerHTML;
-      void animate(existing, [{ opacity: .7 }, { opacity: 1 }], 160, motion.open);
-    }
-    list.append(existing);
-    const delta = (positions.get(existing) || 0) - existing.getBoundingClientRect().top;
-    if (delta) void animate(existing, [{ opacity: .82 }, { opacity: 1 }], 140, motion.open);
-  }
-  for (const row of old.values()) {
-    row.inert = true;
-    delete row.dataset.record;
-    void animate(row, [
-      { opacity: 1, height: `${row.offsetHeight}px`, overflow: 'hidden' },
-      { opacity: 0, height: '0px', paddingTop: '0px', paddingBottom: '0px', overflow: 'hidden' },
-    ], 180, motion.close).then(() => row.remove());
-  }
+  list.replaceChildren(fragment);listMarkup.set(list,html);
 }
 
 export function commitRecordsM15(root: HTMLElement, html: string) {
