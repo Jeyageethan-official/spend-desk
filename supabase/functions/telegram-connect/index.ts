@@ -76,7 +76,7 @@ const sendTelegramMessage = async (
     const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text }),
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML' }),
     });
     const data = await response.json();
     return Boolean(response.ok && data?.ok);
@@ -198,7 +198,7 @@ Deno.serve(async (request) => {
     const delivered = await sendTelegramMessage(
       botToken,
       String(link.chat_id),
-      '✅ Spend Desk test notification successful! Your Telegram alerts are connected.'
+      '<b>SpendDesk | Test Notification</b>\n\nTelegram alerts are connected and working.'
     );
     if (!delivered) {
       return json(
