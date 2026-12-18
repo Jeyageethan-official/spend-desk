@@ -25,7 +25,7 @@ type RecordsBridge = {
   startSelection(id?: number): void;
   getDetail(): number | null;
   getEditing(): boolean;
-  closeTransient(): void;
+  closeTransient(defer?:boolean): void;
   toast(message: string): void;
   setDevice(device: 'mobile' | 'tablet' | 'desktop'): void;
   setTheme(theme: 'light' | 'dark'): void;
@@ -223,7 +223,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
         identity: ids.length === 1 ? (() => {const item = engine.store.getState().workspace?.transactions.find(t=>t.id===ids[0]); return item ? `${item.notes.trim() || item.category} · Rs ${item.amount.toLocaleString('en-LK')}` : undefined;})() : undefined,
         message: canUndoLocally(engine)?'You can undo this briefly after deletion.':'This cannot be undone.', confirmLabel: 'Delete', destructive: true,
         onConfirm: () => {
-          try { deleteTransactionsWithUndo(engine,root,ids); bridge.closeTransient(); sync();  }
+          try { deleteTransactionsWithUndo(engine,root,ids); bridge.closeTransient(Boolean(options.persistentShell)); if(!options.persistentShell)sync();  }
           catch (error) { notify(error instanceof Error ? error.message : 'Delete failed', false); }
         },
       });
@@ -234,7 +234,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
       const sourceIds = bridge.getDetail() !== null ? [bridge.getDetail()!] : bridge.getSelected();
       const ids = sourceIds.map(id => engineIdBySourceId.get(id)).filter((id): id is string => Boolean(id));
       try {if (ids.length) deleteTransactionsWithUndo(engine,root,ids);
-      bridge.closeTransient(); sync();}catch(e){notify(e instanceof Error?e.message:'Delete failed',false);} 
+      bridge.closeTransient(Boolean(options.persistentShell)); if(!options.persistentShell)sync();}catch(e){notify(e instanceof Error?e.message:'Delete failed',false);} 
       return;
     }
     if(data.edit!==undefined){const sid=bridge.getDetail(),r=salaryRows(engine).find(t=>sid!==null&&t.id===engineIdBySourceId.get(sid));if(r?.salaryMovement&&r.salaryMovement!=='external'){stop(event);notify('Manage this movement from its original action.',false);return;}}
@@ -258,7 +258,7 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
         receiptImage: current.receiptImage, receiptMetadata: current.receiptMetadata,
         ...(salaryPreview(engine)?{salarySource:current.type==='cash_added'?(readSource(root)==='Salary'?'Salary' as const:undefined):salaryEnabled(engine)?readSource(root):undefined,salaryCashAmount:current.type==='cash_added'?readSalarySplit(root):undefined,salaryMovement:current.salaryMovement==='external'&&payment==='Cash'?'external' as const:undefined}:{}),
       });
-      bridge.closeTransient(); sync(); notify(engine.workspace.isStageWorkspace()?'Changes saved on device':'Transaction updated');}catch(e){notify((e as Error).message,false);}
+      bridge.closeTransient(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); notify(engine.workspace.isStageWorkspace()?'Changes saved on device':'Transaction updated');}catch(e){notify((e as Error).message,false);}
       return;
     }
     if (data.reset !== undefined) {
@@ -300,10 +300,11 @@ export async function mountRecordsRuntime(options: RecordsRuntimeOptions = {}): 
     if(bridge.getEditing()) {const pay=sheet.querySelector<HTMLSelectElement>('#m15pay');if(!pay||sheet.querySelector('.sd-salary-source'))return;if(record.type==='cash_added'||salaryEnabled(engine)){const row=attachSource(sheet,pay.closest('.field')!,record.type==='cash_added'?'Add to':'Spend from',record.salarySource||'General');const update=()=>{row.hidden=record.type!=='cash_added'&&record.salaryMovement==='external';};pay.addEventListener('change',update);update();if(record.type==='cash_added'){const amount=sheet.querySelector<HTMLInputElement>('#m15amount');if(amount)attachSalarySplit(sheet,amount,record);}}const cat=sheet.querySelector<HTMLSelectElement>('#m15cat');if(record.type==='cash_added'&&cat){const names=(engine.store.getState().workspace?.categories||[]).filter(c=>c.type==='Income'&&c.id!=='cat-salary').map(c=>c.name);const current=record.category;cat.replaceChildren(...[...new Set([current,...names])].map(n=>new Option(n,n,false,n===current)));}if(record.type==='cash_added'&&cat&&!cat.dataset.salaryBound){cat.dataset.salaryBound='true';cat.addEventListener('change',()=>setSource(sheet,cat.value.trim().toLowerCase()==='salary'?'Salary':'General'));}}
     else if(salaryEnabled(engine)&&!sheet.querySelector('.sd-salary-detail-label')){const facts=sheet.querySelector('.facts');if(facts){const line=document.createElement('div');line.className='fact sd-salary-detail-label';const label=document.createElement('span');label.className='label';label.textContent='Source';const val=document.createElement('strong');val.textContent=sourceOf(record);line.append(label,val);facts.append(line);const f=salaryLedger(salaryRows(engine)).funding.get(record.id);const add=(name:string,value:number)=>{if(!value)return;const row=document.createElement('div');row.className='fact sd-salary-detail-label';const label=document.createElement('span');label.className='label';label.textContent=name;const amount=document.createElement('strong');amount.textContent='LKR '+value.toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});row.append(label,amount);facts.append(row);};if(f&&sourceOf(record)==='General'&&f.salary){add('Other General funds',f.general);add('Salary funds',f.salary);}if(f&&record.salaryMovement!=='external')add('Out of Wallet',f.outside);}}
   };
-  const navigationObserver=new MutationObserver(()=>{decorateCompletedNavigation(root);decorateSelectionBar();decorateSalaryDetail();const main=root.querySelector<HTMLElement>('.workspace-inner');if(main)sourceFilter(main,engine,salaryFilter,v=>{salaryFilter=v;sync();});});navigationObserver.observe(root,{childList:true,subtree:true});decorateSelectionBar();
-  const dispose=()=>{abort.abort();delete closeMotionRoot.__sdRecordsCloseMotion;navigationObserver.disconnect();if(ownsEngine)void engine.dispose();};
+  let navigationFrame=0;
+  const navigationObserver=new MutationObserver(()=>{if(options.persistentShell&&!root.closest('.ns-route.is-active'))return;if(navigationFrame)return;navigationFrame=requestAnimationFrame(()=>{navigationFrame=0;decorateCompletedNavigation(root);decorateSelectionBar();decorateSalaryDetail();const main=root.querySelector<HTMLElement>('.workspace-inner');if(main)sourceFilter(main,engine,salaryFilter,v=>{if(salaryFilter!==v){salaryFilter=v;sync();}});});});navigationObserver.observe(root,{childList:true,subtree:true});decorateSelectionBar();
+  const dispose=()=>{abort.abort();delete closeMotionRoot.__sdRecordsCloseMotion;navigationObserver.disconnect();cancelAnimationFrame(navigationFrame);if(ownsEngine)void engine.dispose();};
   if(!options.persistentShell)window.addEventListener('pagehide',dispose,{once:true});root.dataset.runtimeReady='true';root.dataset.runtimeRenderer='native-html';
-  return {dispose,update:sync,setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();},resetTransient:()=>{bridge.closeTransient();closeHeaderPopover();}};
+  return {dispose,update:sync,setWorkspaceDate:(date)=>{bridge.setDateRange({start:date,end:date});sync();},resetTransient:()=>{if(bridge.getDetail()!==null||bridge.getSelected().length||root.querySelector('.app.open,.management,.modal'))bridge.closeTransient();closeHeaderPopover();}};
 }
 
 if(!document.documentElement.dataset.nativeShellPreview)void mountRecordsRuntime().catch(error => {
