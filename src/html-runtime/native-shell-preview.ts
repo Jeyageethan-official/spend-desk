@@ -560,7 +560,7 @@ async function start() {
       engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy),signOutBusy?'Signing out.':saveBusy?'Saving to cloud. Try again when sync finishes.':saveUncertain?'Save not confirmed. Open Sync status and choose Retry sync.':pending?'Open Sync status → Keep draft & reopen cloud. Your draft is retained.':'Cloud changed. Close the form and reload the verified workspace.');
       const recovery=Boolean(!workspaceSave||conflict||saveUncertain||stageRemote==='offline'||stageRemote==='unavailable');
       exportButton.hidden=!pending||!recovery;discard.hidden=!pending||!Boolean(conflict);discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
-      cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy||checkSync.getAttribute('aria-busy')==='true';
+      cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(journal?.conflict||remoteChanged)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain||saveConflict?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy||checkSync.getAttribute('aria-busy')==='true';
       autoSync?.observe(pending?journal!.draftRevision:null,Boolean(workspaceSave&&pending&&!stageInvalidated&&!conflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine),productionDelivery?ledgerSaveDelay(stageRemoteBase?.remote,engine.store.getState().workspace):undefined);
       const label=shell.querySelector<HTMLElement>('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');if(label&&label.textContent!==stageSyncLabel())label.textContent=stageSyncLabel();
     };
@@ -574,9 +574,9 @@ async function start() {
       try{
         const result=await workspaceSave.commit(w);
         if(stageInvalidated)return;
-        if(result==='conflict'){saveConflict=true;saveUncertain=false;feedback('Cloud changed. Your local draft is retained.','warning');return;}
+        if(result==='conflict'){saveConflict=true;saveUncertain=false;feedback('Cloud changed. Checking for safe merge…','warning');startRemoteWatch();return;}
         // Only a confirmed write or unchanged snapshot can clear the local draft.
-        saveUncertain=false;
+        saveUncertain=false;saveConflict=false;
         try{
           const confirmed=workspaceSave.getConfirmedSnapshot();
           const hash=await snapshotHash(confirmed);
@@ -684,7 +684,7 @@ async function start() {
       const local=engine.store.getState().workspace;
       const confirmedDraft=Boolean(status==='changed'&&snapshot?.remote&&local&&journal?.hasDraft&&saveUncertain&&!saveBusy&&!signOutBusy&&sameLedgerRows(local,snapshot.workspace));
       const editing=document.documentElement.classList.contains('sd-shell-modal-active')||!!document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])');
-      const canAdopt=productionDelivery&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&(confirmedDraft?!editing:(!saveBusy&&!saveUncertain&&!signOutBusy&&navigator.onLine&&!editing));
+      const canAdopt=workspaceAccess==='candidate'&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&(confirmedDraft?!editing:(!saveBusy&&!saveUncertain&&!signOutBusy&&navigator.onLine&&!editing));
       if(canAdopt&&snapshot&&stageRemoteBase&&stageOwner){
         try{
           const nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,localStorage,{hash:stageBaseHash!,rows:stageRemoteBase.workspace});
@@ -1663,7 +1663,7 @@ async function start() {
     dockObserver.disconnect();
     window.removeEventListener('popstate', onPopState);
     registerPersistentShellNavigator(null);
-    unsubscribe();cancelAnimationFrame(projectionFrame);refreshRouteProjection=null;
+    unsubscribe();cancelAnimationFrame(projectionFrame);window.clearTimeout(routeMotionTimer);refreshRouteProjection=null;
     themeObserver.disconnect();
     modalObserver.disconnect();cancelAnimationFrame(modalFrame);document.removeEventListener('close',scheduleModalChrome,true);
     Object.values(roots).forEach(root => {
