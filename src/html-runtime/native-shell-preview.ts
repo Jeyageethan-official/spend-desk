@@ -62,6 +62,7 @@ const navLabelByRoute: Record<Route, string> = {
 let active: Route = 'dashboard';
 let lastNonSettingsRoute: Route = 'dashboard';
 let syncShellSubpage: (() => void) | null = null;
+let refreshRouteProjection: ((route:Route)=>void)|null=null;
 let resetSettingsSubpages: (() => void) | null = null;
 let resetIntegrationSubpages: ((destination: 'overview'|'sheets') => void) | null = null;
 let syncShellModalChrome: (() => void) | null = null;
@@ -185,6 +186,7 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
   active = next;
   if(push&&next==='settings'&&!fromSettings)resetSettingsSubpages?.();
   if(push&&next==='integrations')resetIntegrationSubpages?.(fromSettings?'overview':'sheets');
+  refreshRouteProjection?.(next);
   syncShellModalChrome?.();
   const activePage = navLabelByRoute[next];
   document.querySelectorAll<HTMLElement>('#native-shell [data-page]').forEach(node => {
@@ -461,7 +463,7 @@ async function start() {
     const heading=document.createElement('strong');heading.textContent='Checking';
     const notice=document.createElement('span');notice.setAttribute('role','status');summaryCopy.append(heading,notice);summary.append(mark,summaryCopy);
     let lastVerifiedAt:number|null=null;
-    const renderSummary=(state:string,detail?:string)=>{const view=syncPresentation(state,lastVerifiedAt);bar.dataset.syncKind=view.kind;heading.textContent=view.title;notice.textContent=detail??view.description;const icon=view.kind==='success'?'<path d="m5 12 4 4L19 6"/>':view.kind==='progress'?'<path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6M4 13a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/>':view.kind==='warning'?'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>':'<path d="M4 12h16"/>';if(mark.dataset.kind!==view.kind){mark.dataset.kind=view.kind;mark.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icon+'</svg>';}};
+    const renderSummary=(state:string,detail?:string)=>{const view=syncPresentation(state,lastVerifiedAt);if(bar.dataset.syncKind!==view.kind)bar.dataset.syncKind=view.kind;if(heading.textContent!==view.title)heading.textContent=view.title;const nextDetail=detail??view.description;if(notice.textContent!==nextDetail)notice.textContent=nextDetail;const icon=view.kind==='success'?'<path d="m5 12 4 4L19 6"/>':view.kind==='progress'?'<path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6M4 13a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/>':view.kind==='warning'?'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>':'<path d="M4 12h16"/>';if(mark.dataset.kind!==view.kind){mark.dataset.kind=view.kind;mark.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icon+'</svg>';}};
     const deliveryNotice=document.createElement('span');deliveryNotice.setAttribute('role','status');deliveryNotice.hidden=!workspaceSave;deliveryNotice.textContent='QA integrations · external delivery requires connection and opt-in.';
     const qaInvoke=async(action:string,payload:Record<string,unknown>={})=>{
       if(stageInvalidated||!canUseQAIntegrations(workspaceAccess))throw Error('QA session required');
@@ -552,7 +554,7 @@ async function start() {
       exportButton.hidden=!pending||!recovery;discard.hidden=!pending||!Boolean(conflict);discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
       cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(conflict)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy||checkSync.getAttribute('aria-busy')==='true';
       autoSync?.observe(pending?journal!.draftRevision:null,Boolean(workspaceSave&&pending&&!stageInvalidated&&!conflict&&!saveBusy&&!saveUncertain&&!signOutBusy&&stageRemote==='current'&&navigator.onLine),productionDelivery?ledgerSaveDelay(stageRemoteBase?.remote,engine.store.getState().workspace):undefined);
-      const label=shell.querySelector<HTMLElement>('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');if(label)label.textContent=stageSyncLabel();
+      const label=shell.querySelector<HTMLElement>('.sd-dashboard-header [data-pop="sync"] .dateword:last-of-type');if(label&&label.textContent!==stageSyncLabel())label.textContent=stageSyncLabel();
     };
     const cloudSave=document.createElement('button');cloudSave.type='button';cloudSave.hidden=true;cloudSave.textContent='Save to cloud';
     const commitQA=async(manual:boolean)=>{
@@ -1546,20 +1548,21 @@ async function start() {
   }, true);
 
   let previousRender:ReturnType<typeof engine.store.getState>|undefined;
+  const routeUpdates:Record<Route,()=>void>={dashboard:()=>dashboard.update(),records:()=>records.update(),analytics:()=>analytics.update(),lending:()=>lending.update(),settings:()=>settings.update(),integrations:()=>integrations.update()};
+  const dirtyRoutes=new Set<Route>();
+  let projectionFrame=0;
+  refreshRouteProjection=route=>{if(dirtyRoutes.delete(route))routeUpdates[route]();};
+  const scheduleProjection=()=>{if(!projectionFrame)projectionFrame=requestAnimationFrame(()=>{projectionFrame=0;if(stageInvalidated)return;refreshRouteProjection?.(active);syncHeaderMeta();});};
   const updateAll = () => {
     const state=engine.store.getState(),previous=previousRender;
     previousRender=state;
-    // Sync/connection notifications must not rebuild every ledger and open sheet.
+    // Defer inactive routes instead of rendering all five ledger/settings
+    // views on the click stack. Refresh them before their next display.
     if(!previous||previous.workspace!==state.workspace||previous.identity!==state.identity||previous.settings!==state.settings){
-      dashboard.update();
-      records.update();
-      analytics.update();
-      lending.update();
-      settings.update();
-      syncTheme();
+      for(const route of ['dashboard','records','analytics','lending','settings'] as const)dirtyRoutes.add(route);
     }
-    if(!previous||previous.identity!==state.identity||previous.settings!==state.settings)integrations.update();
-    syncHeaderMeta();
+    if(!previous||previous.identity!==state.identity||previous.settings!==state.settings){dirtyRoutes.add('integrations');syncTheme();}
+    scheduleProjection();
   };
 
   const unsubscribe = engine.store.subscribe(updateAll);
@@ -1638,7 +1641,7 @@ async function start() {
     dockObserver.disconnect();
     window.removeEventListener('popstate', onPopState);
     registerPersistentShellNavigator(null);
-    unsubscribe();
+    unsubscribe();cancelAnimationFrame(projectionFrame);refreshRouteProjection=null;
     themeObserver.disconnect();
     modalObserver.disconnect();cancelAnimationFrame(modalFrame);
     Object.values(roots).forEach(root => {
