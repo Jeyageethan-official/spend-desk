@@ -34,6 +34,12 @@ test('empty workspace can install with four visible reports and hidden helper',(
  assert.equal(adds.length,5);assert.equal(adds.filter(p=>p.hidden).length,1);
  assert.equal(plan.categoryCapacity,PREMIUM_CATEGORY_CAPACITY);
 });
+test('new Dashboard starts on Today and transfers that default to the visible selector',()=>{
+ const requests=planOwnedPremiumInstallation(w,book(),resource,identity,today,stamp).requests as any[];
+ assert.ok(requests.some(r=>r.updateCells?.range?.sheetId===200&&r.updateCells.range.startRowIndex===4&&r.updateCells.range.startColumnIndex===4&&r.updateCells.rows?.[0]?.values?.[0]?.userEnteredValue?.stringValue==='Today'));
+ assert.ok(requests.some(r=>r.copyPaste?.source?.sheetId===200&&r.copyPaste.source.startRowIndex===4&&r.copyPaste.source.startColumnIndex===4&&r.copyPaste.destination.startColumnIndex===16));
+});
+
 test('install refuses existing reserved name and ID',()=>{
  for(const properties of [{sheetId:99,title:'dashboard'},{sheetId:204,title:'Personal'}]){
   const b=book();b.sheets.push({properties:{...properties,gridProperties:{rowCount:10,columnCount:10}}});
