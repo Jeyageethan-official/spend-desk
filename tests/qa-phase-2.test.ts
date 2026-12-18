@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dueLoanCount, phase2Message, reminderWindow, validBackupVersion, validManagedTitle } from '../supabase/functions/spenddesk-qa-integrations/phase-2';
+import { bankingMessages, telegramSnapshot, type TelegramSnapshot, type TelegramPreferences, type TelegramRow } from '../supabase/functions/spenddesk-qa-integrations/telegram-preferences';
 
 test('reminders use the selected local day and reject invalid schedules', () => {
   const time = new Date('2026-12-15T18:45:00Z');
@@ -34,4 +35,44 @@ test('sheet names and backup history selectors are bounded', () => {
   assert.equal(validManagedTitle('x'.repeat(101)),false);
   assert.ok(validBackupVersion('061d0a5e-fb3f-4a1c-9458-cff6b6c329b2'));
   assert.equal(validBackupVersion('abc/drive/v3'),false);
+});
+
+
+const v4Totals={currency:'LKR',cash:15000,salary:85000};
+const v4On:TelegramPreferences={amounts:true,language:'English'};
+const v4Off:TelegramPreferences={amounts:false,language:'English'};
+const v4Empty:TelegramSnapshot={transactions:[],lendItems:[]};
+const cash:TelegramRow={id:'cash',date:'2026-12-18',time:'17:30',type:'cash_added',category:'Cash Added',amount:5000,paymentMethod:'Cash',notes:'Cash deposit <&>',receiptImage:'secret'};
+const expense={...cash,id:'expense',type:'cash_expense',amount:1250,category:'Food',notes:'Dinner'};
+const card={...expense,id:'card',type:'card_expense',paymentMethod:'Card'};
+const salary={...cash,id:'salary',amount:85000,salarySource:'Salary'};
+const loan:TelegramRow={id:'loan',date:'2026-12-18',dueDate:'2026-12-25',type:'lent',amount:5000,status:'pending',personName:'Kumar',phone:'secret'};
+const borrow={...loan,id:'borrow',type:'borrowed',amount:10000};
+const snap=(transactions:TelegramRow[]=[],lendItems:TelegramRow[]=[])=>telegramSnapshot({transactions,lendItems});
+const message=(before:TelegramSnapshot|null,after:TelegramSnapshot,prefs=v4On)=>bankingMessages(prefs,before,after,v4Totals).join('\n');
+test('V4 cash in, cash/card expense, salary and edits follow approved banking format',()=>{
+ assert.match(message(v4Empty,snap([cash])),/^<b>SpendDesk \| Cash In<\/b>\n\nAmount: Rs 5,000\.00\nDescription: Cash deposit &lt;&amp;&gt;/);
+ assert.match(message(v4Empty,snap([expense])),/Food · Cash/);
+ assert.match(message(v4Empty,snap([card])),/Food · Card/);
+ assert.match(message(v4Empty,snap([salary])),/Period: December 2026/);
+ assert.match(message(snap([expense]),snap([{...expense,amount:1000}])),/Previous: Rs 1,250\.00\nRevised: Rs 1,000\.00/);
+ assert.match(message(snap([expense]),v4Empty),/Transaction Deleted/);
+ assert.match(message(snap([expense,card]),v4Empty),/Transactions Deleted/);
+});
+test('V4 lending, borrowing, partial repayment and settlement have distinct headings',()=>{
+ assert.match(message(v4Empty,snap([],[loan])),/Money Lent/);
+ assert.match(message(v4Empty,snap([],[borrow])),/Money Borrowed/);
+ assert.match(message(snap([],[loan]),snap([],[{...loan,settledAmount:2000}])),/Outstanding: Rs 3,000\.00/);
+ assert.match(message(snap([],[borrow]),snap([],[{...borrow,settledAmount:4000}])),/Repayment Made/);
+ assert.match(message(snap([],[loan]),snap([],[{...loan,settledAmount:5000,status:'settled'}])),/Outstanding: Rs 0\.00/);
+ assert.equal(bankingMessages(v4On,v4Empty,snap([{...cash,salaryMovement:'lend'}],[loan]),v4Totals).length,1);
+ assert.match(message(v4Empty,snap([{...cash,isCarryForward:true}])),/Balance Carried Forward/);
+});
+test('V4 honors privacy, Tamil and deduplication; no receipt or phone is retained',()=>{
+ assert.doesNotMatch(message(v4Empty,snap([cash],[loan]),v4Off),/Rs|5,000|15,000|Kumar|Cash deposit|secret/);
+ assert.match(message(v4Empty,snap([cash]),{amounts:true,language:'தமிழ்'}),/பணம் வரவு/);
+ assert.doesNotMatch(JSON.stringify(snap([cash],[loan])),/secret/);
+ assert.equal(bankingMessages(v4On,null,snap([cash],[loan]),v4Totals).length,1);
+ assert.equal(bankingMessages(v4On,snap([cash],[loan]),snap([cash],[loan]),v4Totals).length,0);
+ assert.equal(bankingMessages(v4On,snap([cash,expense]),snap([expense,cash]),v4Totals).length,0);
 });
