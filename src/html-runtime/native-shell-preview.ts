@@ -230,6 +230,7 @@ async function start() {
   let draftLockUnavailable=false;
   // V2.09.3: automatic cloud save remains a server-gated QA canary only.
   let journal:StageOfflineJournal|undefined;
+  let legacyRecovered=false;
   let releaseLock:(()=>void)|undefined;
   let stopRemote:(()=>void)|undefined;
   let retryCleanRemote:(()=>void)|undefined;
@@ -272,6 +273,9 @@ async function start() {
         if(productionWorkspaceBuild&&workspaceAccess!=='candidate')throw Error('Production workspace enrollment is unavailable.');
         if(workspaceAccess!=='local')workspaceSave=new StagePersistence(loaded.user,loaded.remote,workspaceAccess==='qa'?validatedQAStageTransport():validatedWorkspaceCandidateTransport(candidateEndpoint));
         if(stageInvalidated){releaseLock?.();return;}
+        if(workspaceSave&&journal.legacyConflict){
+          try{journal=journal.recoverLegacyConflict();legacyRecovered=true;}catch{/* Preserve the original draft if recovery storage is unavailable. */}
+        }
         engine.workspace.initializeDraft(loaded.user,journal.restore(loaded.workspace),loaded.remote);
         engine.workspace.setStageJournal(w=>journal!.save(w));
         if(journal.hasDraft)engine.workspace.markDraftChanged();
@@ -556,8 +560,8 @@ async function start() {
       const pending=journal?.hasDraft;
       const conflict=journal?.conflict||remoteChanged||saveConflict;
       const display=stageSyncLabel();
-      renderSummary(display,saveUncertain?'Save not confirmed. Draft retained.':conflict?(pending?'Cloud changed. Your draft is safe. Keep draft & reopen cloud if automatic merge is not possible.':'Cloud changed. Reload to review.'):stageRemote==='unavailable'?'Cloud status unavailable.':undefined);
-      engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy),signOutBusy?'Signing out.':saveBusy?'Saving to cloud. Try again when sync finishes.':saveUncertain?'Save not confirmed. Open Sync status and choose Retry sync.':pending?'Open Sync status → Keep draft & reopen cloud. Your draft is retained.':'Cloud changed. Close the form and reload the verified workspace.');
+      renderSummary(display,saveUncertain?'Save not confirmed. Draft retained.':conflict?(pending?'Checking cloud changes. Your unsaved records are protected.':'Checking the latest cloud records.'):stageRemote==='unavailable'?'Cloud status unavailable.':legacyRecovered?'Cloud reopened automatically. Older unsynced changes are retained separately and were not applied.':undefined);
+      engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy),signOutBusy?'Signing out.':saveBusy?'Saving to cloud. Try again when sync finishes.':saveUncertain?'Save not confirmed. Open Sync status and choose Retry sync.':pending?'Reconciling cloud changes. Your unsaved records are protected.':'Refreshing cloud records. Close the open form to finish.');
       const recovery=Boolean(!workspaceSave||conflict||saveUncertain||stageRemote==='offline'||stageRemote==='unavailable');
       exportButton.hidden=!pending||!recovery;discard.hidden=!pending||!Boolean(conflict);discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
       cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(journal?.conflict||remoteChanged)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain||saveConflict?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy||checkSync.getAttribute('aria-busy')==='true';
@@ -677,6 +681,13 @@ async function start() {
     }
     bar.append(summary,checkSync,checkedNotice);
     if(showDiagnostics)bar.append(deliveryNotice);
+    let reviewedConflict='';
+    const offerConflictReview=(key:string)=>{
+      if(stageInvalidated||saveBusy||saveUncertain||signOutBusy||!navigator.onLine||!journal?.hasDraft||reviewedConflict===key)return;
+      if(document.documentElement.classList.contains('sd-shell-modal-active')||document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])'))return;
+      reviewedConflict=key;
+      queueMicrotask(()=>{if(!stageInvalidated&&!discard.hidden&&!discard.disabled)discard.click();});
+    };
     const startRemoteWatch=()=>{stopRemote?.();stopRemote=watchStageRemote(stageOwner!,stageBaseHash!,(status,snapshot)=>{
       if(stageInvalidated)return;
       // Only adopt a verified remote snapshot if no local draft or write is outstanding.
@@ -687,14 +698,16 @@ async function start() {
       const canAdopt=workspaceAccess==='candidate'&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&(confirmedDraft?!editing:(!saveBusy&&!saveUncertain&&!signOutBusy&&navigator.onLine&&!editing));
       if(canAdopt&&snapshot&&stageRemoteBase&&stageOwner){
         try{
-          const nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,localStorage,{hash:stageBaseHash!,rows:stageRemoteBase.workspace});
+          let nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,localStorage,{hash:stageBaseHash!,rows:stageRemoteBase.workspace});
+          if(nextJournal.legacyConflict){nextJournal=nextJournal.recoverLegacyConflict();legacyRecovered=true;recoveryExport.hidden=false;feedback('Cloud reopened. Older unsynced changes retained separately.','info');}
           if(nextJournal.conflict)throw Error('Local draft retained');
           const nextSave=new StagePersistence(stageOwner,snapshot.remote,validatedWorkspaceCandidateTransport(candidateEndpoint));
-          journal=nextJournal;workspaceSave=nextSave;stageBaseHash=snapshot.hash;
+          autoSync?.cancel();journal=nextJournal;workspaceSave=nextSave;stageBaseHash=snapshot.hash;
           stageRemoteBase={...stageRemoteBase,remote:snapshot.remote,workspace:snapshot.workspace};
           remoteChanged=false;saveConflict=false;saveUncertain=false;stageRemote='current';lastVerifiedAt=Date.now();
           engine.workspace.initializeDraft(stageOwner,nextJournal.restore(snapshot.workspace),snapshot.remote);
           engine.workspace.setStageJournal(w=>journal!.save(w));
+          if(journal.hasDraft)engine.workspace.markDraftChanged();
           renderStageNotice();resolveRemoteCheck?.('current');
           void refreshIntegrationStatus?.().catch(()=>undefined);
           startRemoteWatch();return;
@@ -702,12 +715,13 @@ async function start() {
       }
       stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current'){remoteChanged=false;lastVerifiedAt=Date.now();if(!journal?.hasDraft&&!journal?.conflict&&!saveBusy&&!saveUncertain&&!signOutBusy)saveConflict=false;}
       renderStageNotice();if(status!=='checking')resolveRemoteCheck?.(status);
+      if(!editing&&(status==='changed'||status==='current'&&journal?.conflict)&&journal?.hasDraft&&!saveBusy&&!saveUncertain)offerConflictReview(snapshot?.hash??stageBaseHash??'conflict');
     });};
     // A form open during a remote change must not permanently strand a clean
     // workspace. Recheck once after its overlay closes; never overwrite a draft.
     let cleanRecoveryRequested=false;
     retryCleanRemote=()=>{
-      if(!draft||stageInvalidated||!remoteChanged||saveBusy||saveUncertain||signOutBusy||!navigator.onLine){cleanRecoveryRequested=false;return;}
+      if(!draft||stageInvalidated||(!remoteChanged&&!journal?.conflict)||saveBusy||saveUncertain||signOutBusy||!navigator.onLine){cleanRecoveryRequested=false;return;}
       if(document.documentElement.classList.contains('sd-shell-modal-active')||document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')){cleanRecoveryRequested=false;return;}
       if(!cleanRecoveryRequested){cleanRecoveryRequested=true;startRemoteWatch();}
     };
@@ -1593,6 +1607,7 @@ async function start() {
   if(stageInvalidated)return;
   document.documentElement.dataset.nativeShellReady = 'true';
   document.getElementById('sd112-startup')?.remove();
+  if(legacyRecovered)showSignatureToast(roots[active],'Cloud reopened automatically. Older unsynced changes are retained separately in Sync status.',true,'info');
   if(stage && draft && workspaceSave && active==='dashboard') window.dispatchEvent(new Event('spenddesk:offer-daily-carry'));
 
   const onPopState = (event: PopStateEvent) => {
