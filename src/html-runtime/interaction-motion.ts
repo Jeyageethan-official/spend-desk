@@ -8,12 +8,12 @@ export function finishModalExit(layer:HTMLElement,complete:()=>void){
   const route=layer.closest<HTMLElement>('.ns-route');
   if(reducedMotion()||!layer.isConnected||route?.hasAttribute('data-sd-route-reset')){complete();return;}
   layer.dataset.sd109Closing='true'; foreground.dataset.sd110Exit='true'; backdrop.dataset.sd110BackdropExit='true';
-  backdrop.style.setProperty('--sd110-exit-duration', slide?'250ms':'200ms');
+  backdrop.style.setProperty('--sd110-exit-duration', slide?'180ms':'140ms');
   let done=false;let animation:Animation|undefined;
   const finish=()=>{if(done)return;done=true;clearTimeout(fallback);const valid=layer.isConnected&&(!route||route.classList.contains('is-active'));try{if(valid)complete();}finally{animation?.cancel();delete layer.dataset.sd109Closing;delete foreground.dataset.sd110Exit;delete backdrop.dataset.sd110BackdropExit;backdrop.style.removeProperty('--sd110-exit-duration');}};
-  const fallback=window.setTimeout(finish,310);
+  const fallback=window.setTimeout(finish,230);
   try{
-    animation=foreground.animate(slide?[{opacity:1,translate:'0 0'},{opacity:.7,translate:'0 100%'}]:[{opacity:1,scale:1},{opacity:0,scale:.98}],{duration:slide?250:200,easing:motion.close,fill:'forwards'});
+    animation=foreground.animate(slide?[{opacity:1,translate:'0 0'},{opacity:.7,translate:'0 100%'}]:[{opacity:1,scale:1},{opacity:0,scale:.98}],{duration:slide?180:140,easing:motion.close,fill:'forwards'});
     animation.finished.then(finish,finish);
   }catch{finish();}
 }
