@@ -929,13 +929,13 @@ html.sd-shell-native-toplayer #ns-route-host #final6 [data-ns-toplayer="foregrou
 /* V1.15.5: dashboard children are inside promoted backdrop, whereas Records/Lending are sibling popovers. Never inherit right/bottom desktop sheet positioning. */
 @media(min-width:900px){
 html #ns-route-host .ns-route #sd5 :is(.overlay,.sd5-sheet-overlay){display:flex!important;align-items:center!important;justify-content:center!important;padding:24px!important;box-sizing:border-box!important;}
-html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet){position:relative!important;inset:auto!important;margin:auto!important;translate:none!important;transform:none!important;width:min(520px,calc(100vw - 48px))!important;max-width:520px!important;max-height:84dvh!important;border-radius:18px!important;overflow:auto!important;opacity:1!important;animation:ns-top-dialog-in 220ms var(--sd-ease) both!important;}
+html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet){position:relative!important;inset:auto!important;margin:auto!important;translate:none;transform:none!important;width:min(520px,calc(100vw - 48px))!important;max-width:520px!important;max-height:84dvh!important;border-radius:18px!important;overflow:auto!important;opacity:1;animation:ns-top-dialog-in 220ms var(--sd-ease) both!important;}
 html #ns-route-host .ns-route #sd5 .sd5-sheet-overlay .sd5-record-sheet{width:min(430px,calc(100vw - 48px))!important;max-width:430px!important;}
 html #ns-route-host .ns-route :is(#m15,#final6) [data-ns-toplayer="foreground"].sheet{top:50%!important;left:50%!important;right:auto!important;bottom:auto!important;translate:-50% -50%!important;transform:none!important;height:auto!important;max-height:84dvh!important;border-radius:18px!important;}
 }
 @media(max-width:899px){
 html #ns-route-host .ns-route #sd5 :is(.overlay:has(.c1x-sheet),.sd5-sheet-overlay){display:flex!important;align-items:flex-end!important;justify-content:center!important;padding:0!important;}
-html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet){position:relative!important;inset:auto!important;margin:0 auto!important;translate:none;transform:none!important;width:min(520px,100vw)!important;max-width:520px!important;max-height:94dvh!important;border-radius:18px 18px 0 0!important;overflow:auto!important;opacity:1!important;animation:ns-top-sheet-in 280ms var(--sd-ease) both!important;}
+html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet){position:relative!important;inset:auto!important;margin:0 auto!important;translate:none;transform:none!important;width:min(520px,100vw)!important;max-width:520px!important;max-height:94dvh!important;border-radius:18px 18px 0 0!important;overflow:auto!important;opacity:1;animation:ns-top-sheet-in 280ms var(--sd-ease) both!important;}
 }
 @media(max-width:620px){html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet){width:100vw!important;}}
 html #ns-route-host .ns-route #sd5 :is(.c1x-sheet,.sd5-record-sheet)[data-sd110-exit]{animation:none!important;transition:none!important;}
@@ -1260,8 +1260,8 @@ html #ns-route-host .ns-route.is-active.sd-route-entering :is(#sd5 .content,#m15
 @media(prefers-reduced-motion:reduce){html #ns-route-host .ns-route.is-active :is(#sd5 .content,#m15 .workspace,#a8 .workspace,#final6 .content,#sdc1 .main>main,#sc1 .main>main){animation:none!important}}
 
 /* Fast transaction sheet motion; keep one static, lighter backdrop. */
-@keyframes sd-fast-transaction-in{from{opacity:0;transform:translateY(7px) scale(.99)}to{opacity:1;transform:none}}
-html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet):not([data-sd110-exit]){animation:sd-fast-transaction-in 170ms cubic-bezier(.22,1,.36,1) both!important}
+@keyframes sd-fast-transaction-in{from{opacity:0;translate:0 14px;scale:.965}to{opacity:1;translate:0 0;scale:1}}
+html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet):not([data-sd110-exit]){animation:sd-fast-transaction-in 230ms cubic-bezier(.22,1,.36,1) both!important}
 html.sd-shell-native-toplayer [data-ns-toplayer="backdrop"]::backdrop{backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
 html:not(.sd-shell-native-toplayer) #ns-route-host .ns-route.is-active [data-ns-modal-background]{filter:blur(3px)!important}
 @media(prefers-reduced-motion:reduce){html #ns-route-host .ns-route #sd5 :is(.overlay .c1x-sheet,.sd5-sheet-overlay .sd5-record-sheet){animation:none!important}}
@@ -1298,4 +1298,17 @@ html #ns-route-host .ns-route.is-active :is(.sd-native-confirm-card,.sd5-record-
 @media(prefers-reduced-motion:reduce){
  html #ns-route-host .ns-route.is-active :is(.sd-native-confirm-card,.sd5-record-sheet,.c1x-sheet,.overlay>.dialog,.sd5-delete-dialog,#m15 .sheet,#final6 .sheet){animation:none!important}
  :is(#native-shell,#ns-route-host) :is(button,[role="button"],summary){transition:none!important;scale:1!important}
+}
+
+/* Transaction entry/exit owns independent compositor properties, not the
+   fixed transform used to position the approved sheet. */
+@keyframes sd-cash-sheet-in{from{opacity:0;translate:0 36px;scale:1}to{opacity:1;translate:0 0;scale:1}}
+@media(max-width:899px){
+ html #ns-route-host .ns-route #sd5 .overlay .c1x-sheet:not([data-sd110-exit]){animation:sd-cash-sheet-in 260ms cubic-bezier(.22,1,.36,1) both!important}
+}
+html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sheet):not([data-sd110-backdrop-exit])::backdrop{animation:sd-cash-veil-in 200ms ease-out both}
+@keyframes sd-cash-veil-in{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+ html #ns-route-host .ns-route #sd5 .overlay .c1x-sheet{animation:none!important}
+ html.sd-shell-native-toplayer #ns-route-host .ns-route #sd5 .overlay:has(.c1x-sheet)::backdrop{animation:none!important}
 }
