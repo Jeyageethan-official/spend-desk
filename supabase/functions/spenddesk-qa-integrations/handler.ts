@@ -4,7 +4,7 @@ import { QA_ID, QA_EMAIL, QA_ORIGIN } from './shared/qaGoogleOAuth.ts';
 import { isManagedSheetsPilotOrigin, managedSheetsPilotOwner, managedSheetsAction, managedSheetsEnrollmentMatches, managedSheetsOrigin, managedSheetsOwner } from './managed-sheets-access.ts';
 import { buildSheetsPreview, MIRROR_TABS } from './mirror.ts';
 import { planOwnedPremiumInstallation, PREMIUM_CATEGORY_CAPACITY } from './premium-install.ts';
-import { PREMIUM_TEMPLATE_VERSION } from './premium-format.ts';
+import { PREMIUM_TEMPLATE_VERSION, PREMIUM_REQUEST_MAX_BYTES } from './premium-format.ts';
 import { legacySheetId, planLegacySheetAdoption } from './legacy-sheet-adoption.ts';
 import { assertPremiumOwnership, assertPremiumInstallAvailable } from './premium-ownership.ts';
 import { planFullPremiumRefresh } from './premium-full-refresh.ts';
@@ -634,7 +634,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
           if(r!==props.gridProperties.rowCount||c!==props.gridProperties.columnCount)requests.push({updateSheetProperties:{properties:{sheetId:100+i,gridProperties:{rowCount:r,columnCount:c}},fields:'gridProperties(rowCount,columnCount)'}});
           requests.push({updateCells:{range:{sheetId:100+i,startRowIndex:0,endRowIndex:r,startColumnIndex:0,endColumnIndex:c},rows:tab.rows.map(row=>({values:row.map(value=>({userEnteredValue:typeof value==='number'?{numberValue:value}:typeof value==='boolean'?{boolValue:value}:{stringValue:value}}))})),fields:'userEnteredValue'}});
         }
-        if(new TextEncoder().encode(JSON.stringify({requests})).length>900000)throw Error('mirror_too_large');
+        if(new TextEncoder().encode(JSON.stringify({requests})).length>(premium?PREMIUM_REQUEST_MAX_BYTES:900000))throw Error('mirror_too_large');
         if(await hash(await read())!==revision){await finish('sheets','ready',id,locked.revision);return 'cloud_changed';}
         await googleJson(endpoint+':batchUpdate',access,'POST',{requests});
         if(premium&&assertPremiumOwnership(await googleJson(endpoint+'?fields='+encodeURIComponent(premiumFields),access),id,await premiumIdentity(id)).version!==PREMIUM_TEMPLATE_VERSION)throw Error('premium_version_unconfirmed');
