@@ -128,6 +128,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     requestAnimationFrame(renderBulkSelection);
   };
   const stop = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+  const closeCommittedLending=()=>{const sheet=root.querySelector<HTMLElement>('#f6layer .sheet');const close=()=>{bridge.closeSheet(Boolean(options.persistentShell));if(!options.persistentShell)sync();};if(sheet)finishModalExit(sheet,close);else close();};
   const requestSheetClose = (sheet: HTMLElement) => {
     if (root.querySelector('.sd-native-confirm')) return;
     const close = () => finishModalExit(sheet,()=>{if(sheet.isConnected&&root.closest('.ns-route.is-active'))bridge.closeSheet(true);});
@@ -408,7 +409,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         onConfirm: () => {
           try {
             const next = settling?engine.lending.settle(id,repayment,workspaceDate()?new Date(workspaceDate()+'T12:00:00'):new Date(),repaySource):engine.lending.toggleSettlement(id);
-            bridge.closeSheet(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); notify(next.status === 'settled' ? 'Settlement confirmed' : settling?'Repayment saved':'Record re-opened');
+            closeCommittedLending(); notify(next.status === 'settled' ? 'Settlement confirmed' : settling?'Repayment saved':'Record re-opened');
           } catch (error) { notify(error instanceof Error ? error.message : 'Settlement could not be completed.', false); }
         },
       });
@@ -426,7 +427,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         confirmLabel: 'Delete',
         destructive: true,
         onConfirm: () => {
-          try { deleteLendingWithUndo(engine,root,[id]); bridge.closeSheet(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); }
+          try { deleteLendingWithUndo(engine,root,[id]); closeCommittedLending(); }
           catch (error) { notify(error instanceof Error ? error.message : 'Delete failed', false); }
         },
       });
@@ -438,7 +439,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
       if (!id) { notify('Lending record was not found.', false); return; }
       try {
         const item = engine.lending.toggleSettlement(id);
-        bridge.closeSheet(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); notify(item.status === 'settled' ? 'Settlement confirmed' : 'Record re-opened');
+        closeCommittedLending(); notify(item.status === 'settled' ? 'Settlement confirmed' : 'Record re-opened');
       } catch (error) { notify(error instanceof Error ? error.message : 'Settlement could not be completed.', false); }
       return;
     }
@@ -488,7 +489,7 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
         phone: String(fields.get('phone') || '').trim() || undefined,
         ...(salaryEnabled(engine)?{salarySource:type==='borrowed'?'General' as const:readSource(form)}:{}),
       });
-      bridge.closeSheet(Boolean(options.persistentShell)); if(!options.persistentShell)sync(); notify(engine.workspace.isStageWorkspace()?'Record saved on device':'Record saved');
+      closeCommittedLending(); notify(engine.workspace.isStageWorkspace()?'Record saved on device':'Record saved');
     } catch (error) { notify(error instanceof Error ? error.message : 'Record could not be saved.', false); }
   }, { capture: true, signal: abort.signal });
 
