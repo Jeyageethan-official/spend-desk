@@ -152,6 +152,8 @@ export function tableBanding(range:Range){
 export function numericRange(range:Range){
  return formatRange(range,{numberFormat:MONEY_FORMAT,horizontalAlignment:'RIGHT',padding:cellPadding});
 }
-export function checkRequestBudget(requests:unknown[],maxBytes=900000){
+// Keep the entire Premium installation atomic, below Google's recommended 2 MB payload.
+export const PREMIUM_REQUEST_MAX_BYTES=1_800_000;
+export function checkRequestBudget(requests:unknown[],maxBytes=PREMIUM_REQUEST_MAX_BYTES){
  if(new TextEncoder().encode(JSON.stringify({requests})).length>maxBytes)throw Error('premium_template_too_large');
 }
