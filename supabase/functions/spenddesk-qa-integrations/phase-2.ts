@@ -18,10 +18,14 @@ export function dueLoanCount(loans: { status: string; dueDate?: string }[], day:
 
 export function phase2Message(kind: 'reminder' | 'backup_success' | 'backup_failure', tamil: boolean, count = 0) {
   if (kind === 'reminder') return tamil
-    ? `SpendDesk QA · இன்று அல்லது அதற்கு முன் செலுத்த வேண்டிய கடன் பதிவுகள்: ${count}. விவரங்களைச் செயலியில் பார்க்கவும்.`
-    : `SpendDesk QA · ${count} lending or borrowing record(s) are due or overdue. Open SpendDesk for details.`;
-  if (kind === 'backup_success') return tamil ? 'SpendDesk QA · மறையாக்கப்பட்ட காப்புப்பிரதி சேமிக்கப்பட்டது.' : 'SpendDesk QA · Encrypted backup saved.';
-  return tamil ? 'SpendDesk QA · காப்புப்பிரதியை உறுதிசெய்ய முடியவில்லை.' : 'SpendDesk QA · Backup could not be confirmed. Check the app before retrying.';
+    ? '<b>SpendDesk | பணம் செலுத்த நினைவூட்டல்</b>\n\n'+count+' பதிவுகள் செலுத்த வேண்டிய நிலையில் உள்ளன. விவரங்களைச் செயலியில் பார்க்கவும்.'
+    : '<b>SpendDesk | Payment Reminder</b>\n\n'+count+' payment'+(count===1?' is':'s are')+' due or overdue. Open SpendDesk for details.';
+  if (kind === 'backup_success') return tamil
+    ? '<b>SpendDesk | காப்புப்பிரதி சேமிக்கப்பட்டது</b>\n\nமறையாக்கப்பட்ட காப்புப்பிரதி Google Drive-ல் சேமிக்கப்பட்டது.'
+    : '<b>SpendDesk | Backup Completed</b>\n\nEncrypted backup saved to Google Drive.';
+  return tamil
+    ? '<b>SpendDesk | காப்புப்பிரதி தோல்வி</b>\n\nகாப்புப்பிரதியை உறுதிசெய்ய முடியவில்லை. செயலியில் சரிபார்க்கவும்.'
+    : '<b>SpendDesk | Backup Failed</b>\n\nBackup could not be confirmed. Check SpendDesk before retrying.';
 }
 
 export const validManagedTitle = (value: unknown): value is string => typeof value === 'string'
