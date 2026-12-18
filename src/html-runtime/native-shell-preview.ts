@@ -1310,11 +1310,7 @@ async function start() {
   syncShellSubpage = renderSubpageHeader;
   resetSettingsSubpages = () => {
     suppressSubpageHistory = true;
-    for (let i = 0; i < 5; i += 1) {
-      const backBtn = roots.settings.querySelector<HTMLElement>('.main > header .back');
-      if (!backBtn) break;
-      backBtn.click();
-    }
+    window.__spendDeskSettingsC1?.showOverview();
     subpageHistoryDepth.settings = 0;
     lastSubpageTitle.settings = null;
     queueMicrotask(() => { suppressSubpageHistory = false; });
