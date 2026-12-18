@@ -974,7 +974,7 @@ async function start() {
         const expectedResource=new URL(state.sheets.url).pathname.split('/')[3];
         if(!await confirmStageAction({title:'Move to trash?',message:'This spreadsheet will move to Google Drive Trash. Your SpendDesk records stay safe.',confirmLabel:'Move to trash',destructive:true}))return;
         requireClean();const result=await sheetsInvoke('sheets_trash',{expectedResource,confirm:true});
-        if(result.trashed!==true)throw Error('Trash not confirmed');await refreshDelivery();return 'Spreadsheet moved to trash.';
+        if(result.trashed!==true)throw Error('Trash not confirmed');await refreshDelivery();window.__spendDeskIntegrationsC1?.showSheets();return 'Spreadsheet moved to trash.';
       });
       addTool('Save spreadsheet name',async()=>{
         const name=roots.integrations.querySelector<HTMLInputElement>('#c1name')?.value.trim();
