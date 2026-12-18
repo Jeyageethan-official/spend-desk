@@ -1,6 +1,6 @@
 export type InlineTone='pending'|'success'|'error'|'info';
 type Identity={attribute:string;value:string};
-const identity=(el:HTMLElement):Identity|undefined=>{for(const attribute of ['data-act','data-toggle','data-a','id']){const value=el.getAttribute(attribute);if(value)return {attribute,value};}};
+const identity=(el:HTMLElement):Identity|undefined=>{for(const attribute of ['data-file','data-act','data-toggle','data-a','id']){const value=el.getAttribute(attribute);if(value)return {attribute,value};}};
 const current=new WeakMap<HTMLElement,()=>void>();
 export function resetInlineAction(root:HTMLElement){current.get(root)?.();current.delete(root);root.querySelectorAll('.sd-inline-action-status').forEach(n=>n.remove());}
 /** Scoped to the originating action and page. Reattach after native rendering,
