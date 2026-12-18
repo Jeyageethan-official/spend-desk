@@ -974,13 +974,13 @@ async function start() {
       const loadSheetCatalog=async()=>{
         if(!productionDelivery)return;
         const request=++catalogRequest,connection=googleAccountRevision;
-        integrations.setSheetCatalog([],true);
+        integrations.setSheetCatalog(undefined,true);
         try{
           const result=await sheetsInvoke('sheets_list');
           if(stageInvalidated||request!==catalogRequest||connection!==googleAccountRevision)return;
           const files=Array.isArray(result.files)?result.files.filter((file:any)=>typeof file.id==='string'&&/^[A-Za-z0-9_-]{15,256}$/.test(file.id)&&typeof file.name==='string'&&typeof file.created==='string'):[];
           integrations.setSheetCatalog(files,false,result.limited===true);
-        }catch{if(!stageInvalidated&&request===catalogRequest&&connection===googleAccountRevision)integrations.setSheetCatalog([],false,false,true);}
+        }catch{if(!stageInvalidated&&request===catalogRequest&&connection===googleAccountRevision)integrations.setSheetCatalog(undefined,false,false,true);}
       };
       let selectingSheet=false;
       const selectCatalogSheet=async(id:string,trigger:HTMLElement)=>{
