@@ -15,6 +15,9 @@ const disconnectedStatus:VerifiedStatus={google:false,telegram:false,sheetReady:
 type IntegrationBridge = {
   root: HTMLElement;
   snapshot: () => { page: string; dialogAction?:string; selectedVersion?:string; reminderDraft?:{time:string;zone:string}; scheduleDraft?:{mode?:string;time?:string;zone?:string;day?:string;monthday?:string;network?:'any'|'wifi'}; status: { sheets: boolean; drive: boolean; telegram: boolean } };
+  showOverview:()=>void;
+  showTelegram:()=>void;
+  showBackupHistory:()=>void;
   showSheets:()=>void;
   showSheetSelection:()=>void;
   setStatus: (status: { sheets: boolean; drive: boolean; telegram: boolean }) => void;
