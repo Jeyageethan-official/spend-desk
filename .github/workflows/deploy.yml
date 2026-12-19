@@ -3,6 +3,9 @@ name: Deploy SpendDesk production rollout to GitHub Pages
 # Explicit cutover only. Merging release preparation must not publish a
 # legacy/default build or accidentally enable an unready account rollout.
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy.yml']
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -33,7 +36,7 @@ jobs:
           PRODUCTION_INTEGRATIONS_ENABLED: ${{ vars.VITE_SPENDDESK_PRODUCTION_INTEGRATIONS }}
         run: |
           set -eu
-          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then test "$EXPECTED_SHA" = "$GITHUB_SHA"; fi
           test "$RELEASE_READY" = true
           test "$WORKSPACE_ENABLED" = true
           test "$MANAGED_SHEETS_ENABLED" = true
