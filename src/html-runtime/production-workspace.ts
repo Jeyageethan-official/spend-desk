@@ -7,6 +7,11 @@ export function isProductionWorkspaceUrl(url: URL): boolean {
   return url.origin === root.origin && url.pathname.startsWith(root.pathname);
 }
 
+export function isCleanWorkspaceUrl(url:URL):boolean {
+  const app=new URL('app/',productionWorkspaceRoot);
+  return url.origin===app.origin&&[app.pathname,app.pathname.slice(0,-1),app.pathname+'index.html'].includes(url.pathname);
+}
+
 export function productionWorkspaceDestination(url: URL): URL | null {
   if (!isProductionWorkspaceUrl(url) ||
       url.searchParams.get('workspace') === 'legacy' ||
@@ -14,7 +19,7 @@ export function productionWorkspaceDestination(url: URL): URL | null {
       url.searchParams.has('code') ||
       url.searchParams.has('error') ||
       url.hash) return null;
-  const destination = new URL('native-shell-preview.html?stage=auth&draft=1', productionWorkspaceRoot);
+  const destination = new URL('app/', productionWorkspaceRoot);
   const sheetsResult = url.searchParams.get('google_sheets');
   if (sheetsResult && ['connected', 'cancelled', 'error', 'reconnect_required'].includes(sheetsResult)) {
     destination.searchParams.set('route', 'integrations');
