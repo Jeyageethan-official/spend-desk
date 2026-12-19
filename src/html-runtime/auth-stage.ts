@@ -5,12 +5,12 @@ import { DEFAULT_BUDGET_CONFIG } from '../lib/storage';
 import type { CloudWorkspace } from '../lib/cloudWorkspace';
 import type { RuntimeWorkspace } from './contracts';
 import { getStoredSupabaseConfig, getSupabase } from '../lib/supabase';
-import { isProductionWorkspaceUrl, productionSupabaseKey, productionSupabaseUrl, productionWorkspaceRoot } from './production-workspace';
+import { isProductionWorkspaceUrl, isCleanWorkspaceUrl, productionSupabaseKey, productionSupabaseUrl, productionWorkspaceRoot } from './production-workspace';
 import { resolveWorkspaceAccess } from './stage-release-access';
 
 export const productionWorkspaceBuild = import.meta.env?.MODE === 'production-rollout';
-export const isDraftStage = () => isAuthStage() && new URLSearchParams(location.search).get('draft') === '1';
-export const isAuthStage = () => new URLSearchParams(location.search).get('stage') === 'auth';
+export const isDraftStage = () => isAuthStage() && (productionWorkspaceBuild&&isCleanWorkspaceUrl(new URL(location.href))||new URLSearchParams(location.search).get('draft') === '1');
+export const isAuthStage = () => productionWorkspaceBuild&&isCleanWorkspaceUrl(new URL(location.href))||new URLSearchParams(location.search).get('stage') === 'auth';
 // Public browser key only. RLS, not secrecy of this key, protects user rows.
 let client: SupabaseClient | undefined;
 export const stageClient = () => {
@@ -27,7 +27,8 @@ export const stageClient = () => {
   });
 };
 export function stageUrl(page: 'auth' | 'shell', reset = false) {
-  const url = new URL(page === 'auth' ? './authentication.html' : './native-shell-preview.html', location.href);
+  if(productionWorkspaceBuild&&page==='shell')return new URL('app/',productionWorkspaceRoot);
+  const url = new URL(page === 'auth' ? './authentication.html' : './native-shell-preview.html', productionWorkspaceBuild?productionWorkspaceRoot:location.href);
   url.search = 'stage=auth';
   if (productionWorkspaceBuild || isDraftStage()) url.searchParams.set('draft','1');
   if (reset) url.searchParams.set('page', 'reset');
