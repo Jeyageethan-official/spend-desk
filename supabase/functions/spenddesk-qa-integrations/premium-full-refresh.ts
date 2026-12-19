@@ -62,7 +62,8 @@ export function planFullPremiumRefresh(w:Workspace,book:Book,resourceId:string,i
   }
  }
  if(repairPresentation||version<PREMIUM_TEMPLATE_VERSION)requests.push(...dashboardCategoryBindings(categoryCapacity));
- if(repairPresentation||version<9)requests.push(...dashboardKpiBindings(),...nativePremiumTheme(categoryCapacity));
+ if(repairPresentation||version<11)requests.push(...dashboardKpiBindings());
+ if(repairPresentation||version<9)requests.push(...nativePremiumTheme(categoryCapacity));
  if(version===9&&!repairPresentation)requests.push(...nativeProgressBars(categoryCapacity));
  if(version>1&&version<9)requests.push(...upgradePremiumThemeRules(book.sheets));
  requests.push(...nativeCategoryPanels(categoryCapacity,calc.dashboardCategories,calc.salaryCategories));
