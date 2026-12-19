@@ -602,12 +602,12 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       let old=await get('sheets');
       if(!automatic&&old?.state==='review'){const recovery=await recoverReviewedSheet();if(recovery==='review')return 'review';old=await get('sheets');if(recovery==='installed'&&old?.revision===revision)return 'synced';}
       if(!old?.resource_id||old.sheet_attached===false||(automatic&&!old.auto_enabled))return 'disabled';
-      if(old.state!=='ready')return 'review';
+      if(old.state!=='ready')return old.state==='busy'?'retry_required':'review';
       if(!repairPremium&&old.revision===revision&&(!productionDelivery||automatic))return 'already_synced';
       const preview=buildSheetsPreview(rows(current));if(preview.warnings.length)return 'ledger_review';
       const credential=await sheetCredential();
       if('error' in credential)return credential.error==='token_unavailable'?'retry_required':'unavailable';
-      const access=credential.token;const locked=await claim('sheets');if(!locked)return 'review';
+      const access=credential.token;const locked=await claim('sheets');if(!locked)return 'retry_required';
       const id=locked.resource_id;
       if(!id||!/^[A-Za-z0-9_-]{15,}$/.test(id)){await finish('sheets','review',id,locked.revision);return 'review';}
       if(locked.sheet_attached===false){await finish('sheets','ready',id,locked.revision);return 'disabled';}
@@ -648,10 +648,10 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
       }catch{await finish('sheets','ready',id,locked.revision);return 'retry_required';}
     };
     const notify=async(current:any,revision:string)=>{
-      const old=await get('telegram');if(!old?.auto_enabled)return 'disabled';if(old.state!=='ready')return 'review';if(old.revision===revision)return 'already_sent';
+      const old=await get('telegram');if(!old?.auto_enabled)return 'disabled';if(old.state!=='ready')return old.state==='busy'?'retry_required':'review';if(old.revision===revision)return 'already_sent';
       const l=await link();if(!l||l.alerts_enabled!==true||!(productionDelivery?/^\d{1,20}$/:/^-?\d{1,20}$/).test(String(l.chat_id)))return 'not_linked';
       const bot=Deno.env.get('TELEGRAM_BOT_TOKEN');if(!bot)return 'not_configured';
-      const locked=await claim('telegram');if(!locked)return 'review';
+      const locked=await claim('telegram');if(!locked)return 'retry_required';
       if(!locked.auto_enabled||locked.revision===revision||await hash(await read())!==revision){await finish('telegram','ready',null,locked.revision);return 'skipped';}
       try{
         const currentLink=await link();if(!currentLink||currentLink.alerts_enabled!==true||String(currentLink.chat_id)!==String(l.chat_id)){await finish('telegram','ready',null,locked.revision);return 'not_linked';}
