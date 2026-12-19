@@ -540,7 +540,13 @@ async function start() {
       if(!canUseSheets)return;
       deliveryChain=deliveryChain.then(async()=>{
         if(!canDeliverRevision(revision))return;
-        const result=await sheetsInvoke('after_save',{expectedHash:revision}).catch(()=>null);
+        let result=await sheetsInvoke('after_save',{expectedHash:revision}).catch(()=>null);
+        for(const delay of [500,1000,2000]){
+          if(!canDeliverRevision(revision)||result?.telegram!=='retry_required')break;
+          await new Promise(resolve=>window.setTimeout(resolve,delay));
+          if(!canDeliverRevision(revision))return;
+          result=await sheetsInvoke('after_save',{expectedHash:revision}).catch(()=>null);
+        }
         if(!canDeliverRevision(revision))return;
         if(!result){
           deliveryNotice.textContent='Cloud saved · integration delivery not confirmed. Check status separately.';
@@ -551,6 +557,7 @@ async function start() {
         if(['retry_required','review','unavailable'].includes(result.sheets)||result.telegram==='review')
           deliveryNotice.textContent='Cloud saved. Integration delivery needs attention.';
         if(result.sheets==='retry_required')void retrySheets(revision,result.telegram);
+        if(result.telegram==='retry_required')deliveryNotice.textContent='Cloud saved. Telegram delivery is still pending.';
         await refreshIntegrationStatus?.().catch(()=>undefined);
       });
     };
@@ -568,7 +575,7 @@ async function start() {
       const conflict=journal?.conflict||remoteChanged||saveConflict;
       const display=stageSyncLabel();
       renderSummary(display,saveUncertain?'Save not confirmed. Draft retained.':conflict?(pending?'Checking cloud changes. Your unsaved records are protected.':'Checking the latest cloud records.'):stageRemote==='unavailable'?'Cloud status unavailable.':legacyRecovered?'Cloud reopened automatically. Older unsynced changes are retained separately and were not applied.':undefined);
-      engine.workspace.lockStageDraft(Boolean(conflict||saveBusy||saveUncertain||signOutBusy),signOutBusy?'Signing out.':saveBusy?'Saving to cloud. Try again when sync finishes.':saveUncertain?'Save not confirmed. Open Sync status and choose Retry sync.':pending?'Reconciling cloud changes. Your unsaved records are protected.':'Refreshing cloud records. Close the open form to finish.');
+      engine.workspace.lockStageDraft(Boolean(journal?.conflict||saveConflict||remoteChanged&&workspaceAccess!=='candidate'||saveBusy||saveUncertain||signOutBusy),signOutBusy?'Signing out.':saveBusy?'Saving to cloud. Try again when sync finishes.':saveUncertain?'Save not confirmed. Open Sync status and choose Retry sync.':pending?'Reconciling cloud changes. Your unsaved records are protected.':'Refreshing cloud records. Close the open form to finish.');
       const recovery=Boolean(!workspaceSave||conflict||saveUncertain||stageRemote==='offline'||stageRemote==='unavailable');
       exportButton.hidden=!pending||!recovery;discard.hidden=!pending||!Boolean(conflict);discard.disabled=saveBusy||saveUncertain;reload.hidden=!(conflict&&!pending)||saveBusy;
       cloudSave.hidden=!workspaceSave||!pending;cloudSave.disabled=saveBusy||signOutBusy||(!saveUncertain&&(Boolean(journal?.conflict||remoteChanged)||stageRemote!=='current'))||!navigator.onLine;cloudSave.textContent=saveBusy?'Syncing…':saveUncertain||saveConflict?'Retry sync':'Sync now';checkSync.hidden=Boolean(pending&&workspaceSave);checkSync.disabled=saveBusy||signOutBusy||checkSync.getAttribute('aria-busy')==='true';
@@ -723,7 +730,7 @@ async function start() {
         try{
           let nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,draftStorage,{hash:stageBaseHash!,rows:stageRemoteBase.workspace});
           if(nextJournal.legacyConflict){nextJournal=nextJournal.recoverLegacyConflict();legacyRecovered=true;recoveryExport.hidden=false;feedback('Cloud reopened. Older unsynced changes retained separately.','info');}
-          if(nextJournal.conflict)throw Error('Local draft retained');
+          if(nextJournal.conflict){saveConflict=true;throw Error('Local draft retained');}
           const nextSave=new StagePersistence(stageOwner,snapshot.remote,validatedWorkspaceCandidateTransport(candidateEndpoint));
           autoSync?.cancel();journal=nextJournal;workspaceSave=nextSave;stageBaseHash=snapshot.hash;
           stageRemoteBase={...stageRemoteBase,remote:snapshot.remote,workspace:snapshot.workspace};
@@ -734,11 +741,11 @@ async function start() {
           renderStageNotice();resolveRemoteCheck?.('current');
           void refreshIntegrationStatus?.().catch(()=>undefined);
           startRemoteWatch();return;
-        }catch{/* Preserve local state if the verified snapshot cannot safely be adopted. */}
+        }catch{saveConflict=true;/* Preserve local state if the verified snapshot cannot safely be adopted. */}
       }
       stageRemote=status;if(status==='changed')remoteChanged=true;else if(status==='current'){remoteChanged=false;lastVerifiedAt=Date.now();if(!journal?.hasDraft&&!journal?.conflict&&!saveBusy&&!saveUncertain&&!signOutBusy)saveConflict=false;}
       renderStageNotice();if(status!=='checking')resolveRemoteCheck?.(status);
-      if(!editing&&(status==='changed'||status==='current'&&journal?.conflict)&&journal?.hasDraft&&!saveBusy&&!saveUncertain)offerConflictReview(snapshot?.hash??stageBaseHash??'conflict');
+      if(!editing&&(saveConflict||journal?.conflict)&&journal?.hasDraft&&!saveBusy&&!saveUncertain)offerConflictReview(snapshot?.hash??stageBaseHash??'conflict');
     });};
     // A form open during a remote change must not permanently strand a clean
     // workspace. Recheck once after its overlay closes; never overwrite a draft.
