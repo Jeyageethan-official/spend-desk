@@ -1,7 +1,8 @@
 /** GS6.2: P1.5 Dashboard projection and initial layout; no network or writes. */
 import type {Transaction,LendItem} from './finance.ts';
 import {buildSheetsPreview} from './mirror.ts';
-import {salaryLedger} from './salaryLedger.ts';
+import {salaryLedger,salaryActive} from './salaryLedger.ts';
+import {calculateRunningBalances,sortTransactionsChronological} from './calculations.ts';
 import {PREMIUM_TABS,PALETTE,MONEY_FORMAT,grid,merge,formatRange,reportRows,baseFormatting,brandHeader,sectionHeading,tableHeader,checkRequestBudget} from './premium-format.ts';
 export type Period='All time'|'Today'|'This week'|'This month'|'Custom';
 export type Bounds={start:string;end:string};
@@ -15,6 +16,13 @@ export function dashboardBounds(period:Period,today:string,custom?:Bounds):Bound
  if(period==='This week'){d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return {start:d.toISOString().slice(0,10),end:today};}
  if(period!=='Custom'||!custom)throw Error('custom_period_required');
  date(custom.start);date(custom.end);if(custom.start>custom.end)throw Error('invalid_report_period');return custom;
+}
+// Match the native Dashboard's daily wallet and shortfall semantics.
+export function dashboardDailyWallet(transactions:Transaction[],day:string){
+ const history=transactions.filter(t=>t.date<=day),daily=sortTransactionsChronological(history.filter(t=>t.date===day));
+ const active=salaryActive(transactions),running=calculateRunningBalances(active?history:daily);
+ const last=sortTransactionsChronological(active?history:daily).at(-1);
+ return {wallet:last?running.get(last.id)?.balance??0:0,outOfWallet:Math.max(0,round(daily.reduce((n,t)=>n+(running.get(t.id)?.outOfWallet??0),0)))};
 }
 export function dashboardProjection(w:{transactions:Transaction[];lendItems:LendItem[]},bounds:Bounds){
  date(bounds.start);date(bounds.end);if(bounds.start>bounds.end)throw Error('invalid_report_period');
@@ -30,7 +38,8 @@ export function dashboardProjection(w:{transactions:Transaction[];lendItems:Lend
  const cats=new Map<string,number>(),weekdays=Array.from({length:7},(_,i)=>({name:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i],amount:0}));
  for(const r of selected){const n=Number(r[15])+Number(r[16]);if(!n)continue;const key=String(r[4]||'Other');cats.set(key,round((cats.get(key)||0)+n));const i=(date(String(r[1])).getUTCDay()+6)%7;weekdays[i].amount=round(weekdays[i].amount+n);}
  const spending=round(sum(15)+sum(16));
- return {wallet:through.length?Number(through[through.length-1][17]||0):0,income:sum(14),cashSpent:sum(15),digital:sum(16),spending,outOfWallet:sum(18,through),opening:prior.unspentSalary,salaryReceived,loanReceived,salaryUsed,remaining:closing.unspentSalary,salaryCash:round(closing.salary+closing.salaryInGeneral),salaryBank:closing.salaryInBank,categories:[...cats].map(([name,amount])=>({name,amount,share:spending?amount/spending:0})).sort((a,b)=>b.amount-a.amount||a.name.localeCompare(b.name)),weekdays};
+ const daily=bounds.start===bounds.end?dashboardDailyWallet(w.transactions,bounds.end):null;
+ return {wallet:daily?.wallet??(through.length?Number(through[through.length-1][17]||0):0),income:sum(14),cashSpent:sum(15),digital:sum(16),spending,outOfWallet:daily?.outOfWallet??sum(18,through),opening:prior.unspentSalary,salaryReceived,loanReceived,salaryUsed,remaining:closing.unspentSalary,salaryCash:round(closing.salary+closing.salaryInGeneral),salaryBank:closing.salaryInBank,categories:[...cats].map(([name,amount])=>({name,amount,share:spending?amount/spending:0})).sort((a,b)=>b.amount-a.amount||a.name.localeCompare(b.name)),weekdays};
 }
 /** Initial layout only. Caller must verify a newly created managed tab.
  * Period changes require a fresh projection; no inert dropdown is installed. */
