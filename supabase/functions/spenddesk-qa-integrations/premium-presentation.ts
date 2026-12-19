@@ -1,7 +1,7 @@
 import {grid,merge,formatRange,reportRows,rowHeight,PALETTE,MONEY_FORMAT,PREMIUM_TABS,brandFormatting,reportColumnWidths,centeredSummary,sectionHeading,panelHeading,contentPanel,tableHeader,tableBanding,PROGRESS_COLOR,DISTRIBUTION_COLOR,slimProgressFormula,outline,accountingBorders,cellPadding,numericRange,PANEL_GAP,PANEL_HEADING_HEIGHT} from './premium-format.ts';
 import {salaryMonthKey} from './premium-filters.ts';
 
-export const PRESENTATION_HELPER_COLUMNS=38;
+export const PRESENTATION_HELPER_COLUMNS=40;
 type Chart={chartId:number;spec?:{basicChart?:{domains?:{domain?:{sourceRange?:{sources?:{sheetId:number;startColumnIndex?:number}[]}}}[]}}};
 type Rule={booleanRule?:{condition?:{values?:{userEnteredValue?:string}[]}}};
 export type PresentationSheet={properties:{sheetId:number};charts?:Chart[];conditionalFormats?:Rule[]};
