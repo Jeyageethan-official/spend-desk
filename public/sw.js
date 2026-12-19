@@ -22,7 +22,7 @@
  * activate, so an old shell can never outlive its own code.
  */
 
-const SHELL_CACHE = 'spenddesk-shell-v1';
+const SHELL_CACHE = 'spenddesk-shell-v2';
 const ASSET_CACHE = 'spenddesk-assets-v1';
 const KEEP_CACHES = [SHELL_CACHE, ASSET_CACHE];
 const SHELL_URLS = ['./', './index.html'];
@@ -42,7 +42,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => !KEEP_CACHES.includes(key)).map((key) => caches.delete(key)))
+        Promise.all(keys.filter((key) => /^spenddesk-(shell|assets)-/.test(key) && !KEEP_CACHES.includes(key)).map((key) => caches.delete(key)))
       )
       .then(() => self.clients.claim())
   );
@@ -64,17 +64,19 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
+    // Root and nested app pages have different relative asset paths.
+    const key = url.origin + url.pathname;
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put('./index.html', copy)).catch(() => {});
+            caches.open(SHELL_CACHE).then((cache) => cache.put(key, copy)).catch(() => {});
           }
           return response;
         })
         .catch(() =>
-          caches.match('./index.html').then((cached) => cached || caches.match('./'))
+          caches.match(key).then((cached) => cached || new Response('SpendDesk is offline. Reconnect to open this page.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }))
         )
     );
     return;
