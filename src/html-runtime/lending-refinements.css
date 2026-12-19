@@ -105,3 +105,25 @@ html body dialog.sd-saved-people[open]{position:fixed!important;inset:0!importan
 html body .sd-saved-person-row>button{width:auto!important;min-width:0!important;height:34px!important;min-height:34px!important;max-height:34px!important;padding:0 9px!important;flex:none!important;font-size:12px!important}.sd-saved-person-delete{color:var(--sd-negative,#ad5555)!important}.sd-saved-person-delete:disabled{opacity:.45!important}
 html body .sd-manage-saved-people{height:36px!important;min-height:36px!important;background:transparent!important;color:var(--sd-accent,#326b56)!important;border:0!important;text-align:left!important;padding:0!important;font-size:12px!important}
 html body .sd-saved-people>button{flex:none!important;min-height:40px!important;height:40px!important}
+
+
+/* Professional, consistent record forms on compact screens. */
+#final6 #f6form{display:grid;gap:13px}
+#final6 #f6form>.amountfield{margin:10px 0 1px!important;padding:15px 14px!important;border:1px solid color-mix(in srgb,var(--green) 18%,transparent)}
+#final6 #f6form>.amountfield.borrow{border-color:color-mix(in srgb,var(--blue) 20%,transparent)}
+#final6 #f6form>.field{margin:0!important}
+#final6 #f6form>.field>label{display:block;margin:0 0 6px;font-size:12px;line-height:1.3;color:var(--muted)}
+#final6 #f6form>.field>input,#final6 #f6form>.field>textarea{box-sizing:border-box;width:100%;min-height:44px;padding:11px 12px;border-radius:8px}
+#final6 #f6form>.field>textarea{min-height:66px;resize:vertical}
+#final6 #f6form>.actions{margin-top:1px!important;gap:10px!important}
+#final6 #f6form>.actions>.btn{min-height:44px}
+#final6 .sd-lending-funds{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 2px;border-top:1px solid var(--line)}
+#final6 .sd-lending-funds-label{font-size:12px;color:var(--muted)}
+#final6 .sd-lending-funds-value{font-size:12px;font-weight:600;color:var(--ink)}
+#final6 .sd-lending-funds>.sd-salary-source{width:100%;margin:0!important;padding-top:10px}
+#final6 .sheethead h3{letter-spacing:-.01em}
+@media(max-width:620px){
+  #final6 .mobile .sheet{padding:14px 15px max(16px,env(safe-area-inset-bottom))!important}
+  #final6 .mobile #f6form{gap:11px}
+  #final6 .mobile #f6form>.amountfield{margin-top:7px!important}
+}
