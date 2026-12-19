@@ -8,7 +8,7 @@ import { buildStageCandidate, sameSnapshot } from './stage-persistence';
 type Owner = Pick<User,'id'|'email'|'user_metadata'>;
 type Rows = Pick<RuntimeWorkspace,'transactions'|'lendItems'>;
 type Journal = { version:1; ownerId:string; baseHash:string; savedAt:number; baseRows?:Rows } & Rows;
-type StorageLike = Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+export type StorageLike = Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 const canonical=(v:unknown):string=>Array.isArray(v)?'['+v.map(canonical).join(',')+']':v!==null&&typeof v==='object'?'{'+Object.entries(v).filter(([,x])=>x!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,x])=>JSON.stringify(k)+':'+canonical(x)).join(',')+'}':JSON.stringify(v)??'null';
 export async function snapshotHash(remote:CloudWorkspace|null):Promise<string>{
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(remote)));
@@ -116,10 +116,10 @@ export class StageOfflineJournal {
   exportJson(){if(!this.record)throw Error('No local draft.');return JSON.stringify(this.record,null,2);}
 }
 /** Same-origin, same-account exclusive editor. No unsafe fallback if Web Locks is missing. */
-export async function acquireDraftLock(ownerId:string):Promise<()=>void>{
+export async function acquireDraftLock(ownerId:string,slot=''):Promise<()=>void>{
   if(!navigator.locks)throw Error('This browser cannot safely lock a local draft. Use read-only staging.');
   return new Promise((resolve,reject)=>{
-    void navigator.locks.request(draftKey(ownerId),{ifAvailable:true},async lock=>{
+    void navigator.locks.request(draftKey(ownerId)+slot,{ifAvailable:true},async lock=>{
       if(!lock){reject(Error('This account already has a draft open in another tab.'));return;}
       await new Promise<void>(release=>resolve(release));
     }).catch(reject);
@@ -127,8 +127,32 @@ export async function acquireDraftLock(ownerId:string):Promise<()=>void>{
 }
 /** If an exclusive editor cannot be acquired, allow only a verified cloud preview.
  * Never steal a lock or read/modify another tab's local journal. */
-export async function tryAcquireDraftLock(ownerId:string):Promise<(()=>void)|null>{
-  try{return await acquireDraftLock(ownerId);}catch{return null;}
+export async function tryAcquireDraftLock(ownerId:string,slot=''):Promise<(()=>void)|null>{
+  try{return await acquireDraftLock(ownerId,slot);}catch{return null;}
+}
+/** Each editable tab has its own persistent journal. The lock protects only
+ * that journal, not the account; server CAS and three-way merge protect cloud.
+ * Duplicated tabs can copy sessionStorage, so always verify slot ownership.
+ * A new tab may recover an abandoned journal only after acquiring its lock. */
+export function tabDraftStorage(ownerId:string,slot:string,storage:StorageLike):StorageLike{
+ const base=draftKey(ownerId),key=(k:string)=>k===base?base+slot:k;
+ return {getItem:k=>storage.getItem(key(k)),setItem:(k,v)=>storage.setItem(key(k),v),removeItem:k=>storage.removeItem(key(k))};
+}
+export async function openTabDraft(ownerId:string,storage:Storage=localStorage,session:Storage=sessionStorage):Promise<{release:()=>void;storage:StorageLike}|null>{
+ if(!navigator.locks)return null;
+ const base=draftKey(ownerId),sessionKey=base+':tab-slot';
+ const valid=(s:string)=>s===''||/^:tab:[0-9a-f-]{36}$/.test(s);
+ const preferred=session.getItem(sessionKey);
+ const slots:string[]=[];
+ if(preferred!==null&&valid(preferred))slots.push(preferred);
+ // Recover abandoned unsynced journals without touching any live tab.
+ for(let i=0;i<storage.length;i++){const key=storage.key(i);if(key?.startsWith(base+':tab:')){const slot=key.slice(base.length);if(valid(slot))slots.push(slot);}}
+ slots.push('',':tab:'+crypto.randomUUID());
+ for(const slot of new Set(slots)){
+  const release=await tryAcquireDraftLock(ownerId,slot);if(!release)continue;
+  try{session.setItem(sessionKey,slot);return {release,storage:tabDraftStorage(ownerId,slot,storage)};}catch(error){release();throw error;}
+ }
+ return null;
 }
 let watchSequence=0;
 export type RemoteNotice='checking'|'current'|'changed'|'offline'|'unavailable';
