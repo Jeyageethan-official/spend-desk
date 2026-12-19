@@ -124,7 +124,7 @@ test('v2 visual upgrade applies matching report widths and never overwrites filt
    return range?.sheetId===id&&range.startRowIndex<=row&&range.endRowIndex>row&&range.startColumnIndex<=col&&range.endColumnIndex>col;
   }));
  }
- assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='10'));
+ assert.ok(requests.some(r=>r.updateDeveloperMetadata?.developerMetadata.metadataValue==='11'));
  assert.ok(!requests.some(r=>r.deleteSheet||r.addSheet||r.addChart||r.deleteEmbeddedObject));
 });
 
@@ -198,4 +198,16 @@ test('Premium atomic installation accommodates a realistic 271-transaction ledge
  assert.ok(size>900000,'fixture must exceed the old production cap');
  assert.ok(size<=PREMIUM_REQUEST_MAX_BYTES,'installation remains within bounded provider payload');
  assert.equal((plan.requests as any[]).filter(r=>r.addSheet).length,5);
+});
+
+
+test('Today wallet and shortfall match daily legacy app rather than all-history closing',async()=>{
+ const {dashboardDailyWallet}=await import('../supabase/functions/spenddesk-qa-integrations/premium-dashboard');
+ const {dailySnapshotRequests,dashboardKpiBindings}=await import('../supabase/functions/spenddesk-qa-integrations/premium-bindings');
+ const transactions:any[]=[{id:'opening',date:'2026-12-18',time:'08:00',createdAt:1,type:'cash_added',category:'Cash Added',amount:9720,paymentMethod:'Cash'},{id:'expense',date:'2026-12-19',time:'09:06',createdAt:2,type:'cash_expense',category:'Transport',amount:1000,paymentMethod:'Cash'}];
+ assert.deepEqual(dashboardDailyWallet(transactions,'2026-12-19'),{wallet:0,outOfWallet:1000});
+ assert.deepEqual(dashboardDailyWallet(transactions,'2026-12-20'),{wallet:0,outOfWallet:0});
+ const helper=dailySnapshotRequests({transactions,lendItems:[]}).requests;
+ assert.ok(helper.some(r=>r.updateCells.range.startColumnIndex===38));
+ const formulas=JSON.stringify(dashboardKpiBindings());assert.ok(formulas.includes('$AM$5:$AM')&&formulas.includes('$AN$5:$AN'));
 });
