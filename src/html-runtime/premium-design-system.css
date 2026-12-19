@@ -937,3 +937,14 @@ html.dark #ns-route-host [data-sd-clear-confirm],
 #ns-route-host .sd-inline-action-status{color:var(--sd-ink-muted);font-size:12px}
 #ns-route-host .sd-inline-action-status[data-tone="success"]{color:var(--sd-positive)}
 #ns-route-host .sd-inline-action-status[data-tone="error"]{color:var(--sd-negative)}
+
+
+/* iOS Safari auto-zooms controls below 16px; keep mobile forms stable while typing. */
+@media(max-width:620px){
+  #native-shell input:not([type="checkbox"]):not([type="radio"]),
+  #native-shell textarea,
+  #native-shell select,
+  #native-shell [contenteditable="true"]{
+    font-size:16px!important;
+  }
+}
