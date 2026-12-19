@@ -1,5 +1,5 @@
 /** GS6.1: Pure Google Sheets formatting primitives. No API calls or workspace writes. */
-export const PREMIUM_TEMPLATE_VERSION=10;
+export const PREMIUM_TEMPLATE_VERSION=11;
 export const PREMIUM_TABS=[
  {title:'Dashboard',sheetId:200,widths:[32,74,74,74,73,73,16,88,88,16,88,88,16,50,60,62,72,62,62,32]},
  {title:'Transactions',sheetId:201,widths:[32,64,120,118,190,96,86,115,115,116,116,32,24]},
