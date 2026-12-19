@@ -10,7 +10,7 @@ import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepa
 import { buildSheetsPreview } from './stage-sheets';
 import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild } from './auth-stage';
-import { isProductionWorkspaceUrl } from './production-workspace';
+import { isProductionWorkspaceUrl, productionWorkspaceRoot } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
 import { manualSheetsSync } from './stage-manual-sheets-sync';
 import { isSalaryReportOpen, closeSalaryReport, resetSalaryRouteTransient } from './salary-ui';
@@ -207,7 +207,7 @@ function setActive(next: Route, push = false, fromSettings = false, restoreScrol
   });
   if (push) {
     const url = new URL(location.href);
-    url.searchParams.set('route', next);
+    if(productionWorkspaceBuild&&next==='dashboard')url.searchParams.delete('route');else url.searchParams.set('route', next);
     url.searchParams.delete('sub');
     if (next === 'integrations' && integrationsFromSettings) url.searchParams.set('from', 'settings');
     else url.searchParams.delete('from');
@@ -252,7 +252,9 @@ async function start() {
   let autoSync:StageAutoSync|undefined;
   const stageSyncLabel=()=>journal?.conflict||remoteChanged||saveConflict||saveUncertain?'Review':saveBusy?'Syncing':stageRemote==='offline'?'Offline':stageRemote==='unavailable'?'Review':workspaceSave?(journal?.hasDraft?'Pending':stageRemote==='current'?'Synced':'Checking'):'Local only';
   if(stage){
-    const url=new URL(location.href);url.searchParams.delete('demo');url.searchParams.delete('add');history.replaceState(history.state,'',url);
+    const url=new URL(location.href);url.searchParams.delete('demo');url.searchParams.delete('add');
+    if(productionWorkspaceBuild){url.pathname=new URL('app/',productionWorkspaceRoot).pathname;url.searchParams.delete('stage');url.searchParams.delete('draft');if(url.searchParams.get('route')==='dashboard')url.searchParams.delete('route');}
+    history.replaceState(history.state,'',url);
     const invalidate=()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();document.documentElement.removeAttribute('data-native-shell-ready');document.body.style.visibility='hidden';enterStageAuth();};
     const loaded=await loadStageWorkspace(invalidate);
     if(!loaded){invalidate();return;}
