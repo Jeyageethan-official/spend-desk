@@ -210,7 +210,19 @@ export async function mountLendingRuntime(options: LendingRuntimeOptions = {}): 
     if (!sheet) return;
     {
       const form=sheet.querySelector<HTMLElement>('#f6form');
-      if(salaryEnabled(engine)&&form&&!form.querySelector('.sd-salary-source')&&sheet.querySelector('.sheethead h3')?.textContent?.includes('Lend'))form.querySelector('.actions')?.before(makeSource('Lend from'));
+      if (form && !form.querySelector('.sd-lending-funds')) {
+        const isBorrow = sheet.querySelector('.sheethead h3')?.textContent?.includes('Borrow') === true;
+        const funds = document.createElement('div');
+        funds.className = 'sd-lending-funds';
+        if (!isBorrow && salaryEnabled(engine)) {
+          const source = makeSource('Pay from');
+          source.classList.add('sd-lending-funds-control');
+          funds.append(source);
+        } else {
+          funds.innerHTML = `<span class="sd-lending-funds-label">${isBorrow ? 'Add to' : 'Pay from'}</span><strong class="sd-lending-funds-value">General balance</strong>`;
+        }
+        form.querySelector('.actions')?.before(funds);
+      }
       const id=currentEngineId(),item=engine.store.getState().workspace?.lendItems.find(r=>r.id===id);
       if(item&&item.status==='pending'&&sheet.querySelector('[data-act="confirm"]')&&!sheet.querySelector('.sd-salary-repayment')){
         const box=document.createElement('div');box.className='sd-salary-repayment';const remaining=Math.round((item.amount-(item.settledAmount||0))*100)/100;const label=document.createElement('label');label.textContent='Repayment amount · LKR';const amount=document.createElement('input');amount.type='number';amount.inputMode='decimal';amount.min='.01';amount.step='.01';amount.name='salaryRepayment';amount.value=String(remaining);label.append(amount);box.append(label);if(salaryEnabled(engine)&&item.type==='borrowed')box.append(makeSource('Repay from'));else if(salaryEnabled(engine)){const source=document.createElement('p');source.className='sd-repay-return';source.textContent='Return to '+(item.salarySource||'General');box.append(source);}const hint=document.createElement('div');hint.className='sd-salary-line sd-repay-remaining';box.append(hint);const action=sheet.querySelector<HTMLButtonElement>('[data-act="confirm"]')!;const refresh=()=>{const n=Number(amount.value),valid=Number.isFinite(n)&&n>0&&n<=remaining;hint.textContent=valid?'Remaining after repayment · Rs '+(remaining-n).toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2}):'Enter an amount within the outstanding balance.';action.disabled=!valid;const text=valid&&n<remaining?'Save repayment':'Mark as Settled';if(action.dataset.repayLabel!==text){action.dataset.repayLabel=text;const svg=action.querySelector('svg');action.replaceChildren();if(svg)action.append(svg);action.append(document.createTextNode(' '+text));}};amount.addEventListener('input',refresh);sheet.querySelector('.actions')?.before(box);refresh();
