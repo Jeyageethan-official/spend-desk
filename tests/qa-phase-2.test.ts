@@ -70,6 +70,7 @@ test('V4 lending, borrowing, partial repayment and settlement have distinct head
 });
 test('V4 honors privacy, Tamil and deduplication; no receipt or phone is retained',()=>{
  assert.doesNotMatch(message(v4Empty,snap([cash],[loan]),v4Off),/Rs|5,000|15,000|Kumar|Cash deposit|secret/);
+ assert.match(message(v4Empty,snap([expense]),v4Off),/Food · Cash/);
  assert.match(message(v4Empty,snap([cash]),{amounts:true,language:'தமிழ்'}),/பணம் வரவு/);
  assert.doesNotMatch(JSON.stringify(snap([cash],[loan])),/secret/);
  assert.equal(bankingMessages(v4On,null,snap([cash],[loan]),v4Totals).length,1);
