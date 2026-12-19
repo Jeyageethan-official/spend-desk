@@ -50,18 +50,20 @@ export function bankingMessages(prefs:TelegramPreferences,before:TelegramSnapsho
  if(!before)return [title('Records Updated','பதிவுகள் புதுப்பிக்கப்பட்டன',[label('Cloud records saved.','மேகப் பதிவுகள் சேமிக்கப்பட்டன.')],balance)];
  const oldTx=new Map(before.transactions.map(r=>[r.id,r])),newTx=new Map(after.transactions.map(r=>[r.id,r]));
  const oldL=new Map(before.lendItems.map(r=>[r.id,r])),newL=new Map(after.lendItems.map(r=>[r.id,r]));
+ // Amount visibility controls monetary and private free-text fields, not the event's basic payment details.
+ const detail=(r:TelegramRow)=>esc([show||!/[0-9]/.test(str(r.category))?str(r.category):'', ['Cash','Card','Bank Transfer'].includes(str(r.paymentMethod))?str(r.paymentMethod):''].filter(Boolean).join(' · '));
  const txType=(r:TelegramRow)=>r.type==='cash_added'?label('Cash In','பணம் வரவு'):label('Expense','செலவு');
  const salary=(r:TelegramRow)=>r.type==='cash_added'&&r.salarySource==='Salary'&&!r.salaryMovement&&!carry(r);
  const deleted=before.transactions.filter(r=>!newTx.has(r.id)&&!internal(r));
  if(deleted.length>1){
    out.push(title('Transactions Deleted','பரிவர்த்தனைகள் நீக்கப்பட்டன',[line(label('Records','பதிவுகள்'),String(deleted.length)),amount(label('Deleted Amount','நீக்கப்பட்ட தொகை'),deleted.reduce((s,r)=>s+(validAmount(r.amount)?Math.abs(r.amount):0),0))],balance));
- }else if(deleted.length===1){const r=deleted[0];out.push(title('Transaction Deleted','பரிவர்த்தனை நீக்கப்பட்டது',[esc(txType(r)),show?line(label('Category','வகை'),r.category):'',amount(label('Amount','தொகை'),r.amount),esc(date(r.date))],balance));}
+ }else if(deleted.length===1){const r=deleted[0];out.push(title('Transaction Deleted','பரிவர்த்தனை நீக்கப்பட்டது',[esc(txType(r)),detail(r),amount(label('Amount','தொகை'),r.amount),esc(date(r.date))],balance));}
  for(const r of after.transactions){
   if(internal(r))continue;
   const old=oldTx.get(r.id);
   if(old&&comparable(old,txFields)===comparable(r,txFields))continue;
   if(old){
-   out.push(title('Transaction Updated','பரிவர்த்தனை புதுப்பிக்கப்பட்டது',[esc(txType(r)),show?line(label('Category','வகை'),r.category):'',old.amount!==r.amount?amount(label('Previous','முந்தைய தொகை'),old.amount):'',amount(label('Revised','புதிய தொகை'),r.amount),esc(stamp(r))],salary(r)?salaryBalance:balance));
+   out.push(title('Transaction Updated','பரிவர்த்தனை புதுப்பிக்கப்பட்டது',[esc(txType(r)),detail(r),old.amount!==r.amount?amount(label('Previous','முந்தைய தொகை'),old.amount):'',amount(label('Revised','புதிய தொகை'),r.amount),esc(stamp(r))],salary(r)?salaryBalance:balance));
   }else if(carry(r)){
    out.push(title('Balance Carried Forward','முந்தைய இருப்பு தொடரப்பட்டது',[amount(label('Amount','தொகை'),r.amount),esc(stamp(r))],balance));
   }else if(['transfer','withdraw','cardpay'].includes(String(r.salaryMovement))){
@@ -70,7 +72,7 @@ export function bankingMessages(prefs:TelegramPreferences,before:TelegramSnapsho
   }else if(salary(r)){
    out.push(title('Salary Received','சம்பளம் பெறப்பட்டது',[amount(label('Amount','தொகை'),r.amount),line(label('Period','காலம்'),typeof r.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)?new Date(r.date+'T12:00:00Z').toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}):''),esc(stamp(r))],salaryBalance));
   }else{
-   out.push(title(r.type==='cash_added'?'Cash In':'Expense',txType(r),[amount(label('Amount','தொகை'),r.amount),show&&r.type==='cash_added'?line(label('Description','விவரம்'),r.notes):'',show&&r.type!=='cash_added'?esc([str(r.category),str(r.paymentMethod)].filter(Boolean).join(' · ')):'',esc(stamp(r))],balance));
+   out.push(title(r.type==='cash_added'?'Cash In':'Expense',txType(r),[amount(label('Amount','தொகை'),r.amount),show&&r.type==='cash_added'?line(label('Description','விவரம்'),r.notes):'',detail(r),esc(stamp(r))],balance));
   }
  }
  for(const r of before.lendItems)if(!newL.has(r.id))out.push(title(r.type==='lent'?'Lending Record Deleted':'Borrowing Record Deleted','பணப் பதிவு நீக்கப்பட்டது',[show?line(label('Person','நபர்'),r.personName):'',amount(label('Amount','தொகை'),r.amount),esc(date(r.date))]));
