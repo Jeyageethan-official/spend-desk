@@ -12,6 +12,7 @@ import { validateStageLedger } from './validation.ts';
 import { applyCategoryChange } from './category-settings.ts';
 import { validDateFormat, validProfileAvatar } from './profile-settings.ts';
 import { validTelegramPreference, bankingMessages, type TelegramSnapshot } from './telegram-preferences.ts';
+import { dashboardDailyWallet } from './premium-dashboard.ts';
 import type { Transaction, LendItem } from './finance.ts';
 
 const qaOrigins=new Set(['https://spenddesk-staging-git-development-jeyageethan.vercel.app','https://spenddesk-staging.vercel.app','https://spenddesk-staging-l4akdy9f3-jeyageethan.vercel.app','https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app','https://spenddesk-staging-jeyageethan.vercel.app','http://localhost:3000']);
@@ -658,7 +659,7 @@ export async function handleIntegrations(req:Request, mode:'qa'|'managed-sheets'
         const summary=Object.fromEntries(view.tabs[2].rows.slice(1));const currency=typeof current.currency==='string'?current.currency:'LKR';
         const snapshot=await withSecureDatabase(config,async c=>(await c.queryObject<{snapshot:TelegramSnapshot}>`select private.spenddesk_telegram_snapshot(${JSON.stringify(current)}::jsonb) as snapshot`).rows[0].snapshot);
         const prefs={amounts:locked.telegram_amounts===true,language:locked.telegram_language==='தமிழ்'?'தமிழ்' as const:'English' as const};
-        const messages=bankingMessages(prefs,locked.telegram_baseline??null,snapshot,{currency,cash:summary['Cash wallet'],salary:summary['Total remaining salary']});
+        const messages=bankingMessages(prefs,locked.telegram_baseline??null,snapshot,{currency,cash:dashboardDailyWallet(rows(current).transactions,reportDay(new Date())).wallet,salary:summary['Total remaining salary']});
         // Send one bounded message for a confirmed save, preserving per-record
         // headings for ordinary changes; avoid flooding on a large restore.
         let msg=messages.join('\n\n');
