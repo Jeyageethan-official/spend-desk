@@ -3,7 +3,8 @@
  * Refresh replaces helper values, not user selections. */
 import type {Transaction,LendItem} from './finance.ts';
 import {buildSheetsPreview} from './mirror.ts';
-import {salaryLedger} from './salaryLedger.ts';
+import {salaryLedger,salaryActive} from './salaryLedger.ts';
+import {dashboardDailyWallet} from './premium-dashboard.ts';
 import {isCarryForwardTransaction} from './calculations.ts';
 import {grid,reportRows,checkRequestBudget,type ReportCell} from './premium-format.ts';
 export const CALC_TAB={title:'SD Calc v1',sheetId:204};
@@ -38,7 +39,11 @@ export function dailySnapshotRequests(w:Workspace,existingRows=0){
  const rows=dailySnapshot(w),height=Math.max(rows.length,existingRows,2);
  if(!Number.isSafeInteger(height)||height>100000)throw Error('snapshot_grid_limit');
  // Clear only the dedicated data region, leaving A1:D2 selector formulas intact.
- const requests=[{updateCells:{range:grid(204,3,3+height,0,12),rows:[],fields:'userEnteredValue'}},reportRows(204,3,0,rows)];
+ const days=[...new Set(w.transactions.map(t=>t.date))].sort();
+ const daily=days.map(day=>{const v=dashboardDailyWallet(w.transactions,day);return [v.wallet,v.outOfWallet];});
+ const requests=[{updateCells:{range:grid(204,3,3+height,0,12),rows:[],fields:'userEnteredValue'}},reportRows(204,3,0,rows),
+ {updateCells:{range:grid(204,3,3+height,38,40),rows:[],fields:'userEnteredValue'}},
+ reportRows(204,3,38,[['Daily wallet','Daily shortfall'],...daily]),reportRows(204,1,38,[[salaryActive(w.transactions)]])];
  checkRequestBudget(requests);return {requests,rowCount:3+height,dataRows:rows.length-1};
 }
 function formula(r:number,c:number,value:string,sheetId=200){
@@ -53,8 +58,8 @@ export function dashboardKpiBindings(){
  const wrap=(expr:string)=>'=IF('+valid+','+expr+',NA())';
  const opening=last('I',start,'<'),remaining=last('I',end,'<=');
  const map:[number,number,string][]=[
- [8,1,last('E',end,'<=')],[8,7,remaining],[8,13,period('C')+'+'+period('D')],
- [12,6,period('B')],[13,6,period('C')],[14,6,period('D')],[15,6,last('F',end,'<=')],
+ [8,1,'IF('+start+'='+end+',IF('+h+'$AM$2,'+last('E',end,'<=')+',SUMIF('+dates+','+end+','+col('AM')+')),'+last('E',end,'<=')+')'],[8,7,remaining],[8,13,period('C')+'+'+period('D')],
+ [12,6,period('B')],[13,6,period('C')],[14,6,period('D')],[15,6,'IF('+start+'='+end+',SUMIF('+dates+','+end+','+col('AN')+'),'+last('F',end,'<=')+')'],
  [12,15,opening],[13,15,period('G')],[14,15,opening+'+'+period('G')+'+'+period('H')+'-'+remaining],
  [20,1,last('J',end,'<=')],[20,10,last('K',end,'<=')]
  ];
