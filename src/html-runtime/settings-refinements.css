@@ -32,3 +32,15 @@ html,body{background:#f0f2f5}
 #sc1 .overlay{align-items:end!important;padding:0!important}
 #sc1 .dialog{width:min(100%,520px)!important;max-width:520px!important;max-height:min(82dvh,680px)!important;border-radius:16px 16px 0 0!important;overflow:auto!important}
 @media (prefers-reduced-motion:reduce){#sc1 .sd-records-calendar-layer,#sc1 .sd-records-calendar{animation:none}}
+
+
+/* Compact Data & privacy actions: every row has a clear purpose. */
+#sc1 .sd-privacy-actions .entry{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;text-align:left}
+#sc1 .sd-privacy-actions .entry>span:first-child{display:grid;gap:4px;min-width:0}
+#sc1 .sd-privacy-actions .entry strong{font:600 13px/1.25 system-ui;color:var(--ink)}
+#sc1 .sd-privacy-actions .entry small{font:400 11px/1.4 system-ui;color:var(--muted)}
+#sc1 .sd-privacy-actions .entry>span:last-child{font-size:21px;line-height:1;color:var(--muted)}
+#sc1 .sd-privacy-actions .entry.danger strong,#sc1 .sd-privacy-actions .entry.danger>span:last-child{color:var(--danger)}
+#sc1 .sd-privacy-note{margin-top:8px}
+#sc1 .sd-clear-data-overlay .dialog{padding:20px!important}
+#sc1 .sd-clear-points{margin:10px 0 18px;padding-left:19px;color:var(--muted);font-size:12px;line-height:1.55}
