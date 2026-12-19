@@ -133,11 +133,26 @@ export async function mountSettingsRuntime(options: SettingsRuntimeOptions = {})
       renderDashboardHeader(root, 'Settings'); renderDashboardSidebar(root, 'Settings');
     }
     const main = app.querySelector<HTMLElement>(':scope > .main > main');
-    if (options.stageMode && bridge.snapshot().page === 'privacy' && main && !main.querySelector('[data-sd-legal]')) {
-      main.insertAdjacentHTML('beforeend', '<div class="label">Legal</div><div class="group" data-sd-legal><a class="entry" href="/terms.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;color:inherit">Terms of Service</a><a class="entry" href="/privacy.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;color:inherit">Privacy Policy</a></div>');
-    }
-    if (!options.stageMode && bridge.snapshot().page === 'privacy' && main && !main.querySelector('[data-sd-clear-data]')) {
-      main.insertAdjacentHTML('beforeend', '<div class="label">Legal</div><div class="group"><a class="entry" href="/terms.html?from=settings" style="text-decoration:none;color:inherit">Terms of Service</a><a class="entry" href="/privacy.html?from=settings" style="text-decoration:none;color:inherit">Privacy Policy</a></div><div class="label">Local storage</div><div class="group"><button type="button" class="entry danger" data-sd-clear-data>Clear My All Data</button></div><p class="note">Clears this device’s local records, budget, and custom categories. Cloud backups and other accounts stay safe.</p>');
+    if (bridge.snapshot().page === 'privacy' && main && !main.dataset.sdPrivacyRefined) {
+      main.dataset.sdPrivacyRefined = 'true';
+      const suffix = options.stageMode ? '' : '?from=settings';
+      const external = options.stageMode ? ' target="_blank" rel="noopener noreferrer"' : '';
+      main.innerHTML = `<h1>Data &amp; privacy</h1>
+        <div class="label">Your data</div>
+        <div class="group sd-privacy-actions">
+          <button type="button" class="entry" data-a="go:data"><span><strong>Backup &amp; restore</strong><small>Export or import a copy of your records</small></span><span aria-hidden="true">›</span></button>
+          <button type="button" class="entry danger" data-sd-clear-data><span><strong>Clear all data</strong><small>Remove this device’s financial records and preferences</small></span><span aria-hidden="true">›</span></button>
+        </div>
+        <div class="label">Connected services</div>
+        <div class="group sd-privacy-actions">
+          <button type="button" class="entry" data-a="go:integrations"><span><strong>Integrations</strong><small>Google Sheets, Drive and Telegram</small></span><span aria-hidden="true">›</span></button>
+        </div>
+        <div class="label">Legal</div>
+        <div class="group" data-sd-legal>
+          <a class="entry" href="/terms.html${suffix}"${external}>Terms of Service</a>
+          <a class="entry" href="/privacy.html${suffix}"${external}>Privacy Policy</a>
+        </div>
+        <p class="privacy sd-privacy-note"><span aria-hidden="true">✓</span><span>Your data stays in your personal workspace. Clearing data requires confirmation.</span></p>`;
     }
     const catDialog=root.querySelector<HTMLElement>('.dialog[aria-label="New category"]');
     if(catDialog&&!catDialog.classList.contains('sd-category-dialog')){catDialog.classList.add('sd-category-dialog');if(innerWidth>620){catDialog.style.setProperty('width','360px','important');catDialog.style.setProperty('max-width','360px','important');catDialog.style.setProperty('min-width','0','important');}const name=catDialog.querySelector<HTMLInputElement>('#scname');if(name)name.placeholder='Enter category name';const add=catDialog.querySelector('[data-a="save"]');if(add)add.textContent='Add category';const typeLabel=Array.from(catDialog.querySelectorAll<HTMLElement>('.muted')).find(n=>n.textContent==='Category type');if(typeLabel?.nextElementSibling){const typeValue=typeLabel.nextElementSibling;const row=document.createElement('div');row.className='sd-category-type';typeLabel.before(row);row.append(typeLabel,typeValue);}}
