@@ -5,7 +5,7 @@ const clean={hasDraft:false,conflict:false,writing:false,online:true,editing:fal
 test('clean online views receive verified remote updates',()=>assert.equal(mayAdoptRemote(clean),true));
 test('unsaved edits, conflicts, ongoing writes and offline sessions are protected',()=>{for(const key of ['hasDraft','conflict','writing','editing'] as const)assert.equal(mayAdoptRemote({...clean,[key]:true}),false);assert.equal(mayAdoptRemote({...clean,online:false}),false);});
 
-import {StageOfflineJournal, mergeStageRows, sameLedgerRows, snapshotHash, draftKey, recoveryDraftPrefix} from '../src/html-runtime/stage-offline.ts';
+import {StageOfflineJournal, mergeStageRows, sameLedgerRows, snapshotHash, draftKey, recoveryDraftPrefix, tabDraftStorage} from '../src/html-runtime/stage-offline.ts';
 import {projectStageWorkspace} from '../src/html-runtime/auth-stage.ts';
 import {buildStageCandidate} from '../src/html-runtime/stage-persistence.ts';
 import type {Transaction} from '../src/types/finance.ts';
@@ -69,4 +69,17 @@ test('failed automatic recovery keeps the original legacy draft',async()=>{
   const conflict=new StageOfflineJournal(owner,cloud,await snapshotHash(cloud),storage);
   assert.throws(()=>conflict.recoverLegacyConflict(),/Storage full/);
   assert.equal(mem.get(draftKey(owner.id)),raw);
+});
+
+
+test('two tabs retain separate journals and merge independent edits without deleting each other',async()=>{
+ const initial=projectStageWorkspace(owner,null),cloud=buildStageCandidate(owner,null,{...initial,...rows(a,b)},1);
+ const mem=new Map<string,string>(),storage={getItem:(k:string)=>mem.get(k)??null,setItem:(k:string,v:string)=>{mem.set(k,v)},removeItem:(k:string)=>{mem.delete(k)}};
+ const first=tabDraftStorage(owner.id,'',storage),second=tabDraftStorage(owner.id,':tab:fixture',storage),hash=await snapshotHash(cloud);
+ const j1=new StageOfflineJournal(owner,cloud,hash,first),j2=new StageOfflineJournal(owner,cloud,hash,second);
+ j1.save({...initial,...rows({...a,amount:1200},b)});j2.save({...initial,...rows(a,{...b,amount:400})});
+ const next=buildStageCandidate(owner,cloud,j1.restore(projectStageWorkspace(owner,cloud)),2);j1.discard();
+ assert.equal(j2.hasDraft,true);assert.ok(second.getItem(draftKey(owner.id)));
+ const rebased=new StageOfflineJournal(owner,next,await snapshotHash(next),second);
+ assert.equal(rebased.conflict,false);assert.deepEqual(rebased.restore(projectStageWorkspace(owner,next)).transactions.map(t=>[t.id,t.amount]),[['a',1200],['b',400]]);
 });
