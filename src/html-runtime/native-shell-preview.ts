@@ -8,7 +8,7 @@ import { StageAutoSync, ledgerSaveDelay } from './stage-auto-sync';
 import { StagePersistence, validatedQAStageTransport, validatedWorkspaceCandidateTransport, sameSnapshot } from './stage-persistence';
 import { exportLedgerBackup, previewLedgerBackup, prepareProtectedRestore, prepareProtectedLegacyRestore, isLegacyLocalBackup, buildAlertPreview, readTelegramStageStatus, minimumBackupPasswordLength, validBackupPassword } from './stage-backup-alerts';
 import { buildSheetsPreview } from './stage-sheets';
-import { StageOfflineJournal, tryAcquireDraftLock, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
+import { StageOfflineJournal, openTabDraft, type StorageLike, snapshotHash, watchStageRemote, latestRecoveryDraft, sameLedgerRows, type RemoteNotice } from './stage-offline';
 import { isDraftStage, isAuthStage, loadStageWorkspace, enterStageAuth, stageSignOut, stageError, stageClient, stageUrl, productionWorkspaceBuild } from './auth-stage';
 import { isProductionWorkspaceUrl } from './production-workspace';
 import { retrySheetsDelivery } from './stage-sheets-retry';
@@ -233,6 +233,7 @@ async function start() {
   let draftLockUnavailable=false;
   // V2.09.3: automatic cloud save remains a server-gated QA canary only.
   let journal:StageOfflineJournal|undefined;
+  let draftStorage:StorageLike=localStorage;
   let legacyRecovered=false;
   let releaseLock:(()=>void)|undefined;
   let stopRemote:(()=>void)|undefined;
@@ -257,14 +258,15 @@ async function start() {
     if(!loaded){invalidate();return;}
     disposeStage=loaded.dispose;stageOwner=loaded.user;stageRemoteBase=loaded;
     if(draft){
-      releaseLock=(await tryAcquireDraftLock(loaded.user.id))??undefined;
+      const tab=await openTabDraft(loaded.user.id);
+      releaseLock=tab?.release;if(tab)draftStorage=tab.storage;
       if(stageInvalidated){releaseLock?.();return;}
       if(!releaseLock){draft=false;draftLockUnavailable=true;}
     }
     if(draft){
       try{
         stageOwner=loaded.user;stageBaseHash=await snapshotHash(loaded.remote);
-        journal=new StageOfflineJournal(loaded.user,loaded.remote,stageBaseHash,localStorage);
+        journal=new StageOfflineJournal(loaded.user,loaded.remote,stageBaseHash,draftStorage);
         const qaCandidate = !productionWorkspaceBuild && isQAIdentity(loaded.user)
           && location.origin === 'https://spenddesk-staging-git-qa-native-backend-veri-a87681-jeyageethan.vercel.app'
           && new URLSearchParams(location.search).get('qaCandidate') === '1';
@@ -559,7 +561,7 @@ async function start() {
     const exit=document.createElement('button');exit.type='button';exit.textContent='Sign out';
     const renderStageNotice=()=>{
       syncTrigger.dataset.stageSync=stageSyncLabel().toLowerCase();syncTrigger.setAttribute('aria-busy',String(saveBusy));
-      if(!draft){renderSummary('Read only',draftLockUnavailable?'Another tab is editing. This tab can view the workspace. Close the editing tab and choose Retry editing to take over.':'Cloud preview only.');checkSync.hidden=true;return;}
+      if(!draft){renderSummary('Read only',draftLockUnavailable?'Safe local draft storage is unavailable. Choose Retry editing to reconnect.':'Cloud preview only.');checkSync.hidden=true;return;}
       const pending=journal?.hasDraft;
       const conflict=journal?.conflict||remoteChanged||saveConflict;
       const display=stageSyncLabel();
@@ -590,7 +592,7 @@ async function start() {
           if(stageInvalidated)return;
           stopRemote?.();
           journal.discard();
-          journal=new StageOfflineJournal(stageOwner!,confirmed,hash,localStorage);
+          journal=new StageOfflineJournal(stageOwner!,confirmed,hash,draftStorage);
           stageBaseHash=hash;lastVerifiedAt=Date.now();stageRemoteBase={...stageRemoteBase!,remote:confirmed,workspace:w};
           remoteChanged=false;stageRemote='checking';
           engine.store.update(state=>({...state,sync:{...state.sync,phase:'idle'}}));
@@ -656,7 +658,7 @@ async function start() {
     // The page remains usable even for non-QA accounts or an unavailable
     // draft lock. Guard every source demo mutation before its handlers run.
     if(!workspaceSave){
-      const lockedMessage=()=>draftLockUnavailable?'Editing is locked in another tab or browser locking is unavailable. Close the editing tab and reopen to edit.':'This preview is read-only for cloud settings and integrations. No data was changed.';
+      const lockedMessage=()=>draftLockUnavailable?'Safe local draft storage is unavailable. Retry editing to reconnect.':'This preview is read-only for cloud settings and integrations. No data was changed.';
       const deny=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();feedback(lockedMessage(),'warning');};
       document.addEventListener('click',event=>{
         const el=event.target as HTMLElement;
@@ -717,7 +719,7 @@ async function start() {
       const canAdopt=workspaceAccess==='candidate'&&status==='changed'&&snapshot?.remote&&stageRemoteBase&&workspaceSave&&journal&&(confirmedDraft?!editing:(!saveBusy&&!saveUncertain&&!signOutBusy&&navigator.onLine&&!editing));
       if(canAdopt&&snapshot&&stageRemoteBase&&stageOwner){
         try{
-          let nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,localStorage,{hash:stageBaseHash!,rows:stageRemoteBase.workspace});
+          let nextJournal=new StageOfflineJournal(stageOwner,snapshot.remote,snapshot.hash,draftStorage,{hash:stageBaseHash!,rows:stageRemoteBase.workspace});
           if(nextJournal.legacyConflict){nextJournal=nextJournal.recoverLegacyConflict();legacyRecovered=true;recoveryExport.hidden=false;feedback('Cloud reopened. Older unsynced changes retained separately.','info');}
           if(nextJournal.conflict)throw Error('Local draft retained');
           const nextSave=new StagePersistence(stageOwner,snapshot.remote,validatedWorkspaceCandidateTransport(candidateEndpoint));
@@ -747,6 +749,7 @@ async function start() {
     if(draft){bar.append(cloudSave,exportButton,discard,recoveryExport,reload);engine.store.subscribe(renderStageNotice);}
     startRemoteWatch();
     window.addEventListener('pagehide',()=>{stageInvalidated=true;autoSync?.dispose();stopRemote?.();releaseLock?.();},{once:true});
+    window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
     const sheetsPreview=document.createElement('button');sheetsPreview.type='button';sheetsPreview.textContent='Sheets preview';
     sheetsPreview.addEventListener('click',()=>{
       if(stageInvalidated||!window.confirm('Download a local Sheets mapping preview containing financial records? No Google upload will occur.'))return;
